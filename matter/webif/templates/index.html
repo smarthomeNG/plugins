@@ -18,7 +18,7 @@
 				{{ role_state(server) }}
 				{% if server is not none %}
 				<form method="post" action="" class="d-inline">
-					<button type="submit" name="restart_sidecar" value="1" class="btn btn-outline-secondary btn-sm ml-2" title="{{ _('matter-server-Prozess beenden und neu starten, z.B. nach setcap') }}"><i class="fas fa-redo"></i>&nbsp;{{ _('Sidecar neu starten') }}</button>
+					<button type="submit" name="restart_sidecar" value="1" class="btn btn-shng btn-sm ms-2" title="{{ _('matter-server-Prozess beenden und neu starten, z.B. nach setcap') }}"><i class="fas fa-redo"></i>&nbsp;{{ _('Sidecar neu starten') }}</button>
 				</form>
 				{% endif %}
 			</td>
@@ -40,7 +40,7 @@
 			<td class="py-1" colspan="4">
 				{{ _('Gesetzt') }}
 				<form method="post" action="" class="d-inline">
-					<button type="submit" name="thread_dataset_clear" value="1" class="btn btn-outline-danger btn-sm ml-2">{{ _('Löschen') }}</button>
+					<button type="submit" name="thread_dataset_clear" value="1" class="btn btn-shng btn-sm ms-2">{{ _('Löschen') }}</button>
 				</form>
 			</td>
 			{% endif %}
@@ -194,7 +194,7 @@
 </script>
 {% endblock pluginscripts %}
 
-{% set tabcount = 5 %}
+{% set tabcount = 6 %}
 
 {% set tab1title = "<strong>" ~ _('Geräte') ~ "</strong> (" ~ devices|length ~ ")" %}
 {% block bodytab1 %}
@@ -213,23 +213,12 @@
 		<div class="alert alert-danger mt-2">{{ _('Neustart fehlgeschlagen') }}: {{ flash.restart_sidecar_error }}</div>
 	{% endif %}
 
-	{% if ble_status is not none %}
-		{% set ble_labels = {'adapter': _('Adapter'), 'process_net_raw': _('Sidecar-Prozess: CAP_NET_RAW'), 'binary_net_raw': _('Node-Binary: Capability')} %}
-		{% set ble_icons = {'ok': 'fa-check text-success', 'fail': 'fa-times text-danger', 'unknown': 'fa-question text-muted'} %}
-		<div class="mb-2">
-			<h5>{{ _('Bluetooth-Kommissionierung') }} (hci{{ ble_status.adapter }})</h5>
-			<table class="table table-sm table-striped mb-1">
-				<tbody>
-				{% for check in ble_status.checks %}
-					<tr>
-						<td class="py-1" width="30px"><i class="fas {{ ble_icons[check.state.value] }}"></i></td>
-						<td class="py-1" width="260px">{{ ble_labels.get(check.name, check.name) }}</td>
-						<td class="py-1">{{ check.detail }}</td>
-						<td class="py-1">{% if check.state.value == 'fail' and check.hint %}<code>{{ check.hint }}</code>{% endif %}</td>
-					</tr>
-				{% endfor %}
-				</tbody>
-			</table>
+	{% if ble_status is not none and ble_status.failed %}
+		<div class="alert alert-warning mt-2">
+			{{ _('Bluetooth-Kommissionierung wird nicht funktionieren (Details im Tab Bluetooth)') }}:
+			{% for check in ble_status.failed %}
+				<br>{{ check.detail }}{% if check.hint %} - <code>{{ check.hint }}</code>{% endif %}
+			{% endfor %}
 		</div>
 	{% endif %}
 
@@ -244,7 +233,7 @@
 					<button type="submit" class="btn btn-shng btn-sm"><i class="fas fa-plug"></i>&nbsp;{{ _('Koppeln') }}</button>
 				</div>
 				<div class="col-auto">
-					<button type="button" class="btn btn-outline-secondary btn-sm" onclick="$('#pairing_code_input').val('')"><i class="fas fa-times"></i>&nbsp;{{ _('Leeren') }}</button>
+					<button type="button" class="btn btn-shng btn-sm" onclick="$('#pairing_code_input').val('')"><i class="fas fa-times"></i>&nbsp;{{ _('Leeren') }}</button>
 				</div>
 			</div>
 		</form>
@@ -253,7 +242,7 @@
 		{% endif %}
 		{% if commission_jobs %}
 			<form method="post" action="" class="d-inline mt-2">
-				<button type="submit" name="clear_commission_jobs" value="1" class="btn btn-outline-secondary btn-sm"><i class="fas fa-broom"></i>&nbsp;{{ _('Beendete Kopplungen löschen') }}</button>
+				<button type="submit" name="clear_commission_jobs" value="1" class="btn btn-shng btn-sm"><i class="fas fa-broom"></i>&nbsp;{{ _('Beendete Kopplungen löschen') }}</button>
 			</form>
 			<table class="table table-sm mt-2">
 				<thead>
@@ -582,8 +571,37 @@
 	</table>
 {% endblock bodytab4 %}
 
-{% set tab5title = "<strong>" ~ _('Info') ~ "</strong>" %}
+{% if ble_status is none %}
+	{% set tab5title = "hidden" %}
+{% elif ble_status.failed %}
+	{% set tab5title = "<strong>" ~ _('Bluetooth') ~ "</strong> <span class=\"text-danger\">(" ~ ble_status.failed|length ~ ")</span>" %}
+{% else %}
+	{% set tab5title = "<strong>" ~ _('Bluetooth') ~ "</strong>" %}
+{% endif %}
 {% block bodytab5 %}
+	{% if ble_status is not none %}
+		{% set ble_labels = {'adapter': _('Adapter'), 'process_net_raw': _('Sidecar-Prozess: CAP_NET_RAW'), 'binary_net_raw': _('Node-Binary: Capability')} %}
+		{% set ble_icons = {'ok': 'fa-check text-success', 'fail': 'fa-times text-danger', 'unknown': 'fa-question text-muted'} %}
+		<div class="mb-2 mt-2">
+			<h5>{{ _('Bluetooth-Kommissionierung') }} (hci{{ ble_status.adapter }})</h5>
+			<table class="table table-sm table-striped mb-1">
+				<tbody>
+				{% for check in ble_status.checks %}
+					<tr>
+						<td class="py-1" width="30px"><i class="fas {{ ble_icons[check.state.value] }}"></i></td>
+						<td class="py-1" width="260px">{{ ble_labels.get(check.name, check.name) }}</td>
+						<td class="py-1">{{ check.detail }}</td>
+						<td class="py-1">{% if check.state.value == 'fail' and check.hint %}<code>{{ check.hint }}</code>{% endif %}</td>
+					</tr>
+				{% endfor %}
+				</tbody>
+			</table>
+		</div>
+	{% endif %}
+{% endblock bodytab5 %}
+
+{% set tab6title = "<strong>" ~ _('Info') ~ "</strong>" %}
+{% block bodytab6 %}
 	<div class="mb-2">
 		{{ _('Endpoint/Cluster-Discovery-Browser + Item-Definition (Copy-Paste-YAML, Button "Item-Definition" je Gerät).') }}
 	</div>
@@ -596,4 +614,4 @@
 	<div class="mb-2">
 		{{ _('Für alles andere die Discovery-Tabelle nutzen und die low-level Attribute (matter_attribute/matter_command/matter_command_false) direkt setzen.') }}
 	</div>
-{% endblock bodytab5 %}
+{% endblock bodytab6 %}
