@@ -595,7 +595,6 @@ class TankerKoenig(SmartPlugin):
 
         try:
             response = self._session.get(url)
-            self.logger.error(url)
         except Exception as e:
             self.logger.notice(
                 f"Plugin '{self.get_fullname()}': Exception when sending GET request for _request_station_prices: {e}"
