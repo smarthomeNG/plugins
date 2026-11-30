@@ -253,9 +253,10 @@ In the example the update is deactivated on the 12th of December 2022 (what migh
 							<td class="py-1">{{ _('24/7') }}</td>
 						{% elif not p.station_details[id]['wholeDay'] and p.station_details[id]['openingTimes']%}
 							<td class="py-1">
+								
 								{% for entry in p.station_details[id]['openingTimes'] %}
 									{{ entry['text'] }}</br>
-									{{ entry['start'] }} {{ _('-') }} {{ entry['end'] }}</br>
+									{{ entry['start'][:-3] }} {{ _('-') }} {{ entry['end'][:-3] }}</br>
 								{% endfor %}
 							</td>
 						{% else %}

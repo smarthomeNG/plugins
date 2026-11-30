@@ -37,7 +37,7 @@ from .webif import WebInterface
 
 
 class TankerKoenig(SmartPlugin):
-    PLUGIN_VERSION = '2.1.0'
+    PLUGIN_VERSION = '2.1.1'
 
     _base_url = 'https://creativecommons.tankerkoenig.de/json'
     _detail_url_suffix = 'detail.php'
@@ -64,7 +64,6 @@ class TankerKoenig(SmartPlugin):
         self.alive = False
 
         # get the parameters for the plugin (as defined in metadata plugin.yaml):
-        # get the parameters for the plugin (as defined in metadata plugin.yaml):
         try:
             self.webif_pagelength = self.get_parameter_value('webif_pagelength')
             self._apikey = self.get_parameter_value('apikey')
@@ -86,7 +85,7 @@ class TankerKoenig(SmartPlugin):
         """
 
         self.logger.debug('Run method called')
-
+        self.update_detail_data()
         # create scheduler for price data updates
         if self.price_update_cycle > 0:
             self.scheduler_add('update_status_data', self.update_status_data, cycle=self.price_update_cycle)
@@ -267,6 +266,8 @@ class TankerKoenig(SmartPlugin):
             'name',
             'lat',
             'isOpen',
+            'openingTimes',
+            'wholeDay'
         ]
         result_station = {}
 
@@ -313,6 +314,7 @@ class TankerKoenig(SmartPlugin):
         @param station_ids: Array of tankerkoenig internal petrol station ids to retrieve the prices for
         """
         _station_id_prices = self._request_station_prices(station_ids)
+        
         if _station_id_prices is None:
             self.logger.notice(
                 'get_petrol_station_prices: self._request_station_prices(station_ids) returned invalid result'
@@ -588,11 +590,12 @@ class TankerKoenig(SmartPlugin):
         @param station_ids: Array of tankerkoenig internal petrol station ids to retrieve the prices for
         """
 
-        station_ids_string = json.dumps(station_ids)
+        station_ids_string = ",".join(station_ids)
         url = self._build_url(f'{self._prices_url_suffix}?ids={station_ids_string}&apikey={self._apikey}')
 
         try:
             response = self._session.get(url)
+            self.logger.error(url)
         except Exception as e:
             self.logger.notice(
                 f"Plugin '{self.get_fullname()}': Exception when sending GET request for _request_station_prices: {e}"
