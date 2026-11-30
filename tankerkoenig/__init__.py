@@ -85,7 +85,7 @@ class TankerKoenig(SmartPlugin):
         """
 
         self.logger.debug('Run method called')
-        self.update_detail_data()
+
         # create scheduler for price data updates
         if self.price_update_cycle > 0:
             self.scheduler_add('update_status_data', self.update_status_data, cycle=self.price_update_cycle)
