@@ -196,6 +196,8 @@ class TestBluetooth(_WebifTest):
         )
 
     def test_bluetooth_tab_lists_the_ble_checks_of_the_configured_adapter(self):
+        self._ble_env()
+
         html = self.webif._render_server({})
 
         self.assertIn('data-bs-target="#bodytab_5"', html)
