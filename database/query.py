@@ -21,6 +21,8 @@ full call sequence.
 import decimal
 import re
 
+from .timescale import cagg_name
+
 
 class QueryEngine:
     """Owns _series()/_single() and every native-cagg query-routing method. Takes a
@@ -295,7 +297,7 @@ class QueryEngine:
         if plugin._maxage.action_for(item) == 'delete':
             return None
         interval_ms = plugin._maxage.interval_seconds_for(item) * 1000
-        return f'{plugin._replace["log"]}_cagg_{interval_ms // 1000}s'
+        return cagg_name(plugin._replace['log'], interval_ms)
 
     def item_for_id(self, item_id):
         """Resolve a database item_id back to its live Item object, cached.

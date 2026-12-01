@@ -19,8 +19,37 @@ branch.
 """
 
 import importlib
+from dataclasses import dataclass
 
 import lib.db
+
+DAY_MS = 86400000
+
+
+def cagg_name(log_table, interval_ms):
+    """Name of the continuous aggregate of *log_table* for one database_maxage_interval width."""
+    return f'{log_table}_cagg_{interval_ms // 1000}s'
+
+
+@dataclass(frozen=True, slots=True)
+class RetentionWindow:
+    """How long native retention keeps raw data, and how far back continuous aggregates
+    are refreshed, in milliseconds.
+
+    A refresh recomputes its buckets from the raw data present at that moment, so a
+    refresh window reaching into data the retention policy already dropped empties those
+    buckets. The refresh policies therefore only cover data younger than *horizon_ms*,
+    while the retention policy drops only data older than *drop_after_ms*.
+
+    :ivar horizon_ms: start_offset of every refresh policy: the longest database_maxage,
+        widened to three intervals of the widest aggregate if that is longer (a refresh
+        policy must span at least two buckets beyond its end_offset of one bucket).
+    :ivar drop_after_ms: drop_after of the retention policy: *horizon_ms* plus one chunk
+        width, the margin for a refresh that failed or ran late.
+    """
+
+    horizon_ms: int
+    drop_after_ms: int
 
 
 class TimescaleManager:
@@ -197,6 +226,16 @@ class TimescaleManager:
         no aggregate needed. Non-fatal on any failure, same rationale as
         hypertable/compression: leaves native aggregation inactive for the
         affected interval, every other part of the plugin is unaffected.
+
+        The refresh policies only cover data younger than the RetentionWindow
+        horizon - also with native retention off, since an unbounded window
+        would empty buckets whose raw data an earlier retention dropped. Older
+        raw data is aggregated here, once per start (see
+        materialize_beyond_horizon()).
+
+        :returns: True if every aggregate and its refresh policy are in place
+            and hold all raw data older than the horizon - the precondition
+            for enable_native_retention(); False otherwise.
         """
         plugin = self._plugin
         log_table = plugin._replace['log']
@@ -215,7 +254,7 @@ class TimescaleManager:
                 f'Database: could not create the integer-now function for native aggregation ({e}) - '
                 'native mode cannot activate'
             )
-            return
+            return False
         try:
             with plugin._db.transaction() as cur:
                 plugin._db.execute(f"SELECT set_integer_now_func('{log_table}', '{now_func}');", cur=cur, quiet=True)
@@ -231,17 +270,50 @@ class TimescaleManager:
                     f'Database: could not register integer-now function for native aggregation ({e}) - '
                     'native mode cannot activate'
                 )
-                return
+                return False
 
+        window = self.retention_window()
+        start_offset_ms = window.horizon_ms if window else None
+        created = [self.create_native_cagg(log_table, i, start_offset_ms) for i in self.native_intervals_ms()]
+        if not all(created):
+            return False
+        return window is None or self.materialize_beyond_horizon(window)
+
+    def native_intervals_ms(self):
+        """Sorted, distinct database_maxage_interval widths (ms) that get a continuous
+        aggregate: those of all native-relevant items not resolving to action 'delete'."""
+        plugin = self._plugin
         intervals_ms = set()
         for item in plugin._maxage.native_relevant_items():
             if plugin._maxage.action_for(item) == 'delete':
                 continue
             intervals_ms.add(plugin._maxage.interval_seconds_for(item) * 1000)
-        for interval_ms in sorted(intervals_ms):
-            self.create_native_cagg(log_table, interval_ms)
+        return sorted(intervals_ms)
 
-    def create_native_cagg(self, log_table, interval_ms):
+    def longest_maxage_days(self):
+        """The longest database_maxage in days among default_maxage and every item's own
+        database_maxage, 0.0 if none is configured."""
+        plugin = self._plugin
+        longest = plugin._default_maxage if plugin._default_maxage > 0 else 0.0
+        for item in plugin._items_with_maxage:
+            if plugin.has_iattr(item.conf, 'database_maxage'):
+                try:
+                    longest = max(longest, float(plugin.get_iattr_value(item.conf, 'database_maxage')))
+                except (TypeError, ValueError):
+                    continue
+        return longest
+
+    def retention_window(self):
+        """The RetentionWindow native retention uses for the current item configuration,
+        or None if no database_maxage is configured (there is nothing to retain against)."""
+        plugin = self._plugin
+        longest_maxage_days = self.longest_maxage_days()
+        if longest_maxage_days <= 0:
+            return None
+        horizon_ms = max([int(longest_maxage_days * DAY_MS)] + [3 * i for i in self.native_intervals_ms()])
+        return RetentionWindow(horizon_ms, horizon_ms + plugin._timescale_chunk_interval_ms)
+
+    def create_native_cagg(self, log_table, interval_ms, start_offset_ms=None):
         """Create one continuous aggregate (+ thin wrapper view + refresh
         policy) for a single database_maxage_interval width, materializing
         every 2026-09-03 prototype-proven action as its own column: additive
@@ -261,14 +333,18 @@ class TimescaleManager:
         are in use at each width. WITH NO DATA defers the full historical
         backfill to the refresh policy's own incremental catch-up, avoiding
         one large synchronous materialization at creation time.
+
+        :param start_offset_ms: start_offset of the refresh policy, None for an
+            unbounded window (see RetentionWindow for when it must be bounded).
+        :returns: True if aggregate, wrapper view and refresh policy are in place.
         """
         plugin = self._plugin
-        cagg_name = f'{log_table}_cagg_{interval_ms // 1000}s'
-        final_view = f'{cagg_name}_final'
+        cagg = cagg_name(log_table, interval_ms)
+        final_view = f'{cagg}_final'
         try:
             with plugin._db.transaction() as cur:
                 plugin._db.execute(
-                    f'CREATE MATERIALIZED VIEW IF NOT EXISTS {cagg_name} WITH (timescaledb.continuous) AS '
+                    f'CREATE MATERIALIZED VIEW IF NOT EXISTS {cagg} WITH (timescaledb.continuous) AS '
                     f'SELECT time_bucket({interval_ms}, time) AS bucket, item_id, '
                     'SUM(val_num * duration) AS sum_val_duration, '
                     'SUM(duration) AS sum_duration, '
@@ -294,27 +370,35 @@ class TimescaleManager:
                     'sum_val_bool_duration / NULLIF(sum_duration, 0) AS duty_cycle_value, '
                     'sum_value, min_value, max_value, countall_value, '
                     'first_val_str, first_val_num, first_val_bool, '
-                    f'last_val_str, last_val_num, last_val_bool FROM {cagg_name};',
+                    f'last_val_str, last_val_num, last_val_bool FROM {cagg};',
                     cur=cur,
                 )
-            with plugin._db.transaction() as cur:
-                plugin._db.execute(
-                    f"SELECT add_continuous_aggregate_policy('{cagg_name}', start_offset => NULL, "
-                    f"end_offset => {interval_ms}, schedule_interval => INTERVAL '1 hour', if_not_exists => TRUE);",
-                    cur=cur,
+            start_offset = 'NULL' if start_offset_ms is None else start_offset_ms
+            outcome = self.ensure_policy(
+                'policy_refresh_continuous_aggregate',
+                cagg,
+                {'start_offset': start_offset_ms, 'end_offset': interval_ms},
+                f"SELECT remove_continuous_aggregate_policy('{cagg}', if_exists => TRUE);",
+                f"SELECT add_continuous_aggregate_policy('{cagg}', start_offset => {start_offset}, "
+                f"end_offset => {interval_ms}, schedule_interval => INTERVAL '1 hour', if_not_exists => TRUE);",
+            )
+            plugin.logger.notice(f'Database: created native cagg {cagg} (interval={interval_ms}ms)')
+            if outcome == 'replaced':
+                plugin.logger.notice(
+                    f'Database: replaced the refresh policy of {cagg} (start_offset={start_offset}, '
+                    f'end_offset={interval_ms})'
                 )
-            plugin.logger.notice(f'Database: created native cagg {cagg_name} (interval={interval_ms}ms)')
+            return True
         except Exception as e:
-            plugin.logger.warning(f'Database: could not create native cagg {cagg_name} ({e})')
+            plugin.logger.warning(f'Database: could not create native cagg {cagg} ({e})')
+            return False
 
     def enable_native_retention(self):
         """Add a retention policy dropping raw chunks once they're older
-        than the longest configured database_maxage across all relevant
-        items, plus one chunk width as a safety margin (covers downtime -
-        see plugin.yaml's own parameter description). Safe specifically
-        because native aggregation (see above) already materializes
-        aggregates into their own, separate hypertable before this ever
-        runs - dropping a raw chunk here never touches cagg-owned storage.
+        than RetentionWindow.drop_after_ms, or replace an installed one
+        with a different drop_after. Dropping raw chunks leaves the
+        aggregates intact only because no refresh policy reaches that far
+        back (see RetentionWindow).
 
         Skips (with a warning, non-fatal) if no item and no default_maxage
         configures a maxage at all - there is nothing to retain against.
@@ -338,33 +422,123 @@ class TimescaleManager:
         nothing prunes raw data at all, indefinitely - also deliberate, not
         a gap (see timescale_native_retention's own plugin.yaml
         description).
+
+        Only call this after enable_native_aggregation() returned True: raw
+        data must not be dropped before the aggregates hold it.
         """
         plugin = self._plugin
         log_table = plugin._replace['log']
-        max_maxage_days = plugin._default_maxage if plugin._default_maxage > 0 else 0.0
-        for item in plugin._items_with_maxage:
-            if plugin.has_iattr(item.conf, 'database_maxage'):
-                try:
-                    max_maxage_days = max(max_maxage_days, float(plugin.get_iattr_value(item.conf, 'database_maxage')))
-                except (TypeError, ValueError):
-                    continue
-        if max_maxage_days <= 0:
+        window = self.retention_window()
+        if window is None:
             plugin.logger.warning(
                 'Database: timescale_native_retention is enabled but no item (or default_maxage) configures a '
                 'database_maxage - nothing to retain against, skipping'
             )
             return
-        drop_after_ms = int(max_maxage_days * 86400000) + plugin._timescale_chunk_interval_ms
+        drop_after_ms = window.drop_after_ms
         try:
-            with plugin._db.transaction() as cur:
-                plugin._db.execute(
-                    'SELECT add_retention_policy(:table, drop_after => :drop_after_ms, if_not_exists => TRUE);',
-                    {'table': log_table, 'drop_after_ms': drop_after_ms},
-                    cur=cur,
-                )
-            plugin.logger.notice(f'Database: native retention enabled on {log_table} (drop_after={drop_after_ms}ms)')
+            outcome = self.ensure_policy(
+                'policy_retention',
+                log_table,
+                {'drop_after': drop_after_ms},
+                f"SELECT remove_retention_policy('{log_table}', if_exists => TRUE);",
+                f"SELECT add_retention_policy('{log_table}', drop_after => {drop_after_ms}, if_not_exists => TRUE);",
+            )
+            verb = 'changed' if outcome == 'replaced' else 'enabled'
+            plugin.logger.notice(f'Database: native retention {verb} on {log_table} (drop_after={drop_after_ms}ms)')
         except Exception as e:
             plugin.logger.warning(f'Database: could not enable native retention on {log_table} ({e})')
+
+    def policy_config(self, proc_name, target):
+        """Config (dict) of the installed policy job *proc_name* on *target* (hypertable or
+        continuous aggregate name), or None if there is none or it cannot be read."""
+        rows = self._plugin._fetchall(
+            'SELECT config FROM timescaledb_information.jobs WHERE proc_name = :proc AND hypertable_name = :target '
+            'LIMIT 1;',
+            {'proc': proc_name, 'target': target},
+        )
+        return rows[0][0] if rows else None
+
+    def ensure_policy(self, proc_name, target, wanted, remove_stmt, add_stmt):
+        """Install the policy job *proc_name* on *target*, or replace the installed one if
+        its config differs from *wanted* in any key of *wanted*.
+
+        The add_*_policy() functions are called with if_not_exists => TRUE and leave an
+        installed policy untouched even when the arguments differ, so a changed
+        configuration (database_maxage, chunk interval, retention switched on) only takes
+        effect through remove and add. Both run in one transaction.
+
+        :param proc_name: job procedure, e.g. 'policy_retention'.
+        :param target: hypertable or continuous aggregate the job belongs to.
+        :param wanted: config keys and values the installed job must have.
+        :param remove_stmt: SQL removing the installed policy.
+        :param add_stmt: SQL adding the policy.
+        :returns: 'unchanged', 'created' or 'replaced'.
+        """
+        plugin = self._plugin
+        current = self.policy_config(proc_name, target)
+        if current is not None and all(current.get(key) == value for key, value in wanted.items()):
+            return 'unchanged'
+        with plugin._db.transaction() as cur:
+            if current is not None:
+                plugin._db.execute(remove_stmt, cur=cur)
+            plugin._db.execute(add_stmt, cur=cur)
+        return 'created' if current is None else 'replaced'
+
+    def materialize_beyond_horizon(self, window):
+        """Refresh every continuous aggregate once for the raw data older than
+        *window*'s horizon, which the bounded refresh policies never reach.
+
+        Covers whole buckets from the oldest raw row on: buckets before it
+        (raw data already dropped) are left alone, since refreshing them would
+        empty them. Runs on a short-lived autocommit connection of its own -
+        TimescaleDB refuses refresh_continuous_aggregate() inside a
+        transaction, and lib.db.Database always opens one. Synchronous: the
+        first run after enabling retention aggregates all old raw data, later
+        runs only what was invalidated since.
+
+        :param window: RetentionWindow in effect.
+        :returns: True if every aggregate is materialized up to the horizon
+            (or there is nothing to materialize), False on any failure.
+        """
+        plugin = self._plugin
+        log_table = plugin._replace['log']
+        rows = plugin._fetchall('SELECT MIN(time) FROM {log};')
+        if rows is None:
+            plugin.logger.warning(f'Database: could not read the oldest entry of {log_table}')
+            return False
+        oldest_ms = rows[0][0] if rows else None
+        if oldest_ms is None:
+            return True
+        horizon_start_ms = plugin._timestamp(plugin.shtime.now()) - window.horizon_ms
+        db = plugin._db
+        try:
+            # lib.db.Database's own driver module and connect parameters - it has no autocommit mode
+            conn = db._dbapi.connect(**db._params)
+        except Exception as e:
+            plugin.logger.warning(f'Database: could not open a connection to aggregate old raw data ({e})')
+            return False
+        try:
+            conn.autocommit = True
+            cur = conn.cursor()
+            for interval_ms in self.native_intervals_ms():
+                start_ms = -(-oldest_ms // interval_ms) * interval_ms
+                end_ms = horizon_start_ms // interval_ms * interval_ms
+                if end_ms <= start_ms:
+                    continue
+                cagg = cagg_name(log_table, interval_ms)
+                plugin.logger.info(f'Database: aggregating raw data in {cagg} from {start_ms} to {end_ms}')
+                cur.execute(
+                    'CALL refresh_continuous_aggregate(CAST(%s AS REGCLASS), CAST(%s AS BIGINT), CAST(%s AS BIGINT));',
+                    (cagg, start_ms, end_ms),
+                )
+            cur.close()
+            return True
+        except Exception as e:
+            plugin.logger.warning(f'Database: could not aggregate raw data older than the refresh window ({e})')
+            return False
+        finally:
+            conn.close()
 
     def native_retention_active_in_db(self):
         """True if a native retention (chunk-drop) job is currently

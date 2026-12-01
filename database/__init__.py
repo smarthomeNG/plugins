@@ -78,7 +78,7 @@ class Database(SmartPlugin):
     """
 
     ALLOW_MULTIINSTANCE = True
-    PLUGIN_VERSION = '2.0.0'
+    PLUGIN_VERSION = '2.0.1'
 
     # SQL queries: {item} = item table name, {log} = log table name
     # time, item_id, val_str, val_num, val_bool, changed
@@ -427,20 +427,7 @@ class Database(SmartPlugin):
         # window means the plugin looks down/unstarted while it has, in
         # fact, already started.
         self.alive = True
-        if self.driver.lower() in lib.db.Database._psycopg_driver_names and self._db_initialized:
-            self._reconcile_native_retention_reality()
-        if (
-            self._timescale_native_aggregation
-            and self.driver.lower() in lib.db.Database._psycopg_driver_names
-            and self._db_initialized
-        ):
-            # Here, not _initialize_db()'s setup path: needs the real item
-            # list (_items_with_maxage/_handled_items), only populated by
-            # parse_item() by the time run() executes - see
-            # _enable_timescale_native_aggregation()'s own docstring.
-            self._enable_timescale_native_aggregation()
-            if self._timescale_native_retention:
-                self._enable_timescale_native_retention()
+        self._setup_timescale_native()
         self._close_startup_orphans()
         # Retried from _dump() (self._orphanlist_built) if this attempt
         # fails - no separate retry loop needed here.
@@ -2192,6 +2179,27 @@ class Database(SmartPlugin):
         is_conn_err = db.is_connection_error(e)
         level = self.logger.info if is_conn_err else (fallback or self.logger.error)
         level(msg, exc_info=exc_info and not is_conn_err)
+
+    def _setup_timescale_native(self):
+        """Bring the TimescaleDB native-mode setup (continuous aggregates, their refresh
+        policies, native retention) in line with the configuration. Called once from run(),
+        not from _initialize_db(): it needs the item list parse_item() fills. No-op on other
+        drivers or without an initialized database."""
+        if self.driver.lower() not in lib.db.Database._psycopg_driver_names or not self._db_initialized:
+            return
+        self._reconcile_native_retention_reality()
+        if not self._timescale_native_aggregation:
+            return
+        aggregated = self._enable_timescale_native_aggregation()
+        if not self._timescale_native_retention:
+            return
+        if aggregated:
+            self._enable_timescale_native_retention()
+        else:
+            self.logger.warning(
+                'Database: native retention not enabled or changed this run - the continuous aggregates could not '
+                'be completed first, raw data must not be dropped before they hold it'
+            )
 
     def _enable_timescale_hypertable(self):
         """See TimescaleManager.enable_hypertable() (timescale.py)."""
