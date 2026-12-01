@@ -30,6 +30,13 @@ class _SpyDB:
     def transaction(self):
         yield object()
 
+    def verify(self, retry=5):
+        return 1
+
+    def fetchall(self, stmt, params=(), *args, **kwargs):
+        # reads (installed policies, oldest log entry) find nothing: a fresh database
+        return []
+
     def execute(self, stmt, params=(), cur=None, quiet=False):
         self.executed.append((stmt, params))
         for needle in self._fail_on:
@@ -223,9 +230,9 @@ class TestEnableTimescaleNativeRetention(TestDatabaseBase):
         plugin._db = spy
         plugin._enable_timescale_native_retention()
 
-        stmt, params = spy.executed[0]
+        stmt, _ = spy.executed[0]
         self.assertIn('add_retention_policy', stmt)
-        self.assertEqual(90 * 86400000 + 604800000, params['drop_after_ms'])
+        self.assertIn(f'drop_after => {90 * 86400000 + 604800000}', stmt)
 
     def test_default_maxage_considered_as_a_floor(self):
         plugin = self.plugin(default_maxage=90, timescale_chunk_interval='168h')
@@ -236,8 +243,8 @@ class TestEnableTimescaleNativeRetention(TestDatabaseBase):
         plugin._db = spy
         plugin._enable_timescale_native_retention()
 
-        _, params = spy.executed[0]
-        self.assertEqual(90 * 86400000 + 604800000, params['drop_after_ms'])
+        stmt, _ = spy.executed[0]
+        self.assertIn(f'drop_after => {90 * 86400000 + 604800000}', stmt)
 
     def test_skips_with_warning_when_nothing_configures_a_maxage(self):
         # Not asserting the warning log itself - same effective-level caveat
