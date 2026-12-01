@@ -96,6 +96,15 @@ Hinweise
 
  - Berechnungen des Plugins können im WebIF unterbrochen werden. Auch das gesamte Plugin kann pausiert werden. Dies kann bei starker Systembelastung nützlich sein.
 
+ - Verbrauchs- und Zählerstandsfunktionen (`verbrauch_*`, `zaehlerstand_*` und die zugehörigen `serie_*`-Funktionen) lesen
+   Zählerstände aus der Datenbank. Hat das Database Plugin alte Rohdaten über die native Aufbewahrung von TimescaleDB
+   (`timescale_native_retention`) entfernt, kommen die Zählerstände aus den Continuous Aggregates: der letzte Wert des
+   Intervalls, in dem die Periodengrenze liegt. Bei Tagesintervallen verschiebt das beide Grenzen einer Periode um 1-2
+   Stunden; der Verbrauch weicht nur um den Unterschied dieser Stunden ab. Das geht nicht, wenn das Datenbank-Item kein
+   Aggregat hat (`database_maxage_action: delete` bzw. kein `database_maxage`) oder ein Ignorier-Wert gilt (`ignore_0`,
+   `db_addon_ignore_value`) - solche Items liefern für Zeiträume ohne Rohdaten keine Werte. Ist die native Aufbewahrung
+   konfiguriert oder in der Datenbank aktiv und gibt es solche Items, schreibt das Plugin beim Start eine Warnung ins Log.
+
 
 mysql Datenbank
 ---------------

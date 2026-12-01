@@ -75,10 +75,12 @@ class TestNativeCaggSingle(TestDatabaseBase):
         item = self.sh.items.return_item('main.num')
         self.assertIsNone(plugin._native_cagg_single('avg', 0, 'now', item))
 
-    def test_not_applicable_when_no_raw_data_ever_existed(self):
+    def test_queries_cagg_when_no_raw_data_is_left(self):
+        # native retention may have dropped all raw data of an item; the aggregate is all that is left
         plugin, item = self._native_plugin()
         with mock.patch.object(plugin._log_store, 'oldest_time', return_value=None):
-            self.assertIsNone(plugin._native_cagg_single('avg', 0, 'now', item))
+            with mock.patch.object(plugin, '_fetchall', return_value=[(4.5,)]):
+                self.assertEqual((4.5,), plugin._native_cagg_single('avg', 0, 'now', item))
 
     def test_not_applicable_when_range_touches_raw_territory(self):
         plugin, item = self._native_plugin()

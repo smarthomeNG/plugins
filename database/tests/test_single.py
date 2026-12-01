@@ -126,6 +126,12 @@ class TestDatabaseSingle(TestDatabaseBase):
         res = plugin._single('count', start=self.t(0), end='now', item='main.num')
         self.assertSingle(2, res)
 
+    def test_single_countall_counts_zero_values(self):
+        plugin = self.plugin()
+        self.create_log(plugin, 'main.num', [(1, 2, 0), (2, 3, 20), (3, 4, 0)])
+        res = plugin._single('countall', start=self.t(0), end='now', item='main.num')
+        self.assertSingle(3, res)
+
     def test_single_count_eq_10(self):
         plugin = self.plugin()
         self.create_log(plugin, 'main.num', [(1, 2, 10), (2, 3, 20)])

@@ -78,7 +78,7 @@ class Database(SmartPlugin):
     """
 
     ALLOW_MULTIINSTANCE = True
-    PLUGIN_VERSION = '2.0.1'
+    PLUGIN_VERSION = '2.0.2'
 
     # SQL queries: {item} = item table name, {log} = log table name
     # time, item_id, val_str, val_num, val_bool, changed
@@ -1858,6 +1858,10 @@ class Database(SmartPlugin):
     def _native_cagg_single(self, func, start, end, item, executor=None):
         """See QueryEngine.native_cagg_single() (query.py)."""
         return self._query_engine.native_cagg_single(func, start, end, item, executor)
+
+    def _native_cagg_oldest(self, item, executor=None):
+        """See QueryEngine.native_cagg_oldest() (query.py)."""
+        return self._query_engine.native_cagg_oldest(item, executor)
 
     def _native_cagg_series(self, func, istart, iend, step, item, executor=None):
         """See QueryEngine.native_cagg_series() (query.py)."""

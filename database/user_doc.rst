@@ -433,7 +433,13 @@ Lesende Abfragen (z.B. ``item.db()``-Funktionen und Verlaufsdaten für Plots) nu
 Rohdaten, solange diese vorhanden sind. Nur der Teil eines Zeitraums, der vor dem ältesten noch
 vorhandenen Rohwert des Items liegt, wird aus den Aggregaten geliefert. Bei Einzelwert-Abfragen
 geschieht das nur, wenn der gesamte Zeitraum vor dem ältesten Rohwert liegt; Zeiträume, die
-Roh- und Aggregatdaten umfassen, werden aus den Rohdaten berechnet.
+Roh- und Aggregatdaten umfassen, werden aus den Rohdaten berechnet. Hat ein Item gar keine
+Rohdaten mehr, wird alles aus den Aggregaten geliefert.
+
+Für Zählerstände (z.B. von db_addon für Verbrauchswerte) liefern die Aggregate auch den Wert zu
+einem Zeitpunkt: den letzten Wert des Intervalls, in dem der Zeitpunkt liegt. Er kann bis zu einer
+Intervallbreite nach dem Zeitpunkt liegen - bei Tagesintervallen (Beginn Mitternacht UTC) und
+Zeiträumen, die um Mitternacht Ortszeit enden, 1-2 Stunden.
 
 .. important::
 

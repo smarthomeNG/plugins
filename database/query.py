@@ -56,6 +56,9 @@ class QueryEngine:
     }
     _NATIVE_CAGG_SINGLE_PRECISION_FUNCS = ('avg', 'on', 'duty_cycle')
 
+    # reading at a point in time -> extra bucket condition (see native_cagg_single())
+    _NATIVE_CAGG_READING_WHERE = {'last': ' AND bucket + :interval > :time_start', 'next': ''}
+
     def __init__(self, plugin):
         self._plugin = plugin
 
@@ -325,7 +328,15 @@ class QueryEngine:
         together. Any range that still overlaps raw-covered data falls
         through to the normal, precise raw-log path unchanged - a real,
         documented limitation (see timescale_native_aggregation's known
-        limitations), not silently approximated.
+        limitations), not silently approximated. An item without any raw
+        data left counts as entirely before the raw floor.
+
+        Besides the aggregates of _NATIVE_CAGG_SINGLE_EXPR, it answers the
+        readings at a point in time 'last' (latest value in [start, end]) and
+        'next' (latest value at or before end) that db_addon uses for meter
+        readings: the stored last value of the bucket holding *end*. That
+        value lies after *end* by up to one bucket width - for daily buckets
+        (UTC midnight) and periods ending at local midnight by 1-2 hours.
 
         :returns: 1-tuple wrapping the (possibly None) result if this range
             was handled via the cagg; bare None if not applicable at all -
@@ -333,8 +344,7 @@ class QueryEngine:
             case, not treat it as "no data".
         """
         plugin = self._plugin
-        expr = self._NATIVE_CAGG_SINGLE_EXPR.get(func)
-        if expr is None:
+        if func not in self._NATIVE_CAGG_SINGLE_EXPR and func not in self._NATIVE_CAGG_READING_WHERE:
             return None
         _item = plugin.items.return_item(item)
         cagg_name = self.native_cagg_view(_item)
@@ -344,23 +354,49 @@ class QueryEngine:
         if item_id is None:
             return None
         oldest = plugin._log_store.oldest_time(item_id)
-        if oldest is None:
-            # No raw data at all (never logged, or a genuinely empty item) -
-            # let the normal path report "no data" the same way it always has.
-            return None
         istart = self.parse_ts(start)
         iend = self.parse_ts(end)
-        if iend > oldest:
+        if oldest is not None and iend > oldest:
             return None  # touches still-raw territory - use the precise raw path, not a coarser cagg stitch
-        if func in self._NATIVE_CAGG_SINGLE_PRECISION_FUNCS:
-            expr = self.precision_query(expr)
-        result = (executor or plugin._fetchall)(
-            f'SELECT {expr} FROM {cagg_name} WHERE item_id=:id AND bucket >= :time_start AND bucket < :time_end;',
-            {'id': item_id, 'time_start': istart, 'time_end': iend},
-        )
+        params = {'id': item_id, 'time_start': istart, 'time_end': iend}
+        if func in self._NATIVE_CAGG_READING_WHERE:
+            params['interval'] = plugin._maxage.interval_seconds_for(_item) * 1000
+            query = (
+                f'SELECT last_val_num FROM {cagg_name} WHERE item_id=:id AND bucket <= :time_end '
+                f'AND last_val_num IS NOT NULL{self._NATIVE_CAGG_READING_WHERE[func]} ORDER BY bucket DESC LIMIT 1;'
+            )
+        else:
+            expr = self._NATIVE_CAGG_SINGLE_EXPR[func]
+            if func in self._NATIVE_CAGG_SINGLE_PRECISION_FUNCS:
+                expr = self.precision_query(expr)
+            query = (
+                f'SELECT {expr} FROM {cagg_name} WHERE item_id=:id AND bucket >= :time_start AND bucket < :time_end;'
+            )
+        result = (executor or plugin._fetchall)(query, params)
         if not result:
             return (None,)
         return (result[0][0],)
+
+    def native_cagg_oldest(self, item, executor=None):
+        """Start of the oldest aggregate bucket of *item* (ms), or None if native
+        aggregation does not cover the item or holds nothing for it. With native
+        retention, the oldest data of an item can lie there instead of in the raw log.
+
+        :param item: item path or Item.
+        :param executor: See series()'s docstring - same optional connection override.
+        """
+        plugin = self._plugin
+        _item = plugin.items.return_item(item) if isinstance(item, str) else item
+        cagg_name = self.native_cagg_view(_item)
+        if cagg_name is None:
+            return None
+        item_id = plugin.id(_item, create=False)
+        if item_id is None:
+            return None
+        result = (executor or plugin._fetchall)(
+            f'SELECT MIN(bucket) FROM {cagg_name} WHERE item_id=:id;', {'id': item_id}
+        )
+        return result[0][0] if result else None
 
     def native_cagg_series(self, func, istart, iend, step, item, executor=None):
         """_series()'s native-mode cagg supplement - covers whatever portion
@@ -457,13 +493,13 @@ class QueryEngine:
         if ':' in func:
             expression['finalizer'] = func[: func.index(':')]
             func = func[func.index(':') + 1 :]
-        if func == 'count' or func.startswith('count'):
-            parts = re.match(r'(count)((<>|!=|<|=|>)(\d+))?', func)
+        # 'count' with an optional comparison ('count>10'); 'countall' is a function of its own
+        parts = re.fullmatch(r'count((<>|!=|<|=|>)(\d+))?', func)
+        if parts:
             func = 'count'
-            if parts and parts.group(3) is not None:
-                expression['params']['op'] = parts.group(3)
-            if parts and parts.group(4) is not None:
-                expression['params']['value'] = parts.group(4)
+            if parts.group(2) is not None:
+                expression['params']['op'] = parts.group(2)
+                expression['params']['value'] = parts.group(3)
         return func, expression
 
     def finalize(self, func, tuples):

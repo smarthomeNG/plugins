@@ -96,6 +96,26 @@ class TimescaleLiveTestBase(TestDatabaseBase):
         self.create_log(plugin, item_name, [(midnight_s - age * 86400, None, age) for age in range(days)])
         return midnight_s * 1000
 
+    def log_meter(self, plugin, item_name, days):
+        """A rising meter: two readings per day for the last *days* days, at 00:00 and 12:00
+        UTC. The reading at 00:00 of the day *age* days ago is 2 * (days - age), the one at
+        12:00 one more."""
+        today = datetime.datetime.now(datetime.timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        midnight_s = int(today.timestamp())
+        rows = []
+        for age in range(days):
+            rows.append((midnight_s - age * 86400, None, 2 * (days - age)))
+            rows.append((midnight_s - age * 86400 + 43200, None, 2 * (days - age) + 1))
+        self.create_log(plugin, item_name, rows)
+        return midnight_s * 1000
+
+    def drop_raw(self, plugin):
+        """Native setup, then let retention drop raw chunks and refresh as on the server."""
+        plugin._setup_timescale_native()
+        self.refresh()
+        self.retain()
+        self.refresh()
+
     def run_jobs(self, proc_name):
         """Run every policy job of *proc_name* once, synchronously."""
         conn = self._admin_connection(self._dbname)
@@ -192,3 +212,32 @@ class TestExistingPoliciesFollowConfiguration(TimescaleLiveTestBase):
 
         item_id = after.id(self.sh.items.return_item('main.maxage'), False)
         self.assertEqual(61, len(after.readLogs(item_id)))
+
+
+class TestMeterReadingsFromAggregates(TimescaleLiveTestBase):
+    """Readings at a point in time ('next', 'last') for periods whose raw data is gone."""
+
+    DAYS = 61
+
+    def setUp(self):
+        super().setUp()
+        self.plugin_ = self.native_plugin()
+        self.today_ms = self.log_meter(self.plugin_, 'main.maxage', self.DAYS)
+        self.drop_raw(self.plugin_)
+
+    def day(self, age, hour=0):
+        return self.today_ms - age * DAY_MS + hour * 3600000
+
+    def reading(self, age, hour):
+        return 2 * (self.DAYS - age) + (1 if hour >= 12 else 0)
+
+    def test_next_is_the_last_reading_of_the_bucket_holding_the_point_in_time(self):
+        value = self.plugin_._native_cagg_single('next', self.day(55), self.day(50, 18), 'main.maxage')
+        self.assertEqual((self.reading(50, 12),), value)
+
+    def test_last_is_the_last_reading_of_the_bucket_holding_the_period_end(self):
+        value = self.plugin_._native_cagg_single('last', self.day(52), self.day(50, 18), 'main.maxage')
+        self.assertEqual((self.reading(50, 12),), value)
+
+    def test_oldest_data_includes_the_aggregate(self):
+        self.assertEqual(self.day(self.DAYS - 1), self.plugin_._native_cagg_oldest('main.maxage'))

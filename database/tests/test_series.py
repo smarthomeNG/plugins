@@ -123,6 +123,12 @@ class TestDatabaseSeries(TestDatabaseBase):
         res = plugin._series('count', start=self.t(0), end=self.t(12), item='main.num')
         self.assertSeries([(1, 1), (11, 1), (12, 1)], res)
 
+    def test_series_countall_counts_zero_values(self):
+        plugin = self.plugin()
+        self.create_log(plugin, 'main.num', [(1, 2, 0), (2, 3, 0), (11, 10, 20)])
+        res = plugin._series('countall', start=self.t(0), end=self.t(12), step=self.t(10), item='main.num')
+        self.assertSeries([(1, 2), (11, 1), (12, 1)], res)
+
     def test_series_count_eq_10(self):
         """Test COUNT selection with no aggregation and last value copied to end."""
         plugin = self.plugin()

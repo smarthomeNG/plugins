@@ -46,6 +46,7 @@ from lib.shtime import Shtime
 from lib.plugin import Plugins
 from .webif import WebInterface
 from .item_attributes_master import ITEM_ATTRIBUTES
+from .retention import DbAddonFunction, native_retention_warning
 import lib.db
 
 HOUR = 'hour'
@@ -60,7 +61,7 @@ class DatabaseAddOn(SmartPlugin):
     Main class of the Plugin. Does all plugin specific stuff and provides the update functions for the items
     """
 
-    PLUGIN_VERSION = '2.0.0'
+    PLUGIN_VERSION = '2.0.1'
 
     def __init__(self, sh):
         """
@@ -144,18 +145,8 @@ class DatabaseAddOn(SmartPlugin):
             self.logger.error('Check of existence of database plugin incl connection check failed. Plugin not loaded')
             return self.deinit()
 
-        # create db object
-        self._db = lib.db.Database('DatabaseAddOn', self.db_driver, self.connection_data)
-        if not self._db.api_initialized:
-            self.logger.error('Initialization of database API failed')
+        if not self._open_database():
             return self.deinit()
-        self.logger.debug('Initialization of database API successful')
-
-        # check initialization of db
-        if not self._initialize_db():
-            self.logger.error('Connection to database failed')
-            return self.deinit()
-        self._db.close()
 
         # check db connection settings
         if self.db_driver.lower() == 'pymysql':
@@ -178,6 +169,9 @@ class DatabaseAddOn(SmartPlugin):
 
         # create list if all relevant database items
         self._create_list_of_relevant_database_items()
+
+        # consumption/meter reading items need raw data native retention may drop
+        self._warn_about_native_retention()
 
         # let the plugin change the state of pause_item
         if self._pause_item:
@@ -2587,6 +2581,50 @@ class DatabaseAddOn(SmartPlugin):
     #   Support stuff
     ####################
 
+    def _open_database(self) -> bool:
+        """Create the own database connection object from the database plugin's driver and
+        connection data, and check that it connects (the connection is closed again; queries
+        reconnect on demand).
+
+        :return: False if the database API or the connection failed.
+        """
+        self._db = lib.db.Database('DatabaseAddOn', self.db_driver, self.connection_data)
+        if not self._db.api_initialized:
+            self.logger.error('Initialization of database API failed')
+            return False
+        self.logger.debug('Initialization of database API successful')
+
+        if not self._initialize_db():
+            self.logger.error('Connection to database failed')
+            return False
+        self._db.close()
+        return True
+
+    def _warn_about_native_retention(self) -> None:
+        """Log a warning if native retention of the database plugin drops raw data that
+        consumption/meter reading items of this instance need (see retention.py)."""
+        functions = []
+        for item in self._all_items():
+            config = self.get_item_config(item)
+            database_item = config.get('database_item')
+            from_aggregate = (
+                isinstance(database_item, Item)
+                and self._db_plugin._native_cagg_view(database_item) is not None
+                and not config.get('query_params', {}).get('ignore_value_list')
+            )
+            functions.append(DbAddonFunction(item.property.path, config['cat'], config['sub_cat'], from_aggregate))
+        warning = native_retention_warning(self._native_retention_active(), functions)
+        if warning:
+            self.logger.warning(warning)
+
+    def _native_retention_active(self) -> bool:
+        """True if native retention is configured in the database plugin, or a retention
+        policy is active in its database (it runs on the server, whatever the configuration)."""
+        db_plugin = self._db_plugin
+        if db_plugin._timescale_native_aggregation and db_plugin._timescale_native_retention:
+            return True
+        return bool(db_plugin.timescale_status().get('native_retention'))
+
     def _check_db_existence(self) -> bool:
         """
         Check existence of database plugin with given config name
@@ -2696,6 +2734,25 @@ class DatabaseAddOn(SmartPlugin):
             self.logger.debug(f'_get_oldest_log for item={item.property.path} = {oldest_log}')
 
         return oldest_log
+
+    def _get_oldest_data(self, item: Item) -> Union[None, int]:
+        """
+        Get timestamp of the oldest data of item: its oldest log entry, or the oldest bucket of the
+        database plugin's continuous aggregate if older (native retention may have dropped the raw
+        data before it). Cached like _get_oldest_log().
+
+        :param item: Item, for which query should be done
+        :return: timestamp of the oldest data, None if there is none
+        """
+
+        oldest_aggregate = self.item_cache.get(item, {}).get('oldest_aggregate')
+        if oldest_aggregate is None:
+            oldest_aggregate = self._db_plugin._native_cagg_oldest(item, executor=self._fetchall)
+            if isinstance(oldest_aggregate, int):
+                self.item_cache.setdefault(item, {})['oldest_aggregate'] = oldest_aggregate
+
+        candidates = [ts for ts in (self._get_oldest_log(item), oldest_aggregate) if ts is not None]
+        return min(candidates) if candidates else None
 
     def _get_oldest_value(self, item: Item) -> Union[int, float, bool]:
         """
@@ -2831,7 +2888,7 @@ class DatabaseAddOn(SmartPlugin):
 
         # define start and end of query as timestamp in microseconds
         ts_start, ts_end = self._get_start_end_as_timestamp(timeframe, start, end)
-        oldest_log = self._get_oldest_log(database_item)
+        oldest_log = self._get_oldest_data(database_item)
         if oldest_log is None:
             return error_result
 
@@ -2892,7 +2949,8 @@ class DatabaseAddOn(SmartPlugin):
             self._db_plugin._dump(items=[database_item])
 
         query_result = None
-        if not group and not group2:
+        # the aggregates hold no rows to apply ignore_value_list to
+        if not group and not group2 and not ignore_value_list:
             native_result = self._db_plugin._native_cagg_single(
                 func, ts_start, ts_end, database_item.property.path, executor=self._fetchall
             )
