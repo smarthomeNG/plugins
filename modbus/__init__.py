@@ -26,6 +26,7 @@
 
 import asyncio
 import logging
+import pathlib
 import struct
 import threading
 import time
@@ -37,7 +38,7 @@ from pymodbus import ModbusException
 
 from lib.model.smartplugin import SmartPlugin
 
-from . import adapter, attributes, sunspec
+from . import adapter, attributes, sunspec, sunspec_export
 from .codec import decode_available, default_registry, lookup_read, lookup_write, scale
 from .model import Answer, Direction, Point, RegisterKey, RegisterSpec, Table, Value
 from .planner import ReadBlock, plan, span
@@ -819,6 +820,21 @@ class Modbus(SmartPlugin):
                 listing = sunspec.DeviceListing(unit, datetime.now(), error=str(e))
         self.sunspec_listing = listing
         return listing
+
+    def export_sunspec(self, name: str, writable: bool = False) -> sunspec_export.ExportResult:
+        """
+        Write the last listed SunSpec device as struct ``name`` into SmartHomeNG's structs directory.
+
+        Items name the unit only if it differs from ``slaveUnit``.
+
+        :raises sunspec.SunSpecError: no device listed, unusable name, or nothing to export
+        """
+        listing = self.sunspec_listing
+        if listing is None:
+            raise sunspec.SunSpecError('list a SunSpec device first')
+        unit = None if listing.unit == self._slaveUnit else listing.unit
+        options = sunspec_export.ExportOptions(writable, unit)
+        return sunspec_export.export(listing, name, pathlib.Path(self.get_sh().get_structsdir()), options)
 
     @staticmethod
     def _sunspec_point(item, binding: sunspec.SunSpecItem, found: sunspec.Resolved) -> tuple[Point, RegisterKey | None]:

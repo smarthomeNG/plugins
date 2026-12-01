@@ -512,12 +512,25 @@ def export(
     if profile is None:
         raise ProfileError(f'{profile_id}: no such profile')
     path = structs_dir / f'modbus_{profile.vendor}.yaml'
+    write_struct(path, profile.device, to_struct(profile, writable))
+    return path
+
+
+def write_struct(path: pathlib.Path, name: str, tree: StructTree) -> bool:
+    """
+    Write struct ``name`` into the structs file ``path``, keeping the file's other structs.
+
+    The file is rewritten as a whole; comments in it are dropped.
+
+    :returns: True if the file already held a struct ``name``
+    """
     existing = YAML(typ='safe').load(path.read_text()) if path.exists() else None
     content = dict(existing or {})
-    content[profile.device] = to_struct(profile, writable)
-    structs_dir.mkdir(parents=True, exist_ok=True)
+    replaced = name in content
+    content[name] = tree
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(_dump(content))
-    return path
+    return replaced
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -187,6 +187,23 @@
                    value="{{ listing.unit if listing else p._slaveUnit }}"/>
             <button class="btn btn-shng btn-sm" type="submit"><i class="fas fa-search"></i>&nbsp;{{ _('list SunSpec device') }}</button>
         </form>
+        {% if export_result %}
+        <div class="alert alert-success py-2">
+            {{ export_result.points }} {{ _('points written to') }} {{ export_result.path }}{% if export_result.replaced %} ({{ _('replaced') }}){% endif %}.
+            {{ _('After a restart of SmartHomeNG, include it with') }} <code>struct: {{ export_result.struct }}</code>{% if p.get_instance_name() %}
+            {{ _('and') }} <code>instance: {{ p.get_instance_name() }}</code>{% endif %}.
+        </div>
+        {% endif %}
+        {% if export_error %}<div class="alert alert-danger py-2">{{ _('Export failed') }}: {{ export_error }}</div>{% endif %}
+        {% if struct_name %}
+        <form action="export_sunspec" method="post" class="form-inline mb-2">
+            <input type="hidden" name="csrf" value="{{ csrf_token }}"/>
+            <label for="struct_name" class="mr-2">{{ _('Struct name') }}</label>
+            <input id="struct_name" name="name" type="text" required pattern="[A-Za-z0-9_]+" class="form-control form-control-sm mr-2" value="{{ struct_name }}"/>
+            <label class="mr-2"><input name="writable" type="checkbox" value="1" class="mr-1"/>{{ _('writable points read_write') }}</label>
+            <button class="btn btn-shng btn-sm" type="submit"><i class="fas fa-file-export"></i>&nbsp;{{ _('export as item struct') }}</button>
+        </form>
+        {% endif %}
         {% if listing %}
         <p>{{ _('Unit') }} {{ listing.unit }}, {{ listing.scanned.strftime('%d.%m.%Y %H:%M:%S') }}:
             {% if listing.error %}{{ listing.error }}{% else %}{{ listing.models|length }} {{ _('models') }}{% endif %}</p>

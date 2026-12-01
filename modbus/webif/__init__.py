@@ -26,11 +26,16 @@
 #########################################################################
 
 import datetime
+import functools
+import hmac
+import secrets
 import time
 import os
 
 from lib.item import Items
 from lib.model.smartplugin import SmartPluginWebIf
+
+from .. import sunspec_export
 
 
 # --- Webinterface of the plugin ---
@@ -41,6 +46,9 @@ from jinja2 import Environment, FileSystemLoader
 
 
 class WebInterface(SmartPluginWebIf):
+    _export_outcome: sunspec_export.ExportResult | str | None = None
+    """Result or error text of the last export, shown on the next page."""
+
     def __init__(self, webif_dir, plugin):
         """
         Initialization of instance of class WebInterface
@@ -69,10 +77,51 @@ class WebInterface(SmartPluginWebIf):
         """
         if sunspec_unit:
             self._scan_sunspec(sunspec_unit)
+        listing = self.plugin.sunspec_listing
+        exportable = listing is not None and sunspec_export.to_struct(listing.models)[1] > 0
+        outcome, self._export_outcome = self._export_outcome, None
         tmpl = self.tplenv.get_template('index.html')
         return tmpl.render(
-            p=self.plugin, items=sorted(self.items.return_items(), key=lambda k: str.lower(k['_path'])), item_count=0
+            p=self.plugin,
+            items=sorted(self.items.return_items(), key=lambda k: str.lower(k['_path'])),
+            item_count=0,
+            csrf_token=self.csrf_token,
+            struct_name=sunspec_export.default_name(listing) if exportable else None,
+            export_result=outcome if isinstance(outcome, sunspec_export.ExportResult) else None,
+            export_error=outcome if isinstance(outcome, str) else None,
         )
+
+    @cherrypy.expose
+    def export_sunspec(self, csrf='', name='', writable=None):
+        """
+        Export the listed SunSpec device as struct ``name`` and redirect to the page showing the outcome.
+
+        :param csrf: the page's form token
+        :param writable: set if writable points are to be exported as ``read_write``
+        """
+        self._check_post(csrf)
+        try:
+            self._export_outcome = self.plugin.export_sunspec(name, bool(writable))
+        except Exception as e:
+            self.logger.error(f'SunSpec export as {name!r} failed: {e}')
+            self._export_outcome = str(e)
+        raise cherrypy.HTTPRedirect('.')
+
+    @functools.cached_property
+    def csrf_token(self) -> str:
+        """Token the forms of the page carry."""
+        return secrets.token_urlsafe(32)
+
+    def _check_post(self, csrf: str) -> None:
+        """
+        Accept only a POST that carries the page's token, so another web page cannot trigger it.
+
+        :raises cherrypy.HTTPError: 405 for another method, 403 for a wrong token
+        """
+        if cherrypy.request.method != 'POST':
+            raise cherrypy.HTTPError(405)
+        if not hmac.compare_digest(str(csrf).encode(), self.csrf_token.encode()):
+            raise cherrypy.HTTPError(403, 'invalid form token')
 
     def _scan_sunspec(self, unit: str) -> None:
         """List the SunSpec device ``unit`` through the plugin; failures are logged."""

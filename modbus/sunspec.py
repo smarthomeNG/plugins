@@ -14,9 +14,10 @@ Item address syntax (``modBusSunSpec``)::
     160.module.2.DCW      point DCW of the second repetition of group ``module``
 
 Command line, from the SmartHomeNG base directory: list the points of a device with their item
-addresses and current values, or refresh the shipped definitions from a checkout of sunspec/models::
+addresses and current values, export them as item struct (see ``sunspec_export``), or refresh the shipped definitions from a checkout of sunspec/models::
 
     python -m plugins.modbus.sunspec scan --host 192.168.0.50 [--port 502] [--unit 1]
+    python -m plugins.modbus.sunspec export --host 192.168.0.50 --structs-dir structs [--name wr] [--writable]
     python -m plugins.modbus.sunspec convert <models checkout>/json --source "sunspec/models <commit>"
 """
 
@@ -24,10 +25,11 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import functools
 import json
 import pathlib
-from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -497,17 +499,36 @@ async def list_device(read: Reader, catalog: Catalog, codecs: CodecRegistry | No
     return listings
 
 
-async def print_device(host: str, port: int, unit: int, catalog: Catalog) -> None:
-    """Print every model and point of a Modbus TCP device with item address, value, unit and label."""
+@contextlib.asynccontextmanager
+async def tcp_reader(host: str, port: int, unit: int) -> AsyncIterator[Reader]:
+    """
+    Reader for ``unit`` over its own Modbus TCP connection.
+
+    :raises SunSpecError: the device cannot be connected
+    """
     client = new_client(TcpTransport(host, port))
     if not await client.connect():
         raise SunSpecError(f'cannot connect to {host}:{port}')
+
+    async def read(address: int, count: int) -> list[int] | None:
+        result = await client.read_holding_registers(address, count=count, **{UNIT_KWARG: unit})
+        return None if result.isError() else list(result.registers)
+
     try:
+        yield read
+    finally:
+        client.close()
 
-        async def read(address: int, count: int) -> list[int] | None:
-            result = await client.read_holding_registers(address, count=count, **{UNIT_KWARG: unit})
-            return None if result.isError() else list(result.registers)
 
+async def fetch_listing(host: str, port: int, unit: int, catalog: Catalog) -> DeviceListing:
+    """Listing of a Modbus TCP device; raises SunSpecError as :func:`list_device` and :func:`tcp_reader`."""
+    async with tcp_reader(host, port, unit) as read:
+        return DeviceListing(unit, datetime.now(), tuple(await list_device(read, catalog)))
+
+
+async def print_device(host: str, port: int, unit: int, catalog: Catalog) -> None:
+    """Print every model and point of a Modbus TCP device with item address, value, unit and label."""
+    async with tcp_reader(host, port, unit) as read:
         print(f'SunSpec device {host}:{port} unit {unit}, definitions: {catalog.source}')
         for listing in await list_device(read, catalog):
             location, definition = listing.location, listing.definition
@@ -521,8 +542,6 @@ async def print_device(host: str, port: int, unit: int, catalog: Catalog) -> Non
             for row in listing.rows:
                 value = 'n/a' if row.value is None else row.value
                 print(f'  {str(row.ref):<32} {value} {row.point.units}  {row.point.label}'.rstrip())
-    finally:
-        client.close()
 
 
 @functools.cache
@@ -605,15 +624,35 @@ def main(argv: Sequence[str] | None = None) -> None:
     conv = commands.add_parser('convert', help='refresh sunspec_models.json from sunspec/models json files')
     conv.add_argument('source_dir', type=pathlib.Path)
     conv.add_argument('--source', default='', help='provenance note, e.g. "sunspec/models <commit>"')
-    device = commands.add_parser('scan', help='list the points of a Modbus TCP device with their values')
-    device.add_argument('--host', required=True)
-    device.add_argument('--port', type=int, default=502)
-    device.add_argument('--unit', type=int, default=1)
+    connection = argparse.ArgumentParser(add_help=False)
+    connection.add_argument('--host', required=True)
+    connection.add_argument('--port', type=int, default=502)
+    connection.add_argument('--unit', type=int, help='unit id, default 1')
+    commands.add_parser('scan', parents=[connection], help='list the points of a Modbus TCP device with their values')
+    export = commands.add_parser('export', parents=[connection], help='write the device as item struct')
+    export.add_argument('--structs-dir', type=pathlib.Path, required=True)
+    export.add_argument('--name', help='struct name, default from manufacturer and model')
+    export.add_argument('--writable', action='store_true', help='writable points are read_write instead of read')
     args = parser.parse_args(argv)
     if args.command == 'convert':
         print(f'{convert(args.source_dir, source=args.source)} models written to {CATALOG_FILE}')
-    else:
-        asyncio.run(print_device(args.host, args.port, args.unit, default_catalog()))
+        return
+    unit = 1 if args.unit is None else args.unit
+    if args.command == 'scan':
+        asyncio.run(print_device(args.host, args.port, unit, default_catalog()))
+        return
+
+    from . import sunspec_export  # imports this module
+
+    try:
+        listing = asyncio.run(fetch_listing(args.host, args.port, unit, default_catalog()))
+        name = args.name or sunspec_export.default_name(listing)
+        options = sunspec_export.ExportOptions(args.writable, args.unit)
+        result = sunspec_export.export(listing, name, args.structs_dir, options)
+    except ValueError as e:
+        raise SystemExit(f'export failed: {e}') from None
+    replaced = ', replaced' if result.replaced else ''
+    print(f'{result.points} points written to {result.path} as struct {result.struct}{replaced}')
 
 
 if __name__ == '__main__':

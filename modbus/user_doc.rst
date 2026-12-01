@@ -264,6 +264,39 @@ SmartHomeNG-Basisverzeichnis):
 
     python -m plugins.modbus.sunspec scan --host 192.168.0.50 --port 502 --unit 1
 
+Gerät als Item-Struct exportieren
+---------------------------------
+
+Aus der Liste lässt sich ein Struct erzeugen: im Reiter "SunSpec" nach dem Auflisten Namen
+wählen und "export as item struct" anklicken, oder ohne laufendes SmartHomeNG:
+
+.. code:: shell-session
+
+    python -m plugins.modbus.sunspec export --host 192.168.0.50 --unit 1 --structs-dir structs
+
+Der Struct landet in ``structs/modbus_sunspec.yaml``; weitere Structs der Datei bleiben, ein
+gleichnamiger wird ersetzt, Kommentare in der Datei gehen verloren. Ohne ``--name`` (bzw. als
+Vorschlag im Web Interface) bildet sich der Name aus Hersteller und Modell des Geräts. Nach einem
+Neustart von SmartHomeNG:
+
+.. code-block:: yaml
+
+    wr:
+        struct: my.modbus_sunspec.wr
+        #instance: modbus_wr         # bei mehreren Instanzen
+
+* Enthalten sind nur Punkte, für die das Gerät beim Auflisten einen Wert lieferte. Ein Punkt, der
+  nur zeitweise "nicht verfügbar" ist, fehlt also, wenn er es gerade beim Auflisten war.
+* Modell-Kopf (``ID``, ``L``) und Skalierungsfaktoren fehlen.
+* Je Modell ein Teilbaum mit dem Modellnamen (zweites gleiches Modell: ``..._2``), wiederholte
+  Gruppen mit Nummer (``module_1``).
+* Die Items nutzen ``modBusSunSpec``, keine Adressen: verschiebt das Gerät Modelle (z.B. nach
+  einem Firmware-Update), findet das Plugin die Punkte beim Verbinden wieder.
+* Alle Items lesen nur. Mit "writable" (``--writable``) werden schreibbare Punkte
+  ``read_write``; ihr ``remark`` nennt sie in beiden Fällen.
+* ``modBusUnit`` steht nur an den Items, wenn die Unit-ID von ``slaveUnit`` abweicht
+  (Kommandozeile: wenn ``--unit`` angegeben ist).
+
 Entwickler: neue Modelldefinitionen mit
 ``python -m plugins.modbus.sunspec convert <models-checkout>/json --source "sunspec/models <commit>"``
 übernehmen.
@@ -460,7 +493,8 @@ V0.1.0  Nachfolger von modbus_tcp 2.0.0: Datentyp-Codecs, Register-Spezifikation
         ``modBusLookup``, ``modBusRound``, ``modBusInvalid``, Datentypen
         ``ipv4``/``datetime32``/``date32``/``time32``/``hhmm``/``ddmm``, Adapter (Pluggit) und
         Pluggit-Profil, optionales TROVIS-557x-Profil, abgelehnte Register werden bis zur nächsten
-        Verbindung nicht mehr gelesen, SunSpec-Reiter im Web Interface, ``remark`` an
+        Verbindung nicht mehr gelesen, SunSpec-Reiter im Web Interface, Export eines
+        SunSpec-Geräts als Item-Struct, ``remark`` an
         schreibbaren Profil-Registern, Profil-Export nur lesbar außer mit ``--writable``.
         Ältere Änderungen siehe Dokumentation von modbus_tcp.
 
