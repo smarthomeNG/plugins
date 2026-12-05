@@ -5,7 +5,7 @@ from pymodbus.datastore import ModbusSequentialDataBlock
 
 from plugins.modbus.codec import default_registry
 from plugins.modbus.model import RegisterKey, RegisterSpec, Table
-from plugins.modbus.tests.test_async_io import wait_until
+from plugins.modbus.tests.test_async_io import Simulator, rig_for, wait_until
 from tests.sdp_harness import load_plugin
 
 UNIT_MODE = 168
@@ -138,4 +138,27 @@ def test_unknown_adapters_are_rejected():
     from plugins.modbus import adapter
 
     with pytest.raises(ValueError, match="unknown adapter 'nope', known: pluggit"):
-        adapter.create('nope')
+        adapter.create('nope', unit=1)
+
+
+def test_adapter_leaves_other_units_alone(tmp_path):
+    items = """
+heatpump:
+    setpoint:
+        type: num
+        modBusAddress: 324
+        modBusUnit: 2
+        modBusDirection: write
+"""
+    simulator = Simulator()
+    simulator.size = 1000
+    rig = rig_for(tmp_path, simulator, cycle=0, items=items, adapter='pluggit')
+    try:
+        rig.plugin.run()
+        wait_until(lambda: rig.plugin.connected)
+        rig.item('heatpump.setpoint')(3, 'test')
+        wait_until(lambda: simulator.registers.get(SPEED_LEVEL) == 3)
+        assert simulator.requests == [(2, 16)]
+    finally:
+        rig.plugin.stop()
+        simulator.close()

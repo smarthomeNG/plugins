@@ -11,7 +11,7 @@ plugin:
     keywords: modbus modbus_tcp tcp smartmeter inverter heatpump
     #documentation: http://smarthomeng.de/user/plugins/modbus/user_doc.html
     support: https://knx-user-forum.de/forum/supportforen/smarthome-py/1154368-einbindung-von-modbus-tcp
-    version: 0.1.0                 # Plugin version
+    version: 0.2.0                 # Plugin version
     sh_minversion: '2.0.0'          # minimum shNG version to use this plugin
     #sh_maxversion:                # maximum shNG version to use this plugin (leave empty if latest)
 #   py_minversion:
@@ -86,6 +86,30 @@ parameters:
         description:
             de: 'Datenbits (rtu)'
             en: 'Data bits (rtu)'
+
+    timeout:
+        type: num
+        default: 3
+        valid_min: 0.1
+        description:
+            de: 'Wartezeit in Sekunden auf die Antwort eines Requests (und auf den Verbindungsaufbau)'
+            en: 'Seconds to wait for the answer to a request (and for connecting)'
+
+    retries:
+        type: int
+        default: 3
+        valid_min: 0
+        valid_max: 10
+        description:
+            de: 'Wie oft ein unbeantworteter Request erneut gesendet wird; ein stummes Gerät kostet timeout * (retries + 1) Sekunden je Request'
+            en: 'How often an unanswered request is sent again; a silent device costs timeout * (retries + 1) seconds per request'
+
+    shared_bus:
+        type: bool
+        default: false
+        description:
+            de: 'Requests mit den anderen Instanzen abwechseln, die denselben host:port ansprechen und ebenfalls shared_bus setzen (für Gateways, die gleichzeitige Anfragen nicht vertragen)'
+            en: 'Take turns with the other instances that talk to the same host:port and set shared_bus too (for gateways that cannot handle concurrent requests)'
 
     cycle:
         type: int

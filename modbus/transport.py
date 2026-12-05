@@ -1,9 +1,9 @@
 """
 Connections to a Modbus device: which transport, and the pymodbus client for it.
 
-The plugin parameter ``transport`` selects one of the configurations below; ``new_client``
-builds the matching pymodbus async client with auto-reconnect disabled (the plugin runs its
-own reconnect loop).
+The plugin parameter ``transport`` selects one of the configurations below, ``timeout`` and
+``retries`` the request policy; ``new_client`` builds the matching pymodbus async client with
+auto-reconnect disabled (the plugin runs its own reconnect loop).
 """
 
 from __future__ import annotations
@@ -33,6 +33,11 @@ class TcpTransport:
     host: str
     port: int = 502
 
+    @property
+    def endpoint(self) -> str:
+        """What connections to the same device or gateway have in common."""
+        return f'{self.host.lower()}:{self.port}'
+
     def __str__(self) -> str:
         """``host:port``."""
         return f'{self.host}:{self.port}'
@@ -44,6 +49,11 @@ class RtuOverTcpTransport:
 
     host: str
     port: int = 502
+
+    @property
+    def endpoint(self) -> str:
+        """What connections to the same device or gateway have in common."""
+        return f'{self.host.lower()}:{self.port}'
 
     def __str__(self) -> str:
         """``host:port (rtu)``."""
@@ -60,6 +70,11 @@ class RtuSerialTransport:
     stopbits: int = 1
     bytesize: int = 8
 
+    @property
+    def endpoint(self) -> str:
+        """The serial port."""
+        return self.port
+
     def __str__(self) -> str:
         """``port baudrate/bytesize parity stopbits``, e.g. ``/dev/ttyUSB0 19200/8N1``."""
         return f'{self.port} {self.baudrate}/{self.bytesize}{self.parity}{self.stopbits}'
@@ -68,6 +83,19 @@ class RtuSerialTransport:
 TransportConfig = TcpTransport | RtuOverTcpTransport | RtuSerialTransport
 
 ModbusClient = AsyncModbusTcpClient | AsyncModbusSerialClient
+
+
+@dataclass(frozen=True)
+class RequestPolicy:
+    """
+    How long a request waits for its answer.
+
+    A request that gets no answer is sent again ``retries`` times, so a silent device costs
+    ``timeout * (retries + 1)`` seconds per request. ``timeout`` also bounds connecting.
+    """
+
+    timeout: float = 3.0
+    retries: int = 3
 
 
 def from_parameters(get: Callable[[str], Any]) -> TransportConfig:
@@ -94,7 +122,7 @@ def from_parameters(get: Callable[[str], Any]) -> TransportConfig:
     return cls(host=str(get('host')), port=int(get('port')))
 
 
-def new_client(config: TransportConfig) -> ModbusClient:
+def new_client(config: TransportConfig, policy: RequestPolicy = RequestPolicy()) -> ModbusClient:
     """pymodbus async client for ``config``, without built-in reconnect."""
     if isinstance(config, RtuSerialTransport):
         return AsyncModbusSerialClient(
@@ -105,6 +133,10 @@ def new_client(config: TransportConfig) -> ModbusClient:
             stopbits=config.stopbits,
             bytesize=config.bytesize,
             reconnect_delay=0,
+            timeout=policy.timeout,
+            retries=policy.retries,
         )
     framer = FramerType.RTU if isinstance(config, RtuOverTcpTransport) else FramerType.SOCKET
-    return AsyncModbusTcpClient(config.host, port=config.port, framer=framer, reconnect_delay=0)
+    return AsyncModbusTcpClient(
+        config.host, port=config.port, framer=framer, reconnect_delay=0, timeout=policy.timeout, retries=policy.retries
+    )
