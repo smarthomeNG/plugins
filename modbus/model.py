@@ -158,6 +158,13 @@ class Point:
 ILLEGAL_DATA_ADDRESS = 2
 """Modbus exception code of a request for registers (or bits) the device doesn't have."""
 
+GATEWAY_ERRORS = frozenset({0x0A, 0x0B})
+"""Modbus exception codes of a gateway that cannot reach the device: no path, target did not respond."""
+
+
+class UnitUnreachable(Exception):
+    """A gateway answers in place of a device it cannot reach."""
+
 
 @dataclass(frozen=True)
 class Answer:
@@ -175,3 +182,8 @@ class Answer:
     def rejected(self) -> bool:
         """Whether the device answered that it doesn't have the requested addresses."""
         return self.exception_code == ILLEGAL_DATA_ADDRESS
+
+    def require_reachable(self, unit: int) -> None:
+        """Raise UnitUnreachable if a gateway answered that it cannot reach ``unit``."""
+        if self.exception_code in GATEWAY_ERRORS:
+            raise UnitUnreachable(f'gateway cannot reach unit {unit} (exception code {self.exception_code})')

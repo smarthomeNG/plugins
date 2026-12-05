@@ -35,16 +35,22 @@ from dataclasses import replace
 from datetime import datetime
 
 from pymodbus import ModbusException
+from pymodbus.exceptions import ConnectionException, ModbusIOException
 
 from lib.model.smartplugin import SmartPlugin
 
 from . import adapter, attributes, sunspec, sunspec_export
+from .buslock import shared_lock
 from .codec import decode_available, default_registry, lookup_read, lookup_write, scale
-from .model import Answer, Direction, Point, RegisterKey, RegisterSpec, Table, Value
+from .logthrottle import RepeatLimiter
+from .model import GATEWAY_ERRORS, Answer, Direction, Point, RegisterKey, RegisterSpec, Table, UnitUnreachable, Value
 from .planner import ReadBlock, plan, span
 from .transport import UNIT_KWARG as _UNIT_KWARG
-from .transport import from_parameters, new_client
+from .transport import RequestPolicy, from_parameters, new_client
 from .webif import WebInterface
+
+# exception codes after which the same write may succeed: busy and the gateway errors
+TRANSIENT_ERRORS = frozenset({0x06}) | GATEWAY_ERRORS
 
 
 class Modbus(SmartPlugin):
@@ -55,7 +61,7 @@ class Modbus(SmartPlugin):
     lives and how it is encoded, a codec from the registry converts registers and values.
     """
 
-    PLUGIN_VERSION = '0.1.0'
+    PLUGIN_VERSION = '0.2.0'
 
     def __init__(self, sh, *args, **kwargs):
         """Read the plugin parameters; nothing connects before run()."""
@@ -77,6 +83,10 @@ class Modbus(SmartPlugin):
             self._init_complete = False
             return
 
+        self._policy = RequestPolicy(
+            float(self.get_parameter_value('timeout')), int(self.get_parameter_value('retries'))
+        )
+        self._shared_bus = bool(self.get_parameter_value('shared_bus'))
         self._cycle_param = self.get_parameter_value('cycle')
         self._cycle = self._cycle_param
 
@@ -92,7 +102,7 @@ class Modbus(SmartPlugin):
         self._pause_item = None
 
         try:
-            self._adapter = adapter.create(self.get_parameter_value('adapter') or '')
+            self._adapter = adapter.create(self.get_parameter_value('adapter') or '', self._slaveUnit)
         except ValueError as e:
             self.logger.error(f'{e}; plugin not started')
             self._init_complete = False
@@ -106,7 +116,8 @@ class Modbus(SmartPlugin):
         self._pollStatus = {}
         self._poll_items = []
         self._sunspec: dict[object, sunspec.SunSpecItem] = {}
-        self._sunspec_bound = 0
+        # unit -> connection its SunSpec items are bound on
+        self._sunspec_bound: dict[int, int] = {}
         self._sunspec_warned: set[tuple[object, str]] = set()
         self._scale_points: dict[RegisterKey, Point] = {}
         self._scales: dict[RegisterKey, int] = {}
@@ -122,18 +133,21 @@ class Modbus(SmartPlugin):
         self._reader_task = None  # continuous acquisition task
         self._scheduled_read_task = None  # scheduler-triggered one-shot read task
         self._write_tasks = set()  # currently pending/running async write tasks
-        self._client_lock = None  # asyncio.Lock to serialize requests on one TCP connection
+        self._client_lock = None  # one request at a time: on this connection, or on the shared bus
         self._read_cycle_lock = None  # asyncio.Lock to avoid overlapping full read passes
 
         self._aclient = None  # pymodbus async client (created in run()/async thread)
 
         self._connected = False
-        self.error_count = 0
+        self.error_count = 0  # failed connection attempts in a row
+        self._errors = RepeatLimiter(self.logger.error, verbose=lambda: self.logger.isEnabledFor(logging.DEBUG))
 
         self._read_inter_request_delay = 0.01
         self._read_idle_delay = 1.0
         self._shutdown_timeout = 5.0
-        self._write_timeout = 10.0
+        self._write_connect_wait = 10.0
+        self._write_retries = 2
+        self._write_retry_pause = 0.15
 
         self.init_webinterface(WebInterface)
 
@@ -162,7 +176,6 @@ class Modbus(SmartPlugin):
 
         scheduler_cycle = self._cycle_param if self._cycle_param is not None and self._cycle_param > 0 else None
         if not self._cycle_is_immediate() and (scheduler_cycle is not None or self._crontab is not None):
-            self.error_count = 0
             self.scheduler_add(
                 self._scheduler_name(), self._trigger_async_read, cycle=scheduler_cycle, cron=self._crontab, prio=5
             )
@@ -304,7 +317,7 @@ class Modbus(SmartPlugin):
         except Exception as e:
             self.logger.error(f'update_item: scheduling async write failed: {e}')
 
-    # --- Logging helper ---
+    # --- Connection state ---
 
     @property
     def connected(self) -> bool:
@@ -319,22 +332,6 @@ class Modbus(SmartPlugin):
         if lost and self.alive and self._invalidate_on_disconnect:
             self.db_invalidate_items(list(self._regToRead), 'connection_lost')
 
-    def log_error(self, message):
-        """
-        Logs an error message based on error count
-        """
-        if self.logger.isEnabledFor(logging.DEBUG):
-            self.logger.error(message)
-        else:
-            if self.error_count < 10:
-                self.logger.error(message)
-            elif self.error_count < 100:
-                if self.error_count % 10 == 0:
-                    self.logger.error(f'{message} [Logging suppressed every 10th error]')
-            else:
-                if self.error_count % 100 == 0:
-                    self.logger.error(f'{message} [Logging suppressed every 100th error]')
-
     # --- Async start/stop + tasks (SmartPlugin asyncio) ---
 
     async def plugin_coro(self):
@@ -344,7 +341,7 @@ class Modbus(SmartPlugin):
         """
         self.logger.info('plugin_coro started')
 
-        self._client_lock = asyncio.Lock()
+        self._client_lock = shared_lock(self._transport.endpoint) if self._shared_bus else asyncio.Lock()
         self._read_cycle_lock = asyncio.Lock()
         self._bind_lock = asyncio.Lock()
 
@@ -399,6 +396,7 @@ class Modbus(SmartPlugin):
                 self.logger.warning(f'Timeout while stopping Modbus async tasks after {self._shutdown_timeout} seconds')
 
         self._close_client()
+        self._errors.flush(everything=True)
 
         self._reader_task = None
         self._scheduled_read_task = None
@@ -420,6 +418,7 @@ class Modbus(SmartPlugin):
         backoff = 1.0
         while self.alive:
             try:
+                self._errors.flush()
                 if self._aclient is None:
                     self._aclient = self._new_client()
                     self.connected = False
@@ -434,7 +433,9 @@ class Modbus(SmartPlugin):
                     except Exception as e:
                         ok = False
                         self.error_count += 1
-                        self.log_error(f'connection exception: {self._transport} {e}, errors: {self.error_count}')
+                        self._errors.report(
+                            'connect', f'connection exception: {self._transport} {e}, errors: {self.error_count}'
+                        )
 
                     if ok:
                         self._connections += 1
@@ -446,8 +447,9 @@ class Modbus(SmartPlugin):
                     else:
                         self.connected = False
                         self.error_count += 1
-                        self.log_error(
-                            f'could not connect to {self._transport}, connection_attempts: {self.error_count}'
+                        self._errors.report(
+                            'connect',
+                            f'could not connect to {self._transport}, connection_attempts: {self.error_count}',
                         )
                         await asyncio.sleep(backoff)
                         backoff = min(backoff * 2.0, 30.0)
@@ -515,23 +517,38 @@ class Modbus(SmartPlugin):
             startTime = datetime.now()
             regCount = 0
 
-            if not await self._ensure_sunspec_bound():
+            unbound = await self._ensure_sunspec_bound()
+            if unbound is None:
                 return 0
+            skipped = set(unbound)
+            # a gateway error shows the connection works, a request without answer does not
+            heard = any(isinstance(e, UnitUnreachable) for e in unbound.values())
+            silent = any(not isinstance(e, UnitUnreachable) for e in unbound.values())
 
             with self.lock:
                 points = [*self._regToRead.values(), *self._scale_points.values()]
             points = [point for point in points if point not in self._rejected]
 
             if not points:
-                return None
+                if not unbound:
+                    return None
+                if silent and not heard:
+                    self._close_client()
+                return 0
 
             raws: list[tuple[Point, list[int] | list[bool]]] = []
             for block in plan(points, self._codecs):
                 if not self.alive:
                     break
+                if block.unit in skipped:
+                    continue
 
                 try:
                     raws.extend(await self._read_block(block))
+                    heard = True
+                except UnitUnreachable:
+                    heard = True
+                    skipped.add(block.unit)
                 except Exception as e:
                     self._reraise_if_cancelled(e)
                     if not self.alive:
@@ -540,10 +557,18 @@ class Modbus(SmartPlugin):
                     kind = (
                         'ModbusException raised while reading' if isinstance(e, ModbusException) else 'read exception'
                     )
-                    self.logger.error(f'{kind}: {e}')
-                    self._close_client()
+                    self._errors.report(('read', block.unit, kind), f'{kind} unit {block.unit}: {e}')
+                    if self._unit_silent(e):
+                        silent = True
+                        skipped.add(block.unit)
+                    else:
+                        self._close_client()
 
                 await asyncio.sleep(self._read_inter_request_delay)
+
+            # no unit answered: the connection itself may be dead
+            if silent and not heard:
+                self._close_client()
 
             # scale factors first: the points they scale may come earlier in the pass
             raws.sort(key=lambda pair: pair[0].item is not None)
@@ -622,11 +647,24 @@ class Modbus(SmartPlugin):
 
     async def _write_item(self, item, value: Value) -> None:
         """Write an item's value to its point; SunSpec items are bound first if the connection is new."""
-        if item in self._sunspec:
-            if not await self._wait_connected(timeout=self._write_timeout):
-                self.log_error(f'write skipped (not connected after {self._write_timeout} seconds): {self._transport}')
+        binding = self._sunspec.get(item)
+        if binding is not None:
+            if not await self._wait_connected(timeout=self._write_connect_wait):
+                self._errors.report(
+                    'write skipped',
+                    f'write skipped (not connected after {self._write_connect_wait} seconds): {self._transport}',
+                )
                 return
-            if not await self._ensure_sunspec_bound():
+            unbound = await self._ensure_sunspec_bound(only=binding.unit)
+            if unbound is None:
+                return
+            if unbound:
+                self._errors.report(
+                    ('write skipped', binding.unit),
+                    f'write skipped, SunSpec unit {binding.unit} does not answer: {item}',
+                )
+                if not isinstance(unbound[binding.unit], UnitUnreachable) and len(self._units()) <= 1:
+                    self._close_client()
                 return
         point = self._regToWrite.get(item)
         if point is not None:
@@ -637,14 +675,17 @@ class Modbus(SmartPlugin):
         Write ``value`` (item units) to the device: the adapter writes it or prepares the write; else
         map through the lookup, divide by factor, encode, send.
 
-        Waits up to ``_write_timeout`` for a connection; validation and transfer errors are
+        Waits up to ``_write_connect_wait`` for a connection; validation and transfer errors are
         logged, never raised.
         """
         spec = point.spec
         key = spec.key
 
-        if not await self._wait_connected(timeout=self._write_timeout):
-            self.log_error(f'write skipped (not connected after {self._write_timeout} seconds): {self._transport}')
+        if not await self._wait_connected(timeout=self._write_connect_wait):
+            self._errors.report(
+                'write skipped',
+                f'write skipped (not connected after {self._write_connect_wait} seconds): {self._transport}',
+            )
             return
 
         try:
@@ -698,28 +739,53 @@ class Modbus(SmartPlugin):
         """
         Write a coil (``payload`` bool) or holding registers from ``address`` on.
 
-        :returns: False if not connected or the write failed (logged; transport errors close the client)
+        A write answered with one of ``TRANSIENT_ERRORS`` is repeated. The connection stays locked
+        meanwhile, so a later write cannot be overtaken by the repetition of an earlier one.
+
+        :returns: False if not connected or the write failed (logged; transport errors close the
+            client unless only this unit stayed silent and others share the connection)
         """
-        if not self.connected:
-            return False
         key = RegisterKey(unit, table, address)
+        if not self.connected:
+            self._errors.report(
+                'write skipped', f'write skipped, no connection to {self._transport}: {key} (table.address.unit)'
+            )
+            return False
         try:
             async with self._client_lock:
-                if table is Table.COIL:
-                    request = self._aclient.write_coil(address, payload, **{_UNIT_KWARG: unit})
-                else:
-                    request = self._aclient.write_registers(address, list(payload), **{_UNIT_KWARG: unit})
-                result = await self._await_request(request, timeout=self._write_timeout)
+                result = await self._write_request(table, unit, address, payload)
+                for _ in range(self._write_retries):
+                    if not result.isError() or result.exception_code not in TRANSIENT_ERRORS:
+                        break
+                    self.logger.debug(f'write repeated after {result} {key} (table.address.unit)')
+                    await asyncio.sleep(self._write_retry_pause)
+                    result = await self._write_request(table, unit, address, payload)
         except Exception as e:
             self._reraise_if_cancelled(e)
-            self.logger.error(f'write exception: {e}')
-            self._close_client()
+            self._errors.report(('write exception', unit), f'write exception: {e}')
+            if not self._unit_silent(e) or len(self._units()) <= 1:
+                self._close_client()
             return False
 
-        if result is None or result.isError():
-            self.logger.error(f'write error: {result} {key} (table.address.unit)')
+        if result.isError():
+            self._errors.report(
+                ('write error', unit, result.exception_code), f'write error: {result} {key} (table.address.unit)'
+            )
             return False
         return True
+
+    async def _write_request(self, table: Table, unit: int, address: int, payload: Value | Sequence[int]):
+        """
+        Send one write request and return the pymodbus response; the caller holds the client lock.
+
+        :raises ConnectionException: the connection was closed meanwhile
+        """
+        client = self._aclient
+        if client is None:
+            raise ConnectionException('connection closed')
+        if table is Table.COIL:
+            return await client.write_coil(address, payload, **{_UNIT_KWARG: unit})
+        return await client.write_registers(address, list(payload), **{_UNIT_KWARG: unit})
 
     async def _read_scale(self, key: RegisterKey) -> None:
         """Read one scale factor register into ``_scales``; dropped if unreadable or "not available"."""
@@ -735,76 +801,87 @@ class Modbus(SmartPlugin):
         else:
             self._scales[point.spec.key] = int(value)
 
-    async def _ensure_sunspec_bound(self) -> bool:
+    async def _ensure_sunspec_bound(self, only: int | None = None) -> dict[int, Exception] | None:
         """
-        Bind SunSpec items to this connection's registers, once per connection.
+        Bind SunSpec items to this connection's registers, once per unit and connection.
 
-        :returns: False if the connection failed while binding
+        :param only: bind this unit's items only
+        :returns: the units that stay unbound with the reason: no answer, or UnitUnreachable;
+            None if the connection failed
         """
-        if not self._sunspec or self._sunspec_bound == self._connections:
-            return True
+        unbound: dict[int, Exception] = {}
+        units = {binding.unit for binding in self._sunspec.values()} if only is None else {only}
+        if not units:
+            return unbound
         async with self._bind_lock:
-            if self._sunspec_bound == self._connections:
-                return True
-            try:
-                await self._bind_sunspec()
-            except Exception as e:
-                self._reraise_if_cancelled(e)
-                self.logger.error(f'SunSpec scan failed: {e}')
-                self._close_client()
-                return False
-            self._sunspec_bound = self._connections
-            return True
+            for unit in sorted(units):
+                if self._sunspec_bound.get(unit) == self._connections:
+                    continue
+                try:
+                    await self._bind_sunspec(unit)
+                except Exception as e:
+                    self._reraise_if_cancelled(e)
+                    self._errors.report(('SunSpec scan', unit), f'SunSpec scan of unit {unit} failed: {e}')
+                    if not self._unit_silent(e):
+                        self._close_client()
+                        return None
+                    unbound[unit] = e
+                    continue
+                self._sunspec_bound[unit] = self._connections
+        return unbound
 
-    async def _bind_sunspec(self) -> None:
+    async def _bind_sunspec(self, unit: int) -> None:
         """
-        Scan each unit with SunSpec items and replace their points by the ones found on the device.
+        Scan a unit with SunSpec items and replace their points by the ones found on the device.
 
         Items whose point is not on the device are warned about once and stay unbound.
+        Transport exceptions propagate and leave all items of the unit unbound.
         """
-        units: dict[int, dict[object, sunspec.SunSpecItem]] = {}
-        for item, binding in self._sunspec.items():
-            units.setdefault(binding.unit, {})[item] = binding
+        bindings = {item: binding for item, binding in self._sunspec.items() if binding.unit == unit}
+        with self.lock:
+            for item in bindings:
+                self._regToRead.pop(item, None)
+                self._regToWrite.pop(item, None)
+            self._scale_points = {key: point for key, point in self._scale_points.items() if key.unit != unit}
+
+        try:
+            found, missing = await sunspec.resolve(
+                self._sunspec_reader(unit), {b.ref for b in bindings.values()}, sunspec.default_catalog()
+            )
+        except sunspec.SunSpecError as e:
+            self._warn_once(f'unit {unit}', f'SunSpec unit {unit}: {e}')
+            return
 
         points: dict[object, Point] = {}
         scale_points: dict[RegisterKey, Point] = {}
-        for unit, bindings in units.items():
-            try:
-                found, missing = await sunspec.resolve(
-                    self._sunspec_reader(unit), {b.ref for b in bindings.values()}, sunspec.default_catalog()
-                )
-            except sunspec.SunSpecError as e:
-                self._warn_once(f'unit {unit}', f'SunSpec unit {unit}: {e}')
+        for item, binding in bindings.items():
+            if binding.ref in missing:
+                self._warn_once(item, f'{item}: modBusSunSpec {binding.ref} not on the device ({missing[binding.ref]})')
                 continue
-            for item, binding in bindings.items():
-                if binding.ref in missing:
-                    self._warn_once(
-                        item, f'{item}: modBusSunSpec {binding.ref} not on the device ({missing[binding.ref]})'
-                    )
-                    continue
-                point, scale_ref = self._sunspec_point(item, binding, found[binding.ref])
-                points[item] = point
-                if scale_ref is not None:
-                    scale_points[scale_ref] = Point(RegisterSpec(scale_ref, datatype='int16'), item=None)
+            point, scale_ref = self._sunspec_point(item, binding, found[binding.ref])
+            points[item] = point
+            if scale_ref is not None:
+                scale_points[scale_ref] = Point(RegisterSpec(scale_ref, datatype='int16'), item=None)
 
         with self.lock:
-            for item in self._sunspec:
-                self._regToRead.pop(item, None)
-                self._regToWrite.pop(item, None)
             for item, point in points.items():
                 if point.spec.direction.reads:
                     self._regToRead[item] = point
                 if point.spec.direction.writes:
                     self._regToWrite[item] = point
-            self._scale_points = scale_points
-        self.logger.info(f'SunSpec: {len(points)} of {len(self._sunspec)} item(s) bound')
+            self._scale_points.update(scale_points)
+        self.logger.info(f'SunSpec unit {unit}: {len(points)} of {len(bindings)} item(s) bound')
 
     def _sunspec_reader(self, unit: int) -> sunspec.Reader:
-        """Holding register reader for SunSpec scans of ``unit``; error answers are expected there and not counted."""
+        """
+        Holding register reader for SunSpec scans of ``unit``; error answers are expected there and
+        not logged, except that gateway errors raise UnitUnreachable.
+        """
 
         async def read(address: int, count: int) -> list[int] | None:
-            raw = await self._request(Table.HOLDING_REGISTER, unit, address, count, quiet=True)
-            return None if raw is None else [int(word) for word in raw]
+            answer = await self._answer(Table.HOLDING_REGISTER, unit, address, count, quiet=True)
+            answer.require_reachable(unit)
+            return None if answer.values is None else [int(word) for word in answer.values]
 
         return read
 
@@ -816,7 +893,7 @@ class Modbus(SmartPlugin):
             try:
                 models = await sunspec.list_device(self._sunspec_reader(unit), sunspec.default_catalog(), self._codecs)
                 listing = sunspec.DeviceListing(unit, datetime.now(), tuple(models))
-            except sunspec.SunSpecError as e:
+            except (sunspec.SunSpecError, UnitUnreachable) as e:
                 listing = sunspec.DeviceListing(unit, datetime.now(), error=str(e))
         self.sunspec_listing = listing
         return listing
@@ -864,9 +941,10 @@ class Modbus(SmartPlugin):
         If the device answers a block of several points with an error, its points are read one
         by one, so a single unreadable register doesn't hide the others. Points the device rejects
         (illegal data address) are not read again until the next connection. Transport exceptions
-        propagate; the caller closes the connection.
+        propagate, and so does UnitUnreachable for a gateway error, without further requests.
         """
         answer = await self._answer(block.table, block.unit, block.start, block.count, quiet_rejected=True)
+        answer.require_reachable(block.unit)
         raw = answer.values
         if raw is None:
             if len(block.points) == 1:
@@ -881,6 +959,7 @@ class Modbus(SmartPlugin):
                 single = await self._answer(
                     key.table, key.unit, key.address, span(point, self._codecs), quiet_rejected=True
                 )
+                single.require_reachable(key.unit)
                 if single.rejected:
                     self._reject(point)
                 elif single.values is not None:
@@ -905,7 +984,7 @@ class Modbus(SmartPlugin):
     ) -> list[int] | list[bool] | None:
         """
         Registers (or bits) ``address`` .. ``address + count - 1``; None when not connected or on
-        an error response (logged and counted unless ``quiet``).
+        an error response (logged unless ``quiet``).
         """
         return (await self._answer(table, unit, address, count, quiet)).values
 
@@ -915,29 +994,34 @@ class Modbus(SmartPlugin):
         """
         Read registers (or bits) ``address`` .. ``address + count - 1``.
 
-        Error responses are logged and counted unless ``quiet``; with ``quiet_rejected`` an illegal
+        Error responses are logged unless ``quiet``; with ``quiet_rejected`` an illegal
         data address answer is left to the caller.
         """
         if not self.connected:
             return Answer(None)
         kwargs = {_UNIT_KWARG: unit}
         async with self._client_lock:
+            client = self._aclient
+            if client is None:  # closed while waiting for the lock
+                return Answer(None)
             if table is Table.COIL:
-                result = await self._aclient.read_coils(address, count=count, **kwargs)
+                result = await client.read_coils(address, count=count, **kwargs)
             elif table is Table.DISCRETE_INPUT:
-                result = await self._aclient.read_discrete_inputs(address, count=count, **kwargs)
+                result = await client.read_discrete_inputs(address, count=count, **kwargs)
             elif table is Table.INPUT_REGISTER:
-                result = await self._aclient.read_input_registers(address, count=count, **kwargs)
+                result = await client.read_input_registers(address, count=count, **kwargs)
             else:
-                result = await self._aclient.read_holding_registers(address, count=count, **kwargs)
+                result = await client.read_holding_registers(address, count=count, **kwargs)
 
         if result is None or result.isError():
             answer = Answer(None, getattr(result, 'exception_code', None))
             if quiet or (quiet_rejected and answer.rejected):
                 self.logger.debug(f'no answer at {table.value}.{address}.{unit} (table.address.unit): {result}')
                 return answer
-            self.error_count += 1
-            self.log_error(f'read error: {result} {table.value}.{address}.{unit} (table.address.unit) regCount:{count}')
+            self._errors.report(
+                ('read error', unit, answer.exception_code),
+                f'read error: {result} {table.value}.{address}.{unit} (table.address.unit) regCount:{count}',
+            )
             return answer
         self.logger.debug(f'read {table.value}.{address}.{unit} (table.address.unit) regCount:{count} result:{result}')
         return Answer(list(result.bits[:count]) if table.bit_sized else list(result.registers))
@@ -980,22 +1064,6 @@ class Modbus(SmartPlugin):
     # --- Helpers ---
 
     @staticmethod
-    async def _await_request(request, timeout):
-        """
-        Await a pymodbus request with a timeout.
-
-        Before Python 3.12 ``asyncio.wait_for`` runs the request in an inner task. When the awaiting task is
-        cancelled, pymodbus ends that task with a ModbusIOException; it is retrieved here so asyncio does not
-        log it as 'Task exception was never retrieved'.
-        """
-        task = asyncio.ensure_future(request)
-        try:
-            return await asyncio.wait_for(task, timeout)
-        finally:
-            if task.done() and not task.cancelled():
-                task.exception()
-
-    @staticmethod
     def _reraise_if_cancelled(exc: Exception) -> None:
         """
         Raise CancelledError if exc is the result of cancelling the running task.
@@ -1007,6 +1075,20 @@ class Modbus(SmartPlugin):
         cancelling = getattr(asyncio.current_task(), 'cancelling', None)
         if isinstance(exc.__cause__, asyncio.CancelledError) or (cancelling is not None and cancelling()):
             raise asyncio.CancelledError from exc
+
+    def _unit_silent(self, exc: Exception) -> bool:
+        """Whether ``exc`` means a device did not answer, or not itself, while the connection is open."""
+        return (
+            isinstance(exc, (ModbusIOException, UnitUnreachable))
+            and self._aclient is not None
+            and bool(self._aclient.connected)
+        )
+
+    def _units(self) -> set[int]:
+        """Unit ids the bound items address."""
+        with self.lock:
+            points = [*self._regToRead.values(), *self._regToWrite.values()]
+        return {point.spec.key.unit for point in points} | {binding.unit for binding in self._sunspec.values()}
 
     def _cycle_is_immediate(self) -> bool:
         return self._cycle_param is not None and self._cycle_param < 0
@@ -1029,7 +1111,7 @@ class Modbus(SmartPlugin):
         Create the pymodbus client. Its built-in auto-reconnect is disabled because `_connection_keeper` is the
         only reconnect loop; two loops connecting concurrently leave an orphaned socket open on the device.
         """
-        return new_client(self._transport)
+        return new_client(self._transport, self._policy)
 
     def _close_client(self):
         client = self._aclient
