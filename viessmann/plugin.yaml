@@ -8,7 +8,7 @@ plugin:
     maintainer: Morg
     state: ready
     keywords: iot device sdp
-    version: '3.0.0'
+    version: '3.0.1'
     sh_minversion: '2.0.0'
 #   py_minversion:
     sdp_minversion: '2.0.0'
