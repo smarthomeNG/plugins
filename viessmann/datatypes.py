@@ -26,14 +26,20 @@ class DT_Number(DT.Datatype):
         return bytes
 
     def get_shng_data(self, data, type=None, **kwargs):
+        """
+        Decode a reply's little-endian integer.
+
+        :param data: value bytes of the reply
+        :param type: type to convert the result to, None to keep it
+        :param kwargs: ``signed`` for two's complement bytes; ``mult``, the divisor of the raw value
+        :return: the raw integer, or with ``mult`` the quotient as float rounded to two decimals
+        """
         signed = kwargs.get('signed', False)
         mult = kwargs.get('mult', 0)
 
         val = bytes2int(data, signed)
         if mult:
             val = round(float(val) / float(mult), 2)
-            if isinstance(mult, int):
-                val = int(val)
 
         if type is None:
             return val

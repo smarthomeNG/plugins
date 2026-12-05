@@ -1297,11 +1297,11 @@
    "dispatched": [
     [
      "Allgemein.Temperatur.Abgas",
-     51
+     51.3
     ]
    ],
    "changed": {
-    "dev.allgemein.temperatur.abgas": 51
+    "dev.allgemein.temperatur.abgas": 51.3
    }
   },
   {
@@ -1319,11 +1319,11 @@
    "dispatched": [
     [
      "Allgemein.Temperatur.Auslauf",
-     51
+     51.3
     ]
    ],
    "changed": {
-    "dev.allgemein.temperatur.auslauf": 51
+    "dev.allgemein.temperatur.auslauf": 51.3
    }
   },
   {
@@ -1342,11 +1342,11 @@
    "dispatched": [
     [
      "Allgemein.Temperatur.Aussen",
-     51
+     51.3
     ]
    ],
    "changed": {
-    "dev.allgemein.temperatur.aussen": 51
+    "dev.allgemein.temperatur.aussen": 51.3
    }
   },
   {
@@ -1365,11 +1365,11 @@
    "dispatched": [
     [
      "Allgemein.Temperatur.Aussen_Dp",
-     51
+     51.3
     ]
    ],
    "changed": {
-    "dev.allgemein.temperatur.aussen_dp": 51
+    "dev.allgemein.temperatur.aussen_dp": 51.3
    }
   },
   {
@@ -1388,11 +1388,11 @@
    "dispatched": [
     [
      "Allgemein.Temperatur.Aussen_TP",
-     51
+     51.3
     ]
    ],
    "changed": {
-    "dev.allgemein.temperatur.aussen_tp": 51
+    "dev.allgemein.temperatur.aussen_tp": 51.3
    }
   },
   {
@@ -1410,11 +1410,11 @@
    "dispatched": [
     [
      "Allgemein.Temperatur.Gem_Vorlauf",
-     51
+     51.3
     ]
    ],
    "changed": {
-    "dev.allgemein.temperatur.gem_vorlauf": 51
+    "dev.allgemein.temperatur.gem_vorlauf": 51.3
    }
   },
   {
@@ -1432,11 +1432,11 @@
    "dispatched": [
     [
      "Allgemein.Temperatur.Speicher_Ladesensor",
-     51
+     51.3
     ]
    ],
    "changed": {
-    "dev.allgemein.temperatur.speicher_ladesensor": 51
+    "dev.allgemein.temperatur.speicher_ladesensor": 51.3
    }
   },
   {
@@ -1495,11 +1495,11 @@
    "dispatched": [
     [
      "Brenner.Betriebsstunden",
-     18696
+     18696.11
     ]
    ],
    "changed": {
-    "dev.brenner.betriebsstunden": 18696
+    "dev.brenner.betriebsstunden": 18696.11
    }
   },
   {
@@ -1540,11 +1540,11 @@
    "dispatched": [
     [
      "Brenner.Oelverbrauch",
-     67305
+     67305.99
     ]
    ],
    "changed": {
-    "dev.brenner.oelverbrauch": 67305
+    "dev.brenner.oelverbrauch": 67305.99
    }
   },
   {
@@ -1785,11 +1785,11 @@
    "dispatched": [
     [
      "Heizkreis.A1M1.Heizkennlinie.Neigung",
-     0
+     0.1
     ]
    ],
    "changed": {
-    "dev.heizkreis.a1m1.heizkennlinie.neigung": 0
+    "dev.heizkreis.a1m1.heizkennlinie.neigung": 0.1
    }
   },
   {
@@ -2356,11 +2356,11 @@
    "dispatched": [
     [
      "Heizkreis.A1M1.Temperatur.Vorlauf.Ist",
-     51
+     51.3
     ]
    ],
    "changed": {
-    "dev.heizkreis.a1m1.temperatur.vorlauf.ist": 51
+    "dev.heizkreis.a1m1.temperatur.vorlauf.ist": 51.3
    }
   },
   {
@@ -2420,11 +2420,11 @@
    "dispatched": [
     [
      "Heizkreis.A1M1.Temperatur.Vorlauf.Soll",
-     51
+     51.3
     ]
    ],
    "changed": {
-    "dev.heizkreis.a1m1.temperatur.vorlauf.soll": 51
+    "dev.heizkreis.a1m1.temperatur.vorlauf.soll": 51.3
    }
   },
   {
@@ -2442,11 +2442,11 @@
    "dispatched": [
     [
      "Heizkreis.M2.Heizkennlinie.Neigung",
-     0
+     0.1
     ]
    ],
    "changed": {
-    "dev.heizkreis.m2.heizkennlinie.neigung": 0
+    "dev.heizkreis.m2.heizkennlinie.neigung": 0.1
    }
   },
   {
@@ -3013,11 +3013,11 @@
    "dispatched": [
     [
      "Heizkreis.M2.Temperatur.Vorlauf.Ist",
-     51
+     51.3
     ]
    ],
    "changed": {
-    "dev.heizkreis.m2.temperatur.vorlauf.ist": 51
+    "dev.heizkreis.m2.temperatur.vorlauf.ist": 51.3
    }
   },
   {
@@ -3077,11 +3077,11 @@
    "dispatched": [
     [
      "Heizkreis.M2.Temperatur.Vorlauf.Soll",
-     51
+     51.3
     ]
    ],
    "changed": {
-    "dev.heizkreis.m2.temperatur.vorlauf.soll": 51
+    "dev.heizkreis.m2.temperatur.vorlauf.soll": 51.3
    }
   },
   {
@@ -3099,11 +3099,11 @@
    "dispatched": [
     [
      "Kessel.Ist",
-     51
+     51.3
     ]
    ],
    "changed": {
-    "dev.kessel.ist": 51
+    "dev.kessel.ist": 51.3
    }
   },
   {
@@ -3121,11 +3121,11 @@
    "dispatched": [
     [
      "Kessel.Soll",
-     51
+     51.3
     ]
    ],
    "changed": {
-    "dev.kessel.soll": 51
+    "dev.kessel.soll": 51.3
    }
   },
   {
@@ -3143,11 +3143,11 @@
    "dispatched": [
     [
      "Kessel.TP",
-     51
+     51.3
     ]
    ],
    "changed": {
-    "dev.kessel.tp": 51
+    "dev.kessel.tp": 51.3
    }
   },
   {
@@ -3333,11 +3333,11 @@
    "dispatched": [
     [
      "Solar.Betriebsstunden",
-     673059
+     673059.85
     ]
    ],
    "changed": {
-    "dev.solar.betriebsstunden": 673059
+    "dev.solar.betriebsstunden": 673059.85
    }
   },
   {
@@ -3356,11 +3356,11 @@
    "dispatched": [
     [
      "Solar.Kollektortemperatur",
-     51
+     51.3
     ]
    ],
    "changed": {
-    "dev.solar.kollektortemperatur": 51
+    "dev.solar.kollektortemperatur": 51.3
    }
   },
   {
@@ -3420,11 +3420,11 @@
    "dispatched": [
     [
      "Solar.Speichertemperatur",
-     51
+     51.3
     ]
    ],
    "changed": {
-    "dev.solar.speichertemperatur": 51
+    "dev.solar.speichertemperatur": 51.3
    }
   },
   {
@@ -3463,11 +3463,11 @@
    "dispatched": [
     [
      "Warmwasser.Ist",
-     51
+     51.3
     ]
    ],
    "changed": {
-    "dev.warmwasser.ist": 51
+    "dev.warmwasser.ist": 51.3
    }
   },
   {
