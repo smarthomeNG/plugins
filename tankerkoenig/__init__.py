@@ -379,8 +379,9 @@ class TankerKoenig(SmartPlugin):
             station_id = self.item_dict[item]['station_id']
             tankerkoenig_attr = self.item_dict[item]['tankerkoenig_attr']
 
-            if self.station_prices is not None and self.station_prices.get(station_id, None) is not None:
-                value = self.station_prices.get(station_id, None).get(tankerkoenig_attr, None)
+            station_price = self.station_prices.get(station_id, None) if self.station_prices is not None else None
+            if station_price is not None:
+                value = station_price.get(tankerkoenig_attr, None)
             else:
                 self.logger.info(
                     f'set_item_status_values: station_id with {station_id} does not exist in station_prices.'
@@ -401,8 +402,9 @@ class TankerKoenig(SmartPlugin):
         for item in self.item_dict:
             station_id = self.item_dict[item]['station_id']
             tankerkoenig_attr = self.item_dict[item]['tankerkoenig_attr']
-            if self.station_details.get(station_id, None) is not None:
-                value = self.station_details.get(station_id, None).get(tankerkoenig_attr, None)
+            station_detail = self.station_details.get(station_id, None)
+            if station_detail is not None:
+                value = station_detail.get(tankerkoenig_attr, None)
             else:
                 self.logger.info(
                     f'set_item_status_values: station_id with {station_id} does not exist in station_details.'
