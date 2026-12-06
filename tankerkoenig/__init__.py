@@ -30,6 +30,7 @@ from lib.item import Items
 
 import requests
 import json
+from typing import Optional
 
 from .webif import WebInterface
 
@@ -174,7 +175,7 @@ class TankerKoenig(SmartPlugin):
     ###################################################
 
     def get_petrol_stations(
-        self, lat: float = None, lon: float = None, price: str = 'diesel', sort: str = 'price', rad: float = 4
+        self, lat: Optional[float] = None, lon: Optional[float] = None, price: str = 'diesel', sort: str = 'price', rad: float = 4
     ) -> list:
         """
         Returns a list of information for petrol stations around a specific location and radius
@@ -418,7 +419,12 @@ class TankerKoenig(SmartPlugin):
                 item(value, self.get_shortname())
 
     def _request_stations(
-        self, lat: float = None, lon: float = None, price: str = 'diesel', sort: str = 'price', rad: float = 4
+        self,
+        lat: Optional[float] = None,
+        lon: Optional[float] = None,
+        price: str = 'diesel',
+        sort: str = 'price',
+        rad: float = 4,
     ) -> dict:
         """
         Returns a dict of information for petrol stations around a specific location and radius
