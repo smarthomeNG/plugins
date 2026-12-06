@@ -195,21 +195,21 @@ class TankerKoenig(SmartPlugin):
 
         # check if value for price
         if price not in ['e5', 'e10', 'diesel', 'all']:
-            self.logger.notice(
+            self.logger.info(
                 f"Plugin '{self.get_fullname()}': Used value={price} for 'price' at 'get_petrol_stations' not allowed. Set to default 'all'."
             )
             price = 'all'
 
         # check if value for sort
         if sort not in ['price']:
-            self.logger.notice(
+            self.logger.info(
                 f"Plugin '{self.get_fullname()}': Used value={sort} for 'sort' at 'get_petrol_stations' not allowed. Set to default 'price'."
             )
             sort = 'price'
 
         # limit radius to 25km
         if float(rad) > 25:
-            self.logger.notice(
+            self.logger.info(
                 f"Plugin '{self.get_fullname()}': Used value={rad} for 'rad' at 'get_petrol_stations' not allowed. Set to max allowed value '25km'."
             )
             rad = 25
@@ -316,14 +316,14 @@ class TankerKoenig(SmartPlugin):
         _station_id_prices = self._request_station_prices(station_ids)
         
         if _station_id_prices is None:
-            self.logger.notice(
+            self.logger.info(
                 'get_petrol_station_prices: self._request_station_prices(station_ids) returned invalid result'
             )
             return {}
         _price_dict = _station_id_prices.get('prices', None)
         for station_id in station_ids:
             if _price_dict and isinstance(_price_dict, dict) and (station_id not in _price_dict):
-                self.logger.notice(
+                self.logger.info(
                     f"Plugin '{self.get_fullname()}': No result for station with id {station_id}. Check manually!"
                 )
 
@@ -382,7 +382,7 @@ class TankerKoenig(SmartPlugin):
             if self.station_prices is not None and self.station_prices.get(station_id, None) is not None:
                 value = self.station_prices.get(station_id, None).get(tankerkoenig_attr, None)
             else:
-                self.logger.notice(
+                self.logger.info(
                     f'set_item_status_values: station_id with {station_id} does not exist in station_prices.'
                 )
                 continue
@@ -404,7 +404,7 @@ class TankerKoenig(SmartPlugin):
             if self.station_details.get(station_id, None) is not None:
                 value = self.station_details.get(station_id, None).get(tankerkoenig_attr, None)
             else:
-                self.logger.notice(
+                self.logger.info(
                     f'set_item_status_values: station_id with {station_id} does not exist in station_details.'
                 )
                 continue
@@ -462,7 +462,7 @@ class TankerKoenig(SmartPlugin):
         try:
             response = self._session.get(url)
         except Exception as e:
-            self.logger.notice(
+            self.logger.info(
                 f"Plugin '{self.get_fullname()}': Exception when sending GET request for _request_petrol_stations: {e}"
             )
             return {}
@@ -470,7 +470,7 @@ class TankerKoenig(SmartPlugin):
         try:
             return response.json()
         except Exception as e:
-            self.logger.notice(
+            self.logger.info(
                 f"Plugin '{self.get_fullname()}': Exception when handling GET response to JSON for _request_petrol_stations: {e}"
             )
             return {}
@@ -536,7 +536,7 @@ class TankerKoenig(SmartPlugin):
         try:
             response = self._session.get(url)
         except Exception as e:
-            self.logger.notice(
+            self.logger.info(
                 f"Plugin '{self.get_fullname()}': Exception when sending GET request for get_petrol_station_detail: {e}, response was {response}"
             )
             return {}
@@ -546,7 +546,7 @@ class TankerKoenig(SmartPlugin):
         try:
             return response.json()
         except Exception as e:
-            self.logger.notice(
+            self.logger.info(
                 f"Plugin '{self.get_fullname()}': Exception when handling GET response to JSON for get_petrol_station_detail: {e}"
             )
             return {}
@@ -596,7 +596,7 @@ class TankerKoenig(SmartPlugin):
         try:
             response = self._session.get(url)
         except Exception as e:
-            self.logger.notice(
+            self.logger.info(
                 f"Plugin '{self.get_fullname()}': Exception when sending GET request for _request_station_prices: {e}"
             )
             return
@@ -604,7 +604,7 @@ class TankerKoenig(SmartPlugin):
         try:
             return response.json()
         except Exception as e:
-            self.logger.notice(
+            self.logger.info(
                 f"Plugin '{self.get_fullname()}': Exception when handling GET response to JSON for _request_station_prices: {e}"
             )
             return
