@@ -372,7 +372,7 @@ class QueryEngine:
             query = (
                 f'SELECT {expr} FROM {cagg_name} WHERE item_id=:id AND bucket >= :time_start AND bucket < :time_end;'
             )
-        result = (executor or plugin._fetchall)(query, params)
+        result = self.fetch_values(query, params, executor)
         if not result:
             return (None,)
         return (result[0][0],)
@@ -445,11 +445,12 @@ class QueryEngine:
             return None  # nothing in this range predates the raw floor
         if func in self._NATIVE_CAGG_SINGLE_PRECISION_FUNCS:
             expr = self.precision_query(expr)
-        result = (executor or plugin._fetchall)(
+        result = self.fetch_values(
             f'SELECT (bucket - (bucket % :step)) AS out_bucket, {expr} FROM {cagg_name} '
             'WHERE item_id=:id AND bucket >= :time_start AND bucket < :time_end '
             'GROUP BY out_bucket ORDER BY out_bucket;',
             {'id': item_id, 'time_start': istart, 'time_end': cagg_end, 'step': step},
+            executor,
         )
         if not result:
             return None
@@ -528,6 +529,25 @@ class QueryEngine:
         if plugin._time_precision < 3:
             return 'ROUND({}, {})'.format(query, plugin._time_precision - 3)
         return query
+
+    def fetch_values(self, query, params, executor=None):
+        """
+        Run a read query and return its rows with every Decimal converted to float.
+
+        MariaDB/MySQL return Decimal for SUM()/AVG() over exact-numeric columns,
+        PostgreSQL for every numeric result, including precision_query()'s
+        CAST(... AS DECIMAL). Decimal does not mix with float in arithmetic, so
+        every value handed to a caller goes through here.
+
+        :param query: SQL statement with named parameters
+        :param params: values for the named parameters
+        :param executor: See series()'s docstring - same optional connection override.
+        :returns: list of row tuples; the executor's own empty result if there are no rows
+        """
+        rows = (executor or self._plugin._fetchall)(query, params)
+        if not rows:
+            return rows
+        return [tuple(float(v) if isinstance(v, decimal.Decimal) else v for v in row) for row in rows]
 
     def fetch_log_base_where(self):
         """The WHERE clause shared by every _fetch_log() query: item/quality
@@ -625,21 +645,7 @@ class QueryEngine:
         # get a duration value referring to the current timestamp - if required.
         query = query.replace('duration_now', duration_now)
 
-        logs = (executor or plugin._fetchall)(query, params)
-        if logs:
-            # MariaDB/MySQL return Decimal (not float) for SUM()/AVG() over
-            # exact-numeric columns - e.g. 'on''s SUM(val_bool * duration),
-            # both integer-typed columns (val_num's own aggregates stay
-            # DOUBLE/float, since it's an approximate-numeric column;
-            # sqlite never returns Decimal at all). Decimal arithmetic
-            # doesn't mix with float - _finalize()'s 'diff' subtracts
-            # adjacent tuple values directly, and _series() injects plain
-            # float boundary values via float(item()), so a Decimal row
-            # next to a float one would raise TypeError. Coercing here, at
-            # the single choke point both _series() and _single() read
-            # through, avoids the driver-dependent type difference
-            # entirely rather than patching each affected func downstream.
-            logs = [tuple(float(v) if isinstance(v, decimal.Decimal) else v for v in row) for row in logs]
+        logs = self.fetch_values(query, params, executor)
 
         return {'tuples': logs, 'item': _item, 'istart': istart, 'iend': iend, 'step': step, 'count': count}
 
