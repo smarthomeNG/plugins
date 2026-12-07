@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""db_addon's aggregating log queries, on sqlite and, with ``SHNG_TEST_TIMESCALE_DSN`` set, on PostgreSQL."""
+
+import datetime
+
+from plugins.database.tests.base import TestDatabaseBase
+from plugins.database.tests.test_timescale_native_live import TimescaleLiveTestBase
+from plugins.db_addon.tests.base import addon_for
+
+HOUR_MS = 3_600_000
+
+
+class QueryFunctionCases:
+    """Yesterday: value 2 for 1 h from 10:00, 4 for 3 h, -3 for 2 h, then 0 for 6 h."""
+
+    def fill(self, database):
+        self.item = self.sh.items.return_item('main.num')
+        item_id = self.create_item(database, 'main.num')
+        yesterday = database.shtime.now() - datetime.timedelta(days=1)
+        start = int(yesterday.replace(hour=10, minute=0, second=0, microsecond=0).timestamp() * 1000)
+        for offset, hours, value in ((0, 1, 2), (1, 3, 4), (4, 2, -3), (6, 6, 0)):
+            database.insertLog(item_id, time=start + offset * HOUR_MS, duration=hours * HOUR_MS, val=value, it='num')
+        self.addon = addon_for(self, database)
+
+    def values(self, func, group='', group2=''):
+        result = self.addon._query_item(
+            func=func,
+            database_item=self.item,
+            timeframe='day',
+            start=1,
+            end=1,
+            group=group,
+            group2=group2,
+            use_oldest_entry=True,
+        )
+        values = [value for _, value in result]
+        for value in values:
+            self.assertIsInstance(value, (int, float), f'{func}: {result}')
+        return values
+
+    def test_on_is_the_share_of_time_with_a_value(self):
+        self.assertEqual([0.5], self.values('on'))
+
+    def test_avg1_averages_the_group_averages(self):
+        self.assertEqual([0.75], self.values('avg1', 'hour', 'day'))
+
+    def test_max1_is_the_largest_group_maximum(self):
+        self.assertEqual([4], self.values('max1', 'hour', 'day'))
+
+    def test_sum_max_adds_the_group_maxima(self):
+        self.assertEqual([3], self.values('sum_max', 'hour', 'day'))
+
+    def test_sum_avg_adds_the_group_averages(self):
+        self.assertEqual([3], self.values('sum_avg', 'hour', 'day'))
+
+    def test_sum_min_neg_adds_the_negative_group_minima(self):
+        self.assertEqual([-3], self.values('sum_min_neg', 'hour', 'day'))
+
+    def test_diff_max_is_the_change_between_group_maxima(self):
+        self.assertEqual([2, -7], self.values('diff_max', 'hour'))
+
+    def test_heat_sum_series_item_queries_with_its_parsed_parameters(self):
+        self.item.conf.update({'db_addon_fct': 'serie_waermesumme_monat_24m', 'db_addon_database_item': 'main.num'})
+        self.addon.parse_item(self.item)
+        params = self.addon.get_item_config(self.item)['query_params']
+
+        result = self.addon._query_item(database_item=self.item, use_oldest_entry=True, **params)
+
+        self.assertNotEqual([[None, None]], result)  # the error result
+
+
+class TestQueryFunctionsSqlite(QueryFunctionCases, TestDatabaseBase):
+    def setUp(self):
+        self.fill(self.plugin())
+
+
+class TestQueryFunctionsPostgres(QueryFunctionCases, TimescaleLiveTestBase):
+    def setUp(self):
+        super().setUp()
+        self.fill(self.native_plugin())
