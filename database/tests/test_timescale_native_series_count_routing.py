@@ -69,7 +69,7 @@ class TestNativeCaggSeries(TestDatabaseBase):
         self.assertIn('log_cagg_3600s', stmt)
         self.assertIn('(bucket - (bucket % :step)) AS out_bucket', stmt)
         self.assertIn('GROUP BY out_bucket', stmt)
-        self.assertIn('SUM(sum_val_duration) / SUM(sum_duration)', stmt)
+        self.assertIn('SUM(sum_val_duration) / NULLIF(SUM(sum_duration), 0)', stmt)
         self.assertEqual(0, params['time_start'])
         self.assertEqual(500, params['time_end'])  # clipped to oldest, not the full requested iend
         self.assertEqual(200, params['step'])

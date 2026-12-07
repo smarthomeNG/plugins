@@ -172,7 +172,7 @@ class TestDatabaseSeries(TestDatabaseBase):
         plugin = self.plugin()
         self.create_log(plugin, 'main.num', values)
         res = plugin._series('avg', start=self.t(10), end=self.t(50), item='main.num', count=5)
-        self.assertSeries([(10, 75.0), (16, 25.0), (24, 80.0), (32, 45.0), (40, 45.0), (48, 96.67), (50, 96.67)], res)
+        self.assertSeries([(10, 75.0), (16, 25.0), (24, 80.0), (32, 45.0), (40, 45.0), (48, 95.0), (50, 95.0)], res)
 
     def test_series_min_aggregation(self):
         """Test MIN selection with aggregation and last value copied to end."""

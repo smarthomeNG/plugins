@@ -44,12 +44,12 @@ class MaxageResolver:
     # computing a scalar over val_num/val_bool, so str-typed items can be
     # compacted too (nothing else here works for str).
     _MAXAGE_AGGREGATE_EXPR = {
-        'avg': 'AVG(val_num * duration) / AVG(duration)',
+        'avg': 'AVG(val_num * duration) / NULLIF(AVG(duration), 0)',
         'sum': 'SUM(val_num)',
         'min': 'MIN(val_num)',
         'max': 'MAX(val_num)',
         'integrate': 'SUM(val_num * duration)',
-        'duty_cycle': 'SUM(val_bool * duration) / SUM(duration)',
+        'duty_cycle': 'SUM(val_bool * duration) / NULLIF(SUM(duration), 0)',
         'countall': 'COUNT(*)',
     }
 

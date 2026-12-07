@@ -99,7 +99,7 @@ class TestNativeCaggSingle(TestDatabaseBase):
         self.assertEqual((4.5,), result)
         stmt, params = fetchall.call_args.args
         self.assertIn('log_cagg_3600s', stmt)
-        self.assertIn('SUM(sum_val_duration) / SUM(sum_duration)', stmt)
+        self.assertIn('SUM(sum_val_duration) / NULLIF(SUM(sum_duration), 0)', stmt)
         self.assertEqual(0, params['time_start'])
         self.assertEqual(1000, params['time_end'])
 
@@ -116,14 +116,14 @@ class TestNativeCaggSingle(TestDatabaseBase):
     def test_each_action_maps_to_its_own_cagg_expression(self):
         plugin, item = self._native_plugin()
         expected = {
-            'avg': 'SUM(sum_val_duration) / SUM(sum_duration)',
+            'avg': 'SUM(sum_val_duration) / NULLIF(SUM(sum_duration), 0)',
             'integrate': 'SUM(sum_val_duration)',
             'sum': 'SUM(sum_value)',
             'min': 'MIN(min_value)',
             'max': 'MAX(max_value)',
             'countall': 'SUM(countall_value)',
-            'on': 'SUM(sum_val_bool_duration) / SUM(sum_duration)',
-            'duty_cycle': 'SUM(sum_val_bool_duration) / SUM(sum_duration)',
+            'on': 'SUM(sum_val_bool_duration) / NULLIF(SUM(sum_duration), 0)',
+            'duty_cycle': 'SUM(sum_val_bool_duration) / NULLIF(SUM(sum_duration), 0)',
         }
         with mock.patch.object(plugin._log_store, 'oldest_time', return_value=10_000_000):
             for func, expr in expected.items():

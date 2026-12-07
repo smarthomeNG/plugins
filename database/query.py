@@ -45,14 +45,14 @@ class QueryEngine:
     # validly because MIN-of-MINs/MAX-of-MAXs across a partition equals the
     # overall MIN/MAX; sum/integrate/countall are already additive.
     _NATIVE_CAGG_SINGLE_EXPR = {
-        'avg': 'SUM(sum_val_duration) / SUM(sum_duration)',
+        'avg': 'SUM(sum_val_duration) / NULLIF(SUM(sum_duration), 0)',
         'integrate': 'SUM(sum_val_duration)',
         'sum': 'SUM(sum_value)',
         'min': 'MIN(min_value)',
         'max': 'MAX(max_value)',
         'countall': 'SUM(countall_value)',
-        'on': 'SUM(sum_val_bool_duration) / SUM(sum_duration)',
-        'duty_cycle': 'SUM(sum_val_bool_duration) / SUM(sum_duration)',
+        'on': 'SUM(sum_val_bool_duration) / NULLIF(SUM(sum_duration), 0)',
+        'duty_cycle': 'SUM(sum_val_bool_duration) / NULLIF(SUM(sum_duration), 0)',
     }
     _NATIVE_CAGG_SINGLE_PRECISION_FUNCS = ('avg', 'on', 'duty_cycle')
 
@@ -114,7 +114,7 @@ class QueryEngine:
         queries = {
             'avg': self.time_precision_query('MIN(time)')
             + ', '
-            + self.precision_query('AVG(val_num * duration) / AVG(duration)'),
+            + self.precision_query('AVG(val_num * duration) / NULLIF(AVG(duration), 0)'),
             # MIN(time), not bare time - avg/on/duty_cycle are always bucketed by the
             # step GROUP BY below (no .group override), and ordering by a column
             # that's neither grouped nor aggregated is rejected outright by Postgres
@@ -143,7 +143,7 @@ class QueryEngine:
             # division. MariaDB/MySQL always do real division for '/'
             # regardless of operand type, so this was sqlite-only.
             'differentiate': self.time_precision_query('MIN(time)')
-            + ', SUM(diffval) / (SUM(timegap) / (3600.0 * 1000))',
+            + ', SUM(diffval) / NULLIF(SUM(timegap) / (3600.0 * 1000), 0)',
             'differentiate.table': diff_window_table,
             'count': self.time_precision_query('MIN(time)')
             + ', SUM(CASE WHEN val_num{op}{value} THEN 1 ELSE 0 END)'.format(**expression['params']),
@@ -152,12 +152,12 @@ class QueryEngine:
             'max': self.time_precision_query('MIN(time)') + ', MAX(val_num)',
             'on': self.time_precision_query('MIN(time)')
             + ', '
-            + self.precision_query('SUM(val_bool * duration) / SUM(duration)'),
+            + self.precision_query('SUM(val_bool * duration) / NULLIF(SUM(duration), 0)'),
             'on.order': 'ORDER BY MIN(time) ASC',
             # 'duty_cycle': same query as 'on' under its more descriptive name - both accepted, kept in sync.
             'duty_cycle': self.time_precision_query('MIN(time)')
             + ', '
-            + self.precision_query('SUM(val_bool * duration) / SUM(duration)'),
+            + self.precision_query('SUM(val_bool * duration) / NULLIF(SUM(duration), 0)'),
             'duty_cycle.order': 'ORDER BY MIN(time) ASC',
             'sum': self.time_precision_query('MIN(time)') + ', SUM(val_num)',
             'raw': self.time_precision_query('time') + ', val_num',
@@ -252,16 +252,16 @@ class QueryEngine:
         plugin = self._plugin
         func, expression = self.expression(func)
         queries = {
-            'avg': self.precision_query('AVG(val_num * duration) / AVG(duration)'),
+            'avg': self.precision_query('AVG(val_num * duration) / NULLIF(AVG(duration), 0)'),
             'integrate': 'SUM(val_num * duration)',
             'count': 'SUM(CASE WHEN val_num{op}{value} THEN 1 ELSE 0 END)'.format(**expression['params']),
             'countall': 'COUNT(*)',
             'min': 'MIN(val_num)',
             'max': 'MAX(val_num)',
             'diff': 'MAX(val_num) - MIN(val_num)',
-            'on': self.precision_query('SUM(val_bool * duration) / SUM(duration)'),
+            'on': self.precision_query('SUM(val_bool * duration) / NULLIF(SUM(duration), 0)'),
             # 'duty_cycle': same query as 'on' under its more descriptive name - both accepted, kept in sync.
-            'duty_cycle': self.precision_query('SUM(val_bool * duration) / SUM(duration)'),
+            'duty_cycle': self.precision_query('SUM(val_bool * duration) / NULLIF(SUM(duration), 0)'),
             'sum': 'SUM(val_num)',
             'raw': 'val_num',
             'raw.order': 'ORDER BY time DESC',
@@ -589,32 +589,12 @@ class QueryEngine:
         params = {'id': id, 'time_start': istart, 'time_end': iend, 'inow': inow, 'step': step}
         duration_now = 'COALESCE(duration, :inow - time)'
 
-        # Duration calculation (S=Start, E=End):
-        #
-        # Every boolean comparison below is wrapped in CASE WHEN ... THEN 1 ELSE 0
-        # END rather than multiplied into the expression directly - sqlite3/pymysql
-        # implicitly coerce a boolean to 0/1 in an arithmetic context, but PostgreSQL
-        # doesn't ("operator does not exist: bigint * boolean") and has no bool->int
-        # cast either; CASE WHEN is the one portable way to turn a comparison into a
-        # number on all three backends. Same category of Postgres strictness
-        # precision_query() below already works around for ROUND()/DECIMAL.
+        # Each row counts with its overlap with the window; CASE WHEN because sqlite has no LEAST()/GREATEST().
         duration = (
-            '('
-            #    ----------|<--------------------------->|---------->
-            # 1. Duration for items within the given start/end range
-            #    -----------------[S]======[E]---------------------->
-            'COALESCE(duration * (CASE WHEN time >= :time_start THEN 1 ELSE 0 END) * '
-            '(CASE WHEN time + duration <= :time_end THEN 1 ELSE 0 END), 0) + '
-            # 2. Duration for items partially before start but ends after start
-            #    -----[S]======[E]---------------------------------->
-            'COALESCE(duration / duration * (time + duration - :time_start) * '
-            '(CASE WHEN time < :time_start THEN 1 ELSE 0 END) * '
-            '(CASE WHEN time + duration >= :time_start THEN 1 ELSE 0 END), 0) + '
-            #    ----------------------------------[S]======[E]----->
-            # 3. Duration for items partially after end but starts before end
-            'COALESCE(duration_now / duration_now * (:time_end - time) * '
-            '(CASE WHEN time + duration_now >= :time_end THEN 1 ELSE 0 END), 0)'
-            ')'
+            '(CASE WHEN time + duration_now > :time_start THEN '
+            '(CASE WHEN time + duration_now < :time_end THEN time + duration_now ELSE :time_end END) - '
+            '(CASE WHEN time > :time_start THEN time ELSE :time_start END) '
+            'ELSE 0 END)'
         )
 
         # Replace duration fields with calculated durations from previous

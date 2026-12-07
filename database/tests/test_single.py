@@ -20,11 +20,6 @@ class TestDatabaseSingleQualityFilter(TestDatabaseBase):
         plugin.insertLog(id, time=self.t(2), duration=self.t(1), val=None, it='num', quality=QUALITY_NO_DATA)
         plugin.insertLog(id, time=self.t(3), duration=self.t(2), val=20, it='num')
 
-        # end=6, not 5: a row ending exactly *on* time_end hits a separate,
-        # pre-existing double-counting bug in the duration formula (case1's
-        # time+duration<=time_end and case3's time+duration>=time_end both
-        # match when a row's end exactly equals time_end) - out of scope
-        # for the quality filter under test here.
         res = plugin._single('avg', start=self.t(0), end=self.t(6), item='main.num')
 
         # Correct time-weighted avg of 10 (dur=2) and 20 (dur=2), gap excluded entirely: 15
@@ -195,3 +190,26 @@ class TestDatabaseSingle(TestDatabaseBase):
         self.dump_log(plugin, 'main.num')
         res = plugin._single('avg', start=self.t(2), end=self.t(4), item='main.num')
         self.assertSingle(25, res)
+
+
+class TestDatabaseSingleDurationClipping(TestDatabaseBase):
+    """Every row counts with exactly its overlap with the queried window."""
+
+    def test_row_spanning_the_whole_window_counts_with_the_window_length(self):
+        plugin = self.plugin()
+        id = self.create_item(plugin, 'main.num')
+        plugin.insertLog(id, time=self.t(0), duration=self.t(10), val=10, it='num')
+
+        res = plugin._single('integrate', start=self.t(2), end=self.t(4), item='main.num')
+
+        self.assertSingle(10 * self.t(2), res)
+
+    def test_row_ending_on_the_window_end_counts_once(self):
+        plugin = self.plugin()
+        id = self.create_item(plugin, 'main.num')
+        plugin.insertLog(id, time=self.t(0), duration=self.t(2), val=10, it='num')
+        plugin.insertLog(id, time=self.t(2), duration=self.t(2), val=20, it='num')
+
+        res = plugin._single('integrate', start=self.t(0), end=self.t(4), item='main.num')
+
+        self.assertSingle(10 * self.t(2) + 20 * self.t(2), res)
