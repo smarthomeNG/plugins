@@ -212,7 +212,13 @@ class TestCommandLines(unittest.TestCase):
             '/p/bridge.js',
             '/s',
             BridgeSidecarSettings(
-                matter_port=5560, control_port=5561, passcode=1, discriminator=2, vendor_id=3, unique_id='shng-bridge-x'
+                matter_port=5560,
+                control_port=5561,
+                passcode=1,
+                discriminator=2,
+                vendor_id=3,
+                product_id=4,
+                unique_id='shng-bridge-x',
             ),
         )
 
@@ -221,6 +227,21 @@ class TestCommandLines(unittest.TestCase):
         self.assertIn('--storage-path=/s', args)
         self.assertEqual(args[args.index('--unique-id') + 1], 'shng-bridge-x')
         self.assertNotIn('--primary-interface', args)
+
+    def test_bridge_args_carry_vendor_and_product_id(self):
+        sidecar = MatterBridgeSidecar(
+            'node',
+            '/p/bridge.js',
+            '/s',
+            BridgeSidecarSettings(
+                matter_port=5560, control_port=5561, passcode=1, discriminator=2, vendor_id=65521, product_id=32774
+            ),
+        )
+
+        args = sidecar._build_args()
+
+        self.assertEqual(args[args.index('--vendor-id') + 1], '65521')
+        self.assertEqual(args[args.index('--product-id') + 1], '32774')
 
 
 class TestBridgeUniqueId(unittest.TestCase):

@@ -126,13 +126,43 @@ sonst wird das Item mit einer Fehlermeldung ignoriert:
 ``matter_expose_name`` (optional) legt den Namen fest, der dem anderen Controller angezeigt wird.
 Ohne ihn wird der vollständige Item-Pfad verwendet.
 
-Das Koppeln der bridge mit dem Fabric eines anderen Controllers (Apple Home, Google Home, ...) 
-benötigt den Code oder QR-Code des Bridge-Webinterfaces. Da die bridge nur ein Entwicklungs-/Test-
-Attestierungszertifikat (nicht CSA-zertifiziert) hat, zeigen die meisten Controller während der
-Kopplung eine Warnung "nicht zertifiziertes Zubehör" an.
-
 Änderungen an ``matter_expose_*``-Attributen werden üblicherweise innerhalb weniger Sekunden über
 matter an gekoppelte Controller verteilt. 
+
+Kopplung mit anderen Controllern
+--------------------------------
+
+Das Koppeln der bridge mit dem Fabric eines anderen Controllers (Apple Home, Google Home, ...)
+benötigt den Code oder QR-Code des Bridge-Webinterfaces (vorher dort den Kopplungsmodus
+aktivieren). Die bridge ist nicht CSA-zertifiziert: sie meldet sich mit der Test-Vendor-ID
+``bridge_vendor_id`` (Default ``0xFFF1``) und der Product-ID ``bridge_product_id`` (Default
+``0x8006``) und hat nur ein Test-Attestierungszertifikat. Wie ein Controller damit umgeht, ist je
+Ökosystem verschieden.
+
+**Apple Home** zeigt während der Kopplung eine Warnung "nicht zertifiziertes Zubehör" an, die
+bestätigt werden kann. Ab iOS 18 ist laut Apple keine Steuerzentrale (HomePod/Apple TV) für die
+Kopplung nötig; für Fernzugriff und Automationen weiterhin schon.
+
+**Google Home** stellt zwei Bedingungen, beide müssen erfüllt sein:
+
+1. **Ein Google-Hub für Matter.** Das Smartphone allein koppelt keine Matter-Geräte. Die App
+   listet als Hubs u.a. Google Home (Mini), Nest Mini, Nest Audio, Nest Hub (1./2. Generation),
+   Nest Hub Max, Nest Wifi Pro und Google TV Streamer. Fehlt ein Hub oder lässt er sich nicht
+   aktivieren, bricht die Einrichtung mit "Du brauchst einen Hub für Matter-Geräte, um dieses
+   Gerät mit Google Home einzurichten und zu bedienen" ab. Nicht jedes Google-TV-Gerät ist ein
+   Hub - ältere Streaming-Sticks fehlen in der Liste.
+2. **Eine Matter-Integration in der Google Home Developer Console.** Google koppelt Geräte mit
+   Test-Vendor-ID nur, wenn im selben Google-Konto, mit dem auch die Home-App angemeldet ist, ein
+   Projekt mit passender Matter-Integration existiert:
+
+   - https://console.home.google.com öffnen, Projekt anlegen
+   - Matter-Integration hinzufügen, Vendor-ID ``0xFFF1`` und Product-ID ``0x8006`` eintragen
+     (bzw. die Werte aus ``bridge_vendor_id``/``bridge_product_id``, hexadezimal)
+   - danach in der Home-App koppeln
+
+   Die Werte, die die bridge meldet, müssen mit denen der Integration übereinstimmen.
+   ``bridge_product_id`` kann dafür angepasst werden, sollte aber im Test-Bereich
+   ``0x8000``-``0x801F`` bleiben. Eine Änderung wirkt erst nach einem Neustart der bridge.
 
 Item-Structs
 ============
