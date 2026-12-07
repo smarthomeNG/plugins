@@ -152,12 +152,12 @@ class QueryEngine:
             'max': self.time_precision_query('MIN(time)') + ', MAX(val_num)',
             'on': self.time_precision_query('MIN(time)')
             + ', '
-            + self.precision_query('SUM(val_bool * duration) / NULLIF(SUM(duration), 0)'),
+            + self.precision_query('SUM(val_bool * duration) * 1.0 / NULLIF(SUM(duration), 0)'),
             'on.order': 'ORDER BY MIN(time) ASC',
             # 'duty_cycle': same query as 'on' under its more descriptive name - both accepted, kept in sync.
             'duty_cycle': self.time_precision_query('MIN(time)')
             + ', '
-            + self.precision_query('SUM(val_bool * duration) / NULLIF(SUM(duration), 0)'),
+            + self.precision_query('SUM(val_bool * duration) * 1.0 / NULLIF(SUM(duration), 0)'),
             'duty_cycle.order': 'ORDER BY MIN(time) ASC',
             'sum': self.time_precision_query('MIN(time)') + ', SUM(val_num)',
             'raw': self.time_precision_query('time') + ', val_num',
@@ -259,9 +259,9 @@ class QueryEngine:
             'min': 'MIN(val_num)',
             'max': 'MAX(val_num)',
             'diff': 'MAX(val_num) - MIN(val_num)',
-            'on': self.precision_query('SUM(val_bool * duration) / NULLIF(SUM(duration), 0)'),
+            'on': self.precision_query('SUM(val_bool * duration) * 1.0 / NULLIF(SUM(duration), 0)'),
             # 'duty_cycle': same query as 'on' under its more descriptive name - both accepted, kept in sync.
-            'duty_cycle': self.precision_query('SUM(val_bool * duration) / NULLIF(SUM(duration), 0)'),
+            'duty_cycle': self.precision_query('SUM(val_bool * duration) * 1.0 / NULLIF(SUM(duration), 0)'),
             'sum': 'SUM(val_num)',
             'raw': 'val_num',
             'raw.order': 'ORDER BY time DESC',

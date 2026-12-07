@@ -49,7 +49,7 @@ class MaxageResolver:
         'min': 'MIN(val_num)',
         'max': 'MAX(val_num)',
         'integrate': 'SUM(val_num * duration)',
-        'duty_cycle': 'SUM(val_bool * duration) / NULLIF(SUM(duration), 0)',
+        'duty_cycle': 'SUM(val_bool * duration) * 1.0 / NULLIF(SUM(duration), 0)',
         'countall': 'COUNT(*)',
     }
 

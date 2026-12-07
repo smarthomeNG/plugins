@@ -213,3 +213,12 @@ class TestDatabaseSingleDurationClipping(TestDatabaseBase):
         res = plugin._single('integrate', start=self.t(0), end=self.t(4), item='main.num')
 
         self.assertSingle(10 * self.t(2) + 20 * self.t(2), res)
+
+    def test_duty_cycle_is_a_fraction_of_the_window(self):
+        plugin = self.plugin()
+        id = self.create_item(plugin, 'main.num')
+        plugin.insertLog(id, time=self.t(0), duration=self.t(1), val=1, it='num')
+        plugin.insertLog(id, time=self.t(1), duration=self.t(3), val=0, it='num')
+
+        for func in ('duty_cycle', 'on'):
+            self.assertSingle(0.25, plugin._single(func, start=self.t(0), end=self.t(4), item='main.num'))
