@@ -29,6 +29,7 @@
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping
 
@@ -37,6 +38,7 @@ import segno
 
 from lib.model.smartplugin import SmartPluginWebIf
 
+from ..linkquality import LinkField, LinkQuality
 from ..server import NodesSnapshot, ServerRole
 from ..server.discovery import discovery_rows, node_summary
 
@@ -47,6 +49,44 @@ if TYPE_CHECKING:
 View = Literal['server', 'bridge']
 Flash = dict[str, Any]
 TEMPLATES: dict[View, str] = {'server': 'index.html', 'bridge': 'bridge.html'}
+
+
+NO_VALUE = '-'
+
+
+def display_value(value: Any) -> Any:
+    """
+    A value as the Items/Discovery tabs show it, shared by the page render and
+    the poll: lists and dicts as JSON text (the poll's raw JSON would reach the
+    page as '[object Object]'), anything else unchanged.
+    """
+    return json.dumps(value, default=str) if isinstance(value, (list, dict)) else value
+
+
+def link_display(link: LinkQuality | None, now: float | None = None) -> dict[str, str]:
+    """
+    Display text per LinkField for the Devices tab, shared by the page render
+    and the poll so both show the same text. Unknown values are NO_VALUE;
+    last_heard is a time of day when it lies on today's date, else date and time.
+    """
+    if link is None:
+        return {field.value: NO_VALUE for field in LinkField}
+    today = time.localtime(time.time() if now is None else now)[:3]
+    text: dict[str, str] = {}
+    for field in LinkField:
+        value = link.value(field)
+        if value is None:
+            text[field.value] = NO_VALUE
+        elif field is LinkField.RSSI:
+            text[field.value] = f'{value} dBm'
+        elif field is LinkField.PARENT:
+            text[field.value] = f'0x{int(value):04x}'
+        elif field is LinkField.LAST_HEARD:
+            local = time.localtime(value)
+            text[field.value] = time.strftime('%H:%M:%S' if local[:3] == today else '%d.%m.%Y %H:%M', local)
+        else:
+            text[field.value] = str(value)
+    return text
 
 
 @dataclass(frozen=True)
@@ -73,6 +113,7 @@ class WebInterface(SmartPluginWebIf):
         self.webif_dir = webif_dir
         self.plugin = plugin
         self.tplenv = self.init_template_environment(autoescape_templates=tuple(TEMPLATES.values()))
+        self.tplenv.globals['display_value'] = display_value
         # One shared slot per view - a single-admin tool; two tabs posting at once may swap results.
         self._flash: dict[View, Flash] = {}
 
@@ -335,6 +376,8 @@ class WebInterface(SmartPluginWebIf):
             server=server,
             items=self.plugin.mapped_items(),
             devices=[node_summary(node) for node in snapshot.nodes],
+            links=self._links(snapshot),
+            link_fields=[field.value for field in LinkField],
             nodes_error=snapshot.error,
             discovery_rows=[row for node in snapshot.nodes for row in discovery_rows(node)],
             aliases=server.aliases.snapshot() if server else {},
@@ -362,7 +405,7 @@ class WebInterface(SmartPluginWebIf):
     def get_data_html(self, dataSet=None, params=None):
         """
         Periodic auto-update data: item values (Items tab), device availability
-        (Devices tab), cached discovery values keyed '<node_id>_<path>'
+        and link quality display text (Devices tab), cached discovery values keyed '<node_id>_<path>'
         (Discovery tab), and commissioning job states. matter-server's
         get_nodes() is a local cache read, fetched once per poll.
         """
@@ -371,16 +414,25 @@ class WebInterface(SmartPluginWebIf):
         snapshot = self._nodes()
         server = self.plugin.server
         data = {
-            'items': {item.property.path: item() for item in self.plugin.mapped_items()},
+            'items': {item.property.path: display_value(item()) for item in self.plugin.mapped_items()},
             'devices': {node['node_id']: node['available'] for node in snapshot.nodes},
+            'links': self._links(snapshot),
             'discovery': {
-                f'{row["node_id"]}_{row["path"]}': row['value']
+                f'{row["node_id"]}_{row["path"]}': display_value(row['value'])
                 for node in snapshot.nodes
                 for row in discovery_rows(node)
             },
             'commission_jobs': server.commission_jobs() if server else [],
         }
         return json.dumps(data, default=str)
+
+    def _links(self, snapshot: NodesSnapshot) -> dict[int, dict[str, str]]:
+        """link_display() per node of *snapshot*."""
+        server = self.plugin.server
+        return {
+            node['node_id']: link_display(server.link_quality(node['node_id']) if server else None)
+            for node in snapshot.nodes
+        }
 
     def _qr_svg(self, text: str) -> str:
         """Inline SVG (no XML declaration) of a Matter QR pairing code, for embedding with |safe."""

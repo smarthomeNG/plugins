@@ -56,7 +56,23 @@ sie für matter-server unerreichbar, unabhängig von allem anderen in diesem Plu
 Konfiguration
 =============
 
-Siehe plugin.yaml für die vollständige Parameterliste. 
+Siehe plugin.yaml für die vollständige Parameterliste.
+
+matter-server-Dashboard
+-----------------------
+
+matter-server bietet unter ``http://<host>:<server_sidecar_port>/`` (Standard 5580) ein eigenes
+Web-Dashboard an, auf demselben Port wie seine WebSocket-API. Beide haben keine Anmeldung: wer sie
+erreicht, kann alle Matter-Geräte steuern, koppeln und entfernen. Deshalb bindet matter-server
+standardmäßig nur an ``127.0.0.1`` (``server_sidecar_listen_address``). Zugriff vom eigenen Rechner
+über einen SSH-Tunnel::
+
+   ssh -L 5580:127.0.0.1:5580 <shng-host>
+
+danach ``http://localhost:5580/`` öffnen. Wer das Dashboard direkt im LAN braucht, trägt zusätzlich die
+LAN-Adresse ein (z.B. ``[127.0.0.1, 192.168.1.5]``) und sichert den Port per Firewall ab; eine leere
+Liste bindet an alle Interfaces. Das Plugin warnt beim Start, sobald die Liste von ``127.0.0.1``
+abweicht.
 
 Item-Attribute
 --------------
@@ -79,6 +95,30 @@ und benötigt daher ``enforce_updates: true`` und ggf. einen ``autotimer``, der 
 0 zurücksetzt.
 
 ``matter_available`` (bool, read-only) gibt an, ob das Gerät für den matter-server erreichbar ist.
+
+``matter_link`` (num, read-only) liefert die Funkverbindung des Geräts aus seinen eigenen
+Diagnose-Clustern (Thread 0x35, WLAN 0x36). Wie ``matter_available`` braucht es nur ``matter_node``
+bzw. ``matter_alias``; das Struct ``matter.link_quality`` legt alle vier Werte an:
+
+- ``rssi``: mittlere Empfangsstärke in dBm
+- ``lqi``: Link-Qualität 0-3 (nur Thread)
+- ``parent``: RLOC16 des übergeordneten Thread-Routers - bei Endgeräten der Parent, bei Routern der
+  stärkste Router-Nachbar
+- ``last_heard``: Unix-Zeitstempel des letzten Funkkontakts
+
+Schlafende Thread-Geräte melden ihre Diagnosewerte selten, der Wert kann also Stunden alt sein.
+``last_heard`` zeigt, wie aktuell er ist. Für Werte, die beim Start nur aus dem Cache von matter-server
+stammen, ist der Messzeitpunkt unbekannt - ``last_heard`` bleibt dann leer, bis das Gerät selbst meldet
+oder neu eingelesen wird. Dieselben Werte zeigt der Geräte-Tab des Webif.
+
+Ist ``server_otbr_rest_url`` gesetzt, fragt das Plugin zusätzlich alle ``server_otbr_link_cycle``
+Sekunden (Standard 300) die Netzwerk-Diagnose des Border Routers und aller über ihn erreichbaren Router
+ab. Jeder Router misst die Verbindung zu seinen Kindern laufend; diese Werte sind aktuell und kosten die
+Batterie der Geräte nichts. Zugeordnet wird über die Thread-Adresse des Geräts. Ein Wert mit
+``last_heard`` wird nie durch einen älteren oder einen ohne Zeitstempel ersetzt - die seltenen
+Eigenmeldungen der Geräte überschreiben also keine aktuelle Messung des Routers. Bei Routern selbst
+(z.B. einem Thread-Zwischenstecker) misst der stärkste Router-Nachbar die Verbindung; ``last_heard``
+bleibt dort leer, weil der Border Router dafür keinen Zeitpunkt liefert.
 
 Geräte dauerhaft benennen: matter_alias
 ---------------------------------------

@@ -12,6 +12,7 @@ import unittest
 
 from plugins.matter.bridge.expose import EXPOSE_TYPES
 from plugins.matter.clusters import CLUSTERS
+from plugins.matter.linkquality import LinkField
 from plugins.matter.tests.support import PLUGIN_DIR, plugin_yaml
 
 
@@ -40,6 +41,12 @@ class TestExposeTypes(unittest.TestCase):
 
     def test_bridge_js_matches_python(self):
         self.assertEqual(_bridge_js_expose_types(), set(EXPOSE_TYPES))
+
+
+class TestLinkFields(unittest.TestCase):
+    def test_plugin_yaml_valid_list_matches_python(self):
+        valid_list = plugin_yaml()['item_attributes']['matter_link']['valid_list']
+        self.assertEqual(valid_list, [field.value for field in LinkField])
 
 
 class TestStructs(unittest.TestCase):

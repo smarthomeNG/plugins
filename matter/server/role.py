@@ -35,8 +35,6 @@ import functools
 import itertools
 import threading
 import time
-import urllib.error
-import urllib.request
 from dataclasses import dataclass
 from enum import Enum
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -45,6 +43,7 @@ import lib.shyaml as shyaml
 
 from ..aliases import AliasRegistry
 from ..clusters import decode_value, encode_value, switch_info
+from ..linkquality import LinkField, LinkQuality, matter_link_quality, thread_ext_address
 from ..mapping import (
     AVAILABILITY,
     AliasNode,
@@ -54,11 +53,13 @@ from ..mapping import (
     ItemIndex,
     NodeTarget,
     dispatch_key,
+    link_report,
 )
 from ..role import ItemRegistration, RoleHost
 from ..rpc import TRANSIENT_ERRORS, describe_error
 from ..sidecar_role import SidecarRole
 from .client import MatterServerClient
+from .otbr import OtbrClient, OtbrError
 from .discovery import (
     MatterNode,
     build_suggested_items,
@@ -78,6 +79,8 @@ if TYPE_CHECKING:
 ATTRIBUTE_MAPPING_KEY = 'matter_attribute_mapping'
 COMMAND_MAPPING_KEY = 'matter_command_mapping'
 ALIAS_NAME_KEY = 'matter_alias_name'
+LINK_FIELD_KEY = 'matter_link_field'
+LINK_TARGET_KEY = 'matter_link_target'
 AVAILABILITY_TARGET_KEY = 'matter_availability_target'
 
 DEFAULT_ALIAS_BASE_REMARK = 'matter alias base item, child items are alias definitions, do not change'
@@ -97,6 +100,8 @@ class ServerSettings:
     commission_timeout: float = 300.0
     otbr_rest_url: str = ''
     icd_check_cycle: float = 60.0
+    # Seconds between link quality reads from the border router; 0 = off.
+    otbr_link_cycle: float = 300.0
 
 
 class CommissionState(Enum):
@@ -145,6 +150,7 @@ class ServerRole(SidecarRole[MatterServerClient]):
         'matter_command',
         'matter_switch',
         'matter_available',
+        'matter_link',
     )
 
     def __init__(self, host: RoleHost, sidecar: MatterServerSidecar, settings: ServerSettings, url: str):
@@ -160,6 +166,11 @@ class ServerRole(SidecarRole[MatterServerClient]):
         self._resync_tasks: dict[int, asyncio.Task] = {}
         # node_id -> IdleModeDuration (seconds) for every currently known ICD node; presence is the is_icd signal.
         self._icd_idle_seconds: dict[int, float] = {}
+        self._links_lock = threading.Lock()
+        self._links: dict[int, LinkQuality] = {}
+        self._otbr: OtbrClient | None = None
+        self._otbr_client()
+        self._otbr_error: str | None = None
 
     async def cleanup(self) -> None:
         for task in list(self._resync_tasks.values()):
@@ -182,13 +193,63 @@ class ServerRole(SidecarRole[MatterServerClient]):
     # -- lifecycle --
 
     async def run(self) -> None:
-        watchdog = asyncio.create_task(self._icd_watchdog(), name=f'matter-{self.name}-icd-watchdog')
+        tasks = [asyncio.create_task(self._icd_watchdog(), name=f'matter-{self.name}-icd-watchdog')]
+        if self._otbr_client() is not None and self.settings.otbr_link_cycle > 0:
+            tasks.append(asyncio.create_task(self._otbr_link_poller(), name=f'matter-{self.name}-otbr-links'))
         try:
             await super().run()
         finally:
-            watchdog.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await watchdog
+            if self._otbr is not None:
+                self._otbr.close()
+            for task in tasks:
+                task.cancel()
+            for task in tasks:
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+
+    def _otbr_client(self) -> OtbrClient | None:
+        """Client for the configured border router, None without server_otbr_rest_url; follows a changed URL."""
+        url = self.settings.otbr_rest_url
+        if not url:
+            return None
+        if self._otbr is None or self._otbr.base_url != url.rstrip('/'):
+            self._otbr = OtbrClient(url, request_timeout=OTBR_REQUEST_TIMEOUT)
+        return self._otbr
+
+    async def _otbr_link_poller(self) -> None:
+        """Reads link quality from the border router every otbr_link_cycle seconds for the role's lifetime."""
+        while True:
+            await self._poll_otbr_links()
+            await asyncio.sleep(self.settings.otbr_link_cycle)
+
+    async def _poll_otbr_links(self) -> None:
+        """
+        One border router read: its link quality per Thread extended address,
+        applied to the node with that address. Needs the matter-server
+        connection for the node -> address mapping; skipped without it.
+        """
+        client = self.client
+        otbr = self._otbr_client()
+        if otbr is None or client is None or not client.connected:
+            return
+        try:
+            links = await asyncio.to_thread(otbr.link_qualities)
+            raw = await client.get_nodes()
+        except OtbrError as ex:
+            if str(ex) != self._otbr_error:
+                self.host.logger.warning(f'link quality from the border router failed: {ex}')
+            self._otbr_error = str(ex)
+            return
+        except TRANSIENT_ERRORS as ex:
+            self.host.logger.info(f'link quality from the border router skipped: {describe_error(ex)}')
+            return
+        if self._otbr_error is not None:
+            self.host.logger.info('link quality from the border router works again')
+            self._otbr_error = None
+        for node in parse_nodes(raw, self.host.logger):
+            ext_address = thread_ext_address(node['attributes'])
+            if ext_address in links:
+                self._apply_link(node['node_id'], links[ext_address])
 
     async def _icd_watchdog(self) -> None:
         """Runs for the role's whole lifetime, independent of connection state - an ICD node's
@@ -204,13 +265,17 @@ class ServerRole(SidecarRole[MatterServerClient]):
     async def _on_connected(self, client: MatterServerClient) -> None:
         """Push every node's cached values into items - unchanged state produces no later event."""
         for node in parse_nodes(await client.start_listening(), self.host.logger):
-            self._seed_node(node)
+            self._seed_node(node, received_at=None)
 
-    def _seed_node(self, node: MatterNode) -> None:
-        """Push a node's cached attribute values and availability into its items."""
+    def _seed_node(self, node: MatterNode, received_at: float | None) -> None:
+        """
+        Push a node's attribute values and availability into its items.
+        *received_at* is when the values were read from the device, None for
+        matter-server's cache whose reading time is unknown.
+        """
         self._update_icd_state(node)
         for path, value in node['attributes'].items():
-            self._apply(node['node_id'], path, value)
+            self._apply(node['node_id'], path, value, received_at)
         self._apply(node['node_id'], AVAILABILITY, node['available'])
 
     def _update_icd_state(self, node: MatterNode) -> None:
@@ -244,7 +309,7 @@ class ServerRole(SidecarRole[MatterServerClient]):
             except (KeyError, TypeError, ValueError):
                 self.host.logger.warning(f'malformed attribute_updated event: {message}')
                 return
-            self._apply(node_id, path, value)
+            self._apply(node_id, path, value, time.time())
         elif event == 'node_updated':
             data = message.get('data') or {}
             node_id = data.get('node_id')
@@ -261,11 +326,43 @@ class ServerRole(SidecarRole[MatterServerClient]):
                 self._cancel_resync(node_id)  # a stale interview reply for a node that's down again is pointless
                 self._mark_node_invalid(node_id)
 
-    def _apply(self, node_id: int, report: str, value: Any) -> None:
+    def _apply(self, node_id: int, report: str, value: Any, received_at: float | None = None) -> None:
+        """Route one report to its items; a diagnostics report also updates the node's link quality."""
         decoded = self._decode_report_value(report, value)
+        self._dispatch(node_id, report, decoded)
+        split = split_path(report)
+        link = matter_link_quality(split[1], split[2], value, received_at) if split is not None else None
+        if link is not None:
+            self._apply_link(node_id, link)
+
+    def _apply_link(self, node_id: int, link: LinkQuality) -> None:
+        """
+        Keep *link* as node_id's link quality and route every known field to
+        its matter_link items - unless the kept one is known to be newer: one
+        with last_heard is never replaced by an older one or one without it,
+        so a stale or cached device report can't override a current
+        measurement from another source.
+        """
+        with self._links_lock:
+            known = self._links.get(node_id)
+            if known is not None and known.last_heard is not None:
+                if link.last_heard is None or link.last_heard < known.last_heard:
+                    return
+            self._links[node_id] = link
+        for field in LinkField:
+            value = link.value(field)
+            if value is not None:
+                self._dispatch(node_id, link_report(field.value), value)
+
+    def _dispatch(self, node_id: int, report: str, value: Any) -> None:
         for target in self.aliases.targets_for(node_id):
             for item in self._index.items_for(dispatch_key(target, report)):
-                item(decoded, self.own_caller())
+                item(value, self.own_caller())
+
+    def link_quality(self, node_id: int) -> LinkQuality | None:
+        """node_id's latest link quality, None until a diagnostics report arrived for it."""
+        with self._links_lock:
+            return self._links.get(node_id)
 
     def _decode_report_value(self, report: str, value: Any) -> Any:
         """Apply the reporting cluster/attribute's known unit divisor - report is AVAILABILITY (not an
@@ -320,6 +417,7 @@ class ServerRole(SidecarRole[MatterServerClient]):
         try:
             await self.client.interview_node(node_id)
             raw = await self.client.get_nodes()
+            read_at = time.time()
         except TRANSIENT_ERRORS as ex:
             self.host.logger.warning(f'resync after reconnect failed for node {node_id}: {describe_error(ex)}')
             return
@@ -328,7 +426,7 @@ class ServerRole(SidecarRole[MatterServerClient]):
             # Not spurious - a decommissioned device is manual intervention, so no further updates are coming either.
             self.host.logger.info(f'resync: node {node_id} no longer known (removed/decommissioned)')
             return
-        self._seed_node(node)
+        self._seed_node(node, received_at=read_at)
 
     # -- ICD staleness watchdog --
 
@@ -378,7 +476,7 @@ class ServerRole(SidecarRole[MatterServerClient]):
 
     def parse_item(self, item: Item) -> ItemRegistration | None:
         """
-        Checked in order: alias definition > matter_available > matter_switch
+        Checked in order: alias definition > matter_available > matter_link > matter_switch
         > matter_attribute/matter_command. Addressing attributes are resolved
         up the ancestor chain, so a child only states what differs from its
         device item; matter_alias wins over matter_node.
@@ -387,6 +485,8 @@ class ServerRole(SidecarRole[MatterServerClient]):
             return self._parse_alias_definition(item)
         if self.host.has_iattr(item.conf, 'matter_available'):
             return self._parse_availability(item)
+        if self.host.has_iattr(item.conf, 'matter_link'):
+            return self._parse_link(item)
         if self.host.has_iattr(item.conf, 'matter_switch'):
             return self._parse_switch(item)
         has_attribute = self.host.has_iattr(item.conf, 'matter_attribute')
@@ -428,6 +528,21 @@ class ServerRole(SidecarRole[MatterServerClient]):
         self._index.add(dispatch_key(target, AVAILABILITY), item)
         self._bind_target(item, target)
         return ItemRegistration({AVAILABILITY_TARGET_KEY: target}, updating=False)
+
+    def _parse_link(self, item: Item) -> ItemRegistration | None:
+        raw = self.host.get_iattr_value(item.conf, 'matter_link')
+        try:
+            field = LinkField(raw)
+        except ValueError:
+            valid = ', '.join(field.value for field in LinkField)
+            self.host.logger.error(f"{item.property.path}: matter_link '{raw}' is not one of {valid}")
+            return None
+        target = self._resolve_target(item)
+        if target is None:
+            return None
+        self._index.add(dispatch_key(target, link_report(field.value)), item)
+        self._bind_target(item, target)
+        return ItemRegistration({LINK_FIELD_KEY: field, LINK_TARGET_KEY: target}, updating=False)
 
     def _parse_switch(self, item: Item) -> ItemRegistration | None:
         addressing = self._resolve_addressing(item)
@@ -559,6 +674,9 @@ class ServerRole(SidecarRole[MatterServerClient]):
             return f'alias definition {config[ALIAS_NAME_KEY]}'
         if AVAILABILITY_TARGET_KEY in config:
             return ', '.join(['availability', *self._describe_target(item, config[AVAILABILITY_TARGET_KEY])])
+        if LINK_FIELD_KEY in config:
+            field: LinkField = config[LINK_FIELD_KEY]
+            return ', '.join([f'link={field.value}', *self._describe_target(item, config[LINK_TARGET_KEY])])
         mapping = attribute_mapping or command_mapping
         if mapping is None:
             return None
@@ -763,17 +881,13 @@ class ServerRole(SidecarRole[MatterServerClient]):
         (GET /node/dataset/active, Accept: text/plain returns hex TLV) and
         register it via set_thread_dataset().
         """
-        if not self.settings.otbr_rest_url:
+        otbr = self._otbr_client()
+        if otbr is None:
             raise ValueError('server_otbr_rest_url is not configured')
-        url = self.settings.otbr_rest_url.rstrip('/') + '/node/dataset/active'
-        request = urllib.request.Request(url, headers={'Accept': 'text/plain'})
         try:
-            with urllib.request.urlopen(request, timeout=OTBR_REQUEST_TIMEOUT) as response:
-                dataset = response.read().decode('utf-8').strip()
-        except (urllib.error.URLError, OSError, ValueError) as ex:
-            raise ValueError(f"could not reach the border router's REST API at {url}: {ex}") from ex
-        if not dataset:
-            raise ValueError(f'no active Thread dataset set on the border router at {url}')
+            dataset = otbr.active_dataset()
+        except OtbrError as ex:
+            raise ValueError(str(ex)) from ex
         self.set_thread_dataset(dataset)
         return dataset
 
@@ -818,7 +932,7 @@ class ServerRole(SidecarRole[MatterServerClient]):
                 raise ValueError(f"'{path}' already exists")
         for path, config in paths.items():
             self.host.items.create_item(path, config, filename=filename, create_missing_parents=True)
-        self._seed_node(node)
+        self._seed_node(node, received_at=None)
         return list(paths)
 
     def _node(self, node_id: int) -> MatterNode:

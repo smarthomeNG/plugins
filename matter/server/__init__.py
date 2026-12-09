@@ -24,7 +24,7 @@
 #########################################################################
 
 from .role import CommissionJob, CommissionState, NodesSnapshot, ServerRole, ServerSettings
-from .sidecar import MatterServerSidecar, ServerSidecarSettings
+from .sidecar import MatterServerSidecar, ServerSidecarSettings, connect_host
 
 __all__ = [
     'CommissionJob',
@@ -34,4 +34,5 @@ __all__ = [
     'ServerRole',
     'ServerSettings',
     'ServerSidecarSettings',
+    'connect_host',
 ]

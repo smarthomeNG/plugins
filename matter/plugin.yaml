@@ -43,8 +43,16 @@ parameters:
         type: int
         default: 5580
         description:
-            de: 'Port, auf dem der matter-server-Sidecar seine WebSocket-API anbietet (nur localhost). Muss sich zwischen mehreren Instanzen unterscheiden - sonst kollidieren die Sidecar-Prozesse beim Binden des Ports.'
-            en: 'Port on which the matter-server sidecar exposes its WebSocket API (localhost only). Must differ between instances if running more than one - otherwise the sidecar processes collide trying to bind the same port.'
+            de: 'Port, auf dem der matter-server-Sidecar seine WebSocket-API und sein Web-Dashboard anbietet (gebunden an server_sidecar_listen_address). Muss sich zwischen mehreren Instanzen unterscheiden - sonst kollidieren die Sidecar-Prozesse beim Binden des Ports.'
+            en: 'Port on which the matter-server sidecar exposes its WebSocket API and web dashboard (bound to server_sidecar_listen_address). Must differ between instances if running more than one - otherwise the sidecar processes collide trying to bind the same port.'
+
+    server_sidecar_listen_address:
+        type: list(str)
+        default:
+            - 127.0.0.1
+        description:
+            de: 'IP-Adressen oder Interface-Namen, an die matter-server seine WebSocket-API und sein Web-Dashboard bindet. Beide haben keine Anmeldung - wer sie erreicht, kann alle Matter-Geraete steuern, koppeln und entfernen. Standard nur localhost; fuer das Dashboard aus dem LAN z.B. [127.0.0.1, 192.168.1.5] eintragen und per Firewall absichern, oder einen SSH-Tunnel verwenden. Leere Liste = alle Interfaces. Das Plugin verbindet sich ueber eine eingetragene Loopback-Adresse, sonst ueber die erste IP-Adresse der Liste.'
+            en: 'IP addresses or interface names matter-server binds its WebSocket API and web dashboard to. Neither has authentication - whoever reaches them can control, commission and remove every Matter device. Default localhost only; to reach the dashboard from the LAN add e.g. [127.0.0.1, 192.168.1.5] and protect it by firewall, or use an SSH tunnel. Empty list = all interfaces. The plugin connects through a listed loopback address, else through the first IP address in the list.'
 
     storage_path:
         type: str
@@ -80,6 +88,13 @@ parameters:
         description:
             de: 'Basis-URL der REST-API des Thread Border Routers (OTBR), fuer den "Automatisch abrufen"-Button bei den Thread Netzwerk-Zugangsdaten (GET /node/dataset/active). Nur relevant, wenn der Border Router erreichbar ist - Default passt, wenn er auf demselben Host wie shng laeuft. Leer = Button wird nicht angezeigt, Zugangsdaten muessen manuell eingefuegt werden.'
             en: 'Base URL of the Thread Border Routers (OTBR) REST API, used by the "Fetch automatically" button for the Thread network credentials (GET /node/dataset/active). Only relevant if the border router is reachable - the default is correct when it runs on the same host as shng. Empty = button is hidden, credentials must be pasted in manually.'
+
+    server_otbr_link_cycle:
+        type: num
+        default: 300
+        description:
+            de: 'Abstand in Sekunden, in dem das Plugin die Funkverbindung aller Thread-Geraete beim Border Router abfragt (REST-API unter server_otbr_rest_url, Netzwerk-Diagnose des Border Routers und jedes Routers). Diese Werte misst der Router laufend, sie sind aktueller als die seltenen Diagnose-Meldungen schlafender Geraete und kosten deren Batterie nichts. 0 = aus. Ohne server_otbr_rest_url inaktiv.'
+            en: 'Interval in seconds at which the plugin reads the radio link of every Thread device from the border router (REST API at server_otbr_rest_url, network diagnostics of the border router and every router). Routers measure these continuously, so they are more current than the rare diagnostics reports of sleepy devices and cost them no battery. 0 = off. Inactive without server_otbr_rest_url.'
 
     server_alias_base_item:
         type: str
@@ -256,6 +271,17 @@ item_attributes:
             de: 'Nur-Lese-Item, das die von matter-server erkannte Erreichbarkeit des Node spiegelt (dieselbe Information wie die "verfuegbar"-Spalte im Webif, hier als echtes Item fuer eigene Logik/Struct/Visu). Braucht nur matter_node, kein Endpoint/Cluster.'
             en: 'Read-only item mirroring matter-server''s own node-level reachability tracking (the same information as the webif''s "available" column, exposed here as a real item for your own logic/struct/visu). Only needs matter_node, no endpoint/cluster.'
 
+    matter_link:
+        type: str
+        valid_list:
+            - rssi
+            - lqi
+            - last_heard
+            - parent
+        description:
+            de: 'Nur-Lese-Item mit der Funkverbindung des Node (num): rssi = mittlere Empfangsstaerke in dBm, lqi = Link-Qualitaet 0-3 (nur Thread), parent = RLOC16 des uebergeordneten Thread-Routers (Endgeraet: Parent, Router: staerkster Router-Nachbar), last_heard = Unix-Zeitstempel des letzten Funkkontakts. Quelle sind die Diagnose-Cluster des Geraets (Thread 0x35, WLAN 0x36) und, mit server_otbr_rest_url, die laufenden Messungen des Border Routers und seiner Router. Schlafende Geraete melden diese selten - last_heard zeigt, wie aktuell ein Wert ist; bleibt leer, solange nur der Cache von matter-server vorliegt. Braucht nur matter_node, kein Endpoint/Cluster.'
+            en: 'Read-only item with the node''s radio link (num): rssi = average signal strength in dBm, lqi = link quality 0-3 (Thread only), parent = RLOC16 of the upstream Thread router (end device: its parent, router: its strongest router neighbor), last_heard = Unix timestamp of the last radio contact. Taken from the device''s diagnostics clusters (Thread 0x35, Wi-Fi 0x36) and, with server_otbr_rest_url, from the continuous measurements of the border router and its routers. Sleepy devices report these rarely - last_heard shows how current a value is; it stays unset while only matter-server''s cache is available. Only needs matter_node, no endpoint/cluster.'
+
     matter_icd_invalid_factor:
         type: num
         description:
@@ -361,6 +387,28 @@ item_structs:
             matter_cluster@instance: 47
             matter_attribute@instance: 11
 
+    link_quality:
+        # Mixin, not a root - node-level like matter_available, needs only matter_node (or matter_alias).
+        rssi:
+            remark: mittlere Empfangsstaerke in dBm
+            type: num
+            matter_link@instance: rssi
+
+        lqi:
+            remark: Link-Qualitaet 0-3 (nur Thread)
+            type: num
+            matter_link@instance: lqi
+
+        parent:
+            remark: RLOC16 des uebergeordneten Thread-Routers
+            type: num
+            matter_link@instance: parent
+
+        last_heard:
+            remark: Unix-Zeitstempel des letzten Funkkontakts, leer solange nur Cache-Werte vorliegen
+            type: num
+            matter_link@instance: last_heard
+
     #
     # Ready-made structs for known and tested devices, built on the generic structs above (same
     # base -> device layering the yamahayxc plugin already uses). Import the struct in an item and
@@ -383,6 +431,9 @@ item_structs:
 
     shelly_plug_m_3gen:
         struct: [.shelly_plug_m_3gen_simple, .electrical_power_measurement]
+
+    shelly_plug_m_3gen_link:
+        struct: [.shelly_plug_m_3gen, .link_quality]
 
 
 plugin_functions: NONE

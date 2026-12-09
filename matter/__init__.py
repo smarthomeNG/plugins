@@ -38,7 +38,7 @@ from lib.model.smartplugin import SmartPlugin
 
 from .bridge import BridgeRole, BridgeSidecarSettings, MatterBridgeSidecar, bridge_unique_id
 from .role import Backoff, Role, RoleConfigError, RoleState, RoleStatus, merge_registrations
-from .server import MatterServerSidecar, ServerRole, ServerSettings, ServerSidecarSettings
+from .server import MatterServerSidecar, ServerRole, ServerSettings, ServerSidecarSettings, connect_host
 from .webif import WebInterface
 
 if TYPE_CHECKING:
@@ -72,6 +72,14 @@ class Matter(SmartPlugin):
 
     def _build_server(self) -> ServerRole:
         port = self.get_parameter_value('server_sidecar_port')
+        listen_addresses = tuple(
+            str(address) for address in self.get_parameter_value('server_sidecar_listen_address') or ()
+        )
+        if listen_addresses != ('127.0.0.1',):
+            self.logger.warning(
+                f'matter-server API and dashboard listen on {", ".join(listen_addresses) or "all interfaces"} - '
+                'they accept connections without authentication, restrict access by firewall'
+            )
         sidecar = MatterServerSidecar(
             self.get_parameter_value('node_binary'),
             self._plugin_path('server_sidecar_entry'),
@@ -83,6 +91,7 @@ class Matter(SmartPlugin):
                 fabric_vendor_id=self.get_parameter_value('server_fabric_vendor_id'),
                 fabric_label=self.get_parameter_value('server_fabric_label'),
                 bluetooth_adapter=self.get_parameter_value('server_bluetooth_adapter') or None,
+                listen_addresses=listen_addresses,
             ),
             logger=self.logger,
         )
@@ -93,8 +102,9 @@ class Matter(SmartPlugin):
             commission_timeout=self.get_parameter_value('server_commission_timeout'),
             otbr_rest_url=self.get_parameter_value('server_otbr_rest_url') or '',
             icd_check_cycle=self.get_parameter_value('server_icd_check_cycle'),
+            otbr_link_cycle=self.get_parameter_value('server_otbr_link_cycle'),
         )
-        return ServerRole(self, sidecar, settings, url=f'ws://localhost:{port}/ws')
+        return ServerRole(self, sidecar, settings, url=f'ws://{connect_host(listen_addresses)}:{port}/ws')
 
     def _build_bridge(self) -> BridgeRole:
         control_port = self.get_parameter_value('bridge_control_port')

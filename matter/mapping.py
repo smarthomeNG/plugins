@@ -59,13 +59,18 @@ class AliasNode:
 NodeTarget = Union[DirectNode, AliasNode]
 
 
+def link_report(field_name: str) -> str:
+    """Report name for one link-quality field (see linkquality.LinkField), used in place of an attribute path."""
+    return f'link:{field_name}'
+
+
 def attribute_path(endpoint_id: int, cluster_id: int, attribute_id: int) -> str:
     """matter-server's decimal 'endpoint/cluster/attribute' path string."""
     return f'{endpoint_id}/{cluster_id}/{attribute_id}'
 
 
 def dispatch_key(target: NodeTarget, report: str) -> str:
-    """Reverse-lookup key for items receiving *report* (an attribute path or AVAILABILITY) from *target*."""
+    """Reverse-lookup key for items receiving *report* (an attribute path, AVAILABILITY or a link_report()) from *target*."""
     if isinstance(target, DirectNode):
         return f'node:{target.node_id}:{report}'
     return f'alias:{target.name}:{report}'

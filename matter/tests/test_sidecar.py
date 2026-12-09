@@ -24,7 +24,7 @@ from plugins.matter.bridge.sidecar import (
     bridge_unique_id,
 )
 from plugins.matter.role import Backoff
-from plugins.matter.server.sidecar import MatterServerSidecar, ServerSidecarSettings
+from plugins.matter.server.sidecar import MatterServerSidecar, ServerSidecarSettings, connect_host
 from plugins.matter.sidecar import NodeSidecar, SidecarStartError
 
 SCRIPT = textwrap.dedent(
@@ -206,6 +206,51 @@ class TestCommandLines(unittest.TestCase):
         self.assertEqual(args[args.index('--primary-interface') + 1], 'eth0')
         self.assertEqual(args[args.index('--bluetooth-adapter') + 1], '0')
 
+    def test_server_listens_on_localhost_by_default(self):
+        args = MatterServerSidecar('node', '/p/MatterServer.js', '/s', ServerSidecarSettings(port=5580))._build_args()
+
+        self.assertEqual(args[args.index('--listen-address') + 1], '127.0.0.1')
+
+    def test_every_listen_address_is_passed(self):
+        settings = ServerSidecarSettings(port=5580, listen_addresses=('127.0.0.1', '192.168.1.5'))
+
+        args = MatterServerSidecar('node', '/p/MatterServer.js', '/s', settings)._build_args()
+
+        self.assertEqual(
+            [args[i + 1] for i, arg in enumerate(args) if arg == '--listen-address'], ['127.0.0.1', '192.168.1.5']
+        )
+
+    def test_no_listen_address_means_all_interfaces(self):
+        settings = ServerSidecarSettings(port=5580, listen_addresses=())
+
+        args = MatterServerSidecar('node', '/p/MatterServer.js', '/s', settings)._build_args()
+
+        self.assertNotIn('--listen-address', args)
+
+
+class TestConnectHost(unittest.TestCase):
+    def test_loopback_in_the_list_is_used(self):
+        self.assertEqual(connect_host(('192.168.1.5', '127.0.0.1')), '127.0.0.1')
+
+    def test_ipv6_loopback_is_bracketed(self):
+        self.assertEqual(connect_host(('::1',)), '[::1]')
+
+    def test_all_interfaces_is_reached_through_loopback(self):
+        self.assertEqual(connect_host(()), '127.0.0.1')
+        self.assertEqual(connect_host(('0.0.0.0',)), '127.0.0.1')
+        self.assertEqual(connect_host(('::',)), '[::1]')
+
+    def test_without_loopback_the_first_address_is_used(self):
+        self.assertEqual(connect_host(('192.168.1.5', 'fd00::5')), '192.168.1.5')
+
+    def test_interface_names_are_skipped(self):
+        self.assertEqual(connect_host(('eth0', 'fd00::5')), '[fd00::5]')
+
+    def test_only_interface_names_fall_back_to_loopback(self):
+        self.assertEqual(connect_host(('eth0',)), '127.0.0.1')
+
+
+class TestBridgeCommandLines(unittest.TestCase):
     def test_bridge_args_carry_storage_as_key_value_and_the_unique_id(self):
         sidecar = MatterBridgeSidecar(
             'node',

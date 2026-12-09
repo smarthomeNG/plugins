@@ -22,6 +22,8 @@ import psutil
 from plugins.matter.role import RoleState
 from plugins.matter.server import CommissionState, MatterServerSidecar, ServerSidecarSettings
 from plugins.matter.tests.support import PluginHarness, WsPeer, connect_client, wait_for
+from plugins.matter.tests.test_linkquality import BR_DIAG, EVE_DIAG
+from plugins.matter.tests.test_otbr import FakeBorderRouter
 
 ITEMS = """
 matter:
@@ -84,7 +86,44 @@ icd_dev:
         matter_cluster: 1026
         matter_attribute: 0
         matter_icd_invalid_factor: 1.0
+
+link_dev:
+    matter_node: 8
+    rssi:
+        type: num
+        matter_link: rssi
+    lqi:
+        type: num
+        matter_link: lqi
+    parent:
+        type: num
+        matter_link: parent
+    last_heard:
+        type: num
+        matter_link: last_heard
+
+wifi_link:
+    matter_alias: kitchen
+    rssi:
+        type: num
+        matter_link: rssi
+
+struct_link:
+    matter_node: 8
+    struct: matter.link_quality
+
+bad_link:
+    matter_node: 8
+    rssi:
+        type: num
+        matter_link: snr
 """
+
+# Real NeighborTable parent entry of a sleepy IKEA sensor: Age 10338 s, LQI 1, avg RSSI -90, parent RLOC16 0x6c00.
+SED_NEIGHBOR_TABLE = [
+    {'0': 13116839658344300499, '1': 10338, '2': 27648, '3': 2408707, '4': 188936, '5': 1, '6': -90, '7': -91,
+     '8': 7, '9': 0, '10': True, '11': True, '12': True, '13': False},
+]  # fmt: skip
 
 NODE_3 = {
     'node_id': 3,
@@ -307,6 +346,122 @@ class TestReports(_ServerRoleTest):
 
         self.assertTrue(task.cancelled())
         self.assertEqual(self.server._resync_tasks, {})
+
+
+class TestLinkQuality(_ServerRoleTest):
+    def test_live_neighbor_table_report_fills_link_items(self):
+        self.connect()
+
+        self.peer.push({'event': 'attribute_updated', 'data': [8, '0/53/7', SED_NEIGHBOR_TABLE]})
+
+        self.assertTrue(wait_for(lambda: self.item('link_dev.rssi')() == -90))
+        self.assertEqual(self.item('link_dev.lqi')(), 1)
+        self.assertEqual(self.item('link_dev.parent')(), 0x6C00)
+        self.assertAlmostEqual(self.item('link_dev.last_heard')(), time.time() - 10338, delta=5)
+
+    def test_cached_report_fills_values_but_leaves_last_heard_untouched(self):
+        self.peer.nodes = [NODE_3, {**NODE_8, 'attributes': {**NODE_8['attributes'], '0/53/7': SED_NEIGHBOR_TABLE}}]
+        self.connect()
+        self.harness.run(self.server._on_connected(self.server.client))
+
+        self.assertEqual(self.item('link_dev.rssi')(), -90)
+        self.assertEqual(self.item('link_dev.last_heard')(), 0)
+        self.assertIsNone(self.server.link_quality(8).last_heard)
+
+    def test_link_quality_struct_yields_working_items(self):
+        self.connect()
+
+        self.peer.push({'event': 'attribute_updated', 'data': [8, '0/53/7', SED_NEIGHBOR_TABLE]})
+
+        self.assertTrue(wait_for(lambda: self.item('struct_link.rssi')() == -90))
+        self.assertEqual(self.item('struct_link.parent')(), 0x6C00)
+
+    def test_wifi_rssi_reaches_link_items_through_an_alias(self):
+        self.connect()
+
+        self.peer.push({'event': 'attribute_updated', 'data': [3, '0/54/4', -69]})
+
+        self.assertTrue(wait_for(lambda: self.item('wifi_link.rssi')() == -69))
+
+    def test_latest_link_quality_is_kept_per_node(self):
+        self.connect()
+        self.assertIsNone(self.server.link_quality(8))
+
+        self.peer.push({'event': 'attribute_updated', 'data': [8, '0/53/7', SED_NEIGHBOR_TABLE]})
+
+        self.assertTrue(wait_for(lambda: self.server.link_quality(8) is not None))
+        self.assertEqual(self.server.link_quality(8).parent, 0x6C00)
+
+    def test_unknown_link_field_is_not_mapped(self):
+        self.assertNotIn(self.item('bad_link.rssi'), self.harness.plugin.mapped_items())
+
+    def test_link_item_is_described_with_its_field(self):
+        self.assertEqual(self.server.describe_item(self.item('link_dev.rssi')), 'link=rssi, node=8*')
+
+
+class TestBorderRouterLinkQuality(_ServerRoleTest):
+    # Node 8 as a Thread device whose interface hardware address is a child of the fake border router.
+    NODE_8_THREAD = {**NODE_8, 'attributes': {**NODE_8['attributes'], '0/51/0': [{'4': 'yhzE5AJGQ80=', '7': 4}]}}
+
+    def setUp(self):
+        self.border_router = FakeBorderRouter({'b608602c5b5e3fd3': [BR_DIAG], '0xd800': [EVE_DIAG]})
+        self.addCleanup(self.border_router.stop)
+        self.harness = PluginHarness(ITEMS, server_otbr_rest_url=self.border_router.url)
+        self.addCleanup(self.harness.close)
+        self.server = self.harness.plugin.server
+        self.server._otbr.poll_interval = 0.01
+        self.peer = MatterServerPeer().start()
+        self.addCleanup(self.peer.stop)
+        self.peer.nodes = [NODE_3, self.NODE_8_THREAD]
+        self.connect()
+
+    def test_border_router_measurement_fills_link_items(self):
+        self.harness.run(self.server._poll_otbr_links())
+
+        self.assertEqual(self.item('link_dev.rssi')(), -99)
+        self.assertEqual(self.item('link_dev.parent')(), 0x6C00)
+        self.assertAlmostEqual(self.item('link_dev.last_heard')(), time.time() - 12, delta=5)
+
+    def test_older_device_report_does_not_replace_the_border_router_measurement(self):
+        self.harness.run(self.server._poll_otbr_links())
+
+        self.peer.push({'event': 'attribute_updated', 'data': [8, '0/53/7', SED_NEIGHBOR_TABLE]})
+        self.peer.push({'event': 'attribute_updated', 'data': [3, '0/54/4', -69]})  # processed after the one above
+
+        self.assertTrue(wait_for(lambda: self.item('wifi_link.rssi')() == -69))
+        self.assertEqual(self.server.link_quality(8).rssi, -99)
+        self.assertEqual(self.item('link_dev.rssi')(), -99)
+
+    def test_cached_values_do_not_replace_the_border_router_measurement(self):
+        self.harness.run(self.server._poll_otbr_links())
+        self.peer.nodes = [
+            NODE_3,
+            {**self.NODE_8_THREAD, 'attributes': {**self.NODE_8_THREAD['attributes'], '0/53/7': SED_NEIGHBOR_TABLE}},
+        ]
+
+        self.harness.run(self.server._on_connected(self.server.client))
+
+        self.assertEqual(self.item('link_dev.rssi')(), -99)
+
+    def test_border_router_measurement_replaces_cached_values(self):
+        self.peer.nodes = [
+            NODE_3,
+            {**self.NODE_8_THREAD, 'attributes': {**self.NODE_8_THREAD['attributes'], '0/53/7': SED_NEIGHBOR_TABLE}},
+        ]
+        self.harness.run(self.server._on_connected(self.server.client))
+        self.assertEqual(self.item('link_dev.rssi')(), -90)
+
+        self.harness.run(self.server._poll_otbr_links())
+
+        self.assertEqual(self.item('link_dev.rssi')(), -99)
+
+    def test_unreachable_border_router_is_logged_not_raised(self):
+        self.border_router.stop()
+
+        with self.assertLogs(level='WARNING') as logs:
+            self.harness.run(self.server._poll_otbr_links())
+
+        self.assertTrue(any('border router' in line for line in logs.output))
 
 
 class TestIcdStaleness(_ServerRoleTest):
