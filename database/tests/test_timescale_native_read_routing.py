@@ -6,6 +6,7 @@ _series(), and readLogCount() are out of scope for this pass).
 """
 
 import types
+from decimal import Decimal
 from unittest import mock
 
 from plugins.database.tests.base import TestDatabaseBase
@@ -98,7 +99,7 @@ class TestNativeCaggSingle(TestDatabaseBase):
         self.assertEqual((4.5,), result)
         stmt, params = fetchall.call_args.args
         self.assertIn('log_cagg_3600s', stmt)
-        self.assertIn('SUM(sum_val_duration) / SUM(sum_duration)', stmt)
+        self.assertIn('SUM(sum_val_duration) / NULLIF(SUM(sum_duration), 0)', stmt)
         self.assertEqual(0, params['time_start'])
         self.assertEqual(1000, params['time_end'])
 
@@ -115,14 +116,14 @@ class TestNativeCaggSingle(TestDatabaseBase):
     def test_each_action_maps_to_its_own_cagg_expression(self):
         plugin, item = self._native_plugin()
         expected = {
-            'avg': 'SUM(sum_val_duration) / SUM(sum_duration)',
+            'avg': 'SUM(sum_val_duration) / NULLIF(SUM(sum_duration), 0)',
             'integrate': 'SUM(sum_val_duration)',
             'sum': 'SUM(sum_value)',
             'min': 'MIN(min_value)',
             'max': 'MAX(max_value)',
             'countall': 'SUM(countall_value)',
-            'on': 'SUM(sum_val_bool_duration) / SUM(sum_duration)',
-            'duty_cycle': 'SUM(sum_val_bool_duration) / SUM(sum_duration)',
+            'on': 'SUM(sum_val_bool_duration) / NULLIF(SUM(sum_duration), 0)',
+            'duty_cycle': 'SUM(sum_val_bool_duration) / NULLIF(SUM(sum_duration), 0)',
         }
         with mock.patch.object(plugin._log_store, 'oldest_time', return_value=10_000_000):
             for func, expr in expected.items():
@@ -161,3 +162,40 @@ class TestSingleUsesNativeCaggWhenApplicable(TestDatabaseBase):
         with mock.patch.object(plugin, '_native_cagg_single', return_value=None) as native:
             plugin._single('avg', 0, 'now', item='main.num')
         native.assert_called_once()
+
+
+class TestNativeCaggValueTypes(TestDatabaseBase):
+    """PostgreSQL returns numeric aggregates as Decimal; logics mix query results with floats."""
+
+    def _native_plugin(self):
+        plugin = self.plugin()
+        plugin._timescale_native_aggregation = True
+        item = self.sh.items.return_item('main.num')
+        item.conf['database_maxage'] = 30
+        item.conf['database_maxage_action'] = 'avg'
+        item.conf['database_maxage_interval'] = '1h'
+        plugin._items_with_maxage = [item]
+        plugin.id(item, create=True)
+        return plugin
+
+    def test_single_from_cagg_returns_float(self):
+        plugin = self._native_plugin()
+        queries = []
+
+        def executor(query, params):
+            queries.append(query)
+            return [(Decimal('0.25'),)]
+
+        result = plugin._single('avg', 0, 1000, item='main.num', executor=executor)
+        self.assertIn('log_cagg_3600s', queries[-1])
+        self.assertIs(float, type(result))
+        self.assertEqual(0.25, result)
+
+    def test_series_from_cagg_returns_floats(self):
+        plugin = self._native_plugin()
+        item = self.sh.items.return_item('main.num')
+        with mock.patch.object(plugin._log_store, 'oldest_time', return_value=10_000_000):
+            result = plugin._native_cagg_series(
+                'avg', 0, 1000, 100, item, executor=lambda query, params: [(0, Decimal('4.5'))]
+            )
+        self.assertIs(float, type(result[0][1]))

@@ -9,18 +9,7 @@ retention, the db_addon instance uses that database plugin.
 """
 
 from plugins.database.tests.test_timescale_native_live import TimescaleLiveTestBase
-from plugins.db_addon import DatabaseAddOn
-
-ADDON_DEFAULTS = {
-    'database_plugin_config': 'database',
-    'startup_run_delay': 60,
-    'ignore_0': [],
-    'value_filter': {},
-    'optimize_value_filter': True,
-    'use_oldest_entry': False,
-    'lock_db_for_query': False,
-    'pause_item': '',
-}
+from plugins.db_addon.tests.base import addon_for
 
 
 class TestConsumptionAfterRawDataDropped(TimescaleLiveTestBase):
@@ -31,22 +20,7 @@ class TestConsumptionAfterRawDataDropped(TimescaleLiveTestBase):
         self.database = self.native_plugin()
         self.log_meter(self.database, 'main.maxage', self.DAYS)
         self.drop_raw(self.database)
-        self.addon = self.addon_for(self.database)
-
-    def addon_for(self, database):
-        """db_addon instance on *database*, connected as run() would, without its work loop."""
-        DatabaseAddOn._parameters = dict(ADDON_DEFAULTS)
-        addon = DatabaseAddOn.__new__(DatabaseAddOn)
-        addon._set_sh(self.sh)
-        addon.__init__(self.sh)
-        addon._db_plugin = database
-        self.assertTrue(addon._get_db_parameter())
-        self.assertTrue(addon._open_database())
-        addon.last_connect_time = (
-            0  # run() reaches the first query only after startup_run_delay, past the reconnect limit
-        )
-        self.addCleanup(addon._db.close)
-        return addon
+        self.addon = addon_for(self, self.database)
 
     def consumption(self, timeframe, start, end):
         item = self.sh.items.return_item('main.maxage')

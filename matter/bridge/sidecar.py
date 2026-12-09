@@ -65,6 +65,7 @@ class BridgeSidecarSettings:
     passcode: int
     discriminator: int
     vendor_id: int
+    product_id: int
     unique_id: str = DEFAULT_BRIDGE_UNIQUE_ID
     primary_interface: str | None = None
 
@@ -105,6 +106,8 @@ class MatterBridgeSidecar(NodeSidecar):
             str(settings.discriminator),
             '--vendor-id',
             str(settings.vendor_id),
+            '--product-id',
+            str(settings.product_id),
             '--unique-id',
             settings.unique_id,
         ]

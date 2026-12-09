@@ -108,6 +108,7 @@ class Matter(SmartPlugin):
                 passcode=self.get_parameter_value('bridge_passcode'),
                 discriminator=self.get_parameter_value('bridge_discriminator'),
                 vendor_id=self.get_parameter_value('bridge_vendor_id'),
+                product_id=self.get_parameter_value('bridge_product_id'),
                 unique_id=bridge_unique_id(self.get_instance_name()),
                 primary_interface=self.primary_interface,
             ),

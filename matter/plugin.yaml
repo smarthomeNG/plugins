@@ -186,6 +186,15 @@ parameters:
             de: 'Vendor-ID der Bridge (--vendorid-Aequivalent fuer die eigene Geraete-Identitaet, nicht die Fabric wie bei server_fabric_vendor_id). Default 65521 (0xFFF1) ist der von der Matter-Spec reservierte Test-Vendor-Bereich.'
             en: 'Vendor ID for the bridge (device identity, not a fabric like server_fabric_vendor_id). Default 65521 (0xFFF1) is the Matter specs reserved test-vendor range.'
 
+    bridge_product_id:
+        type: int
+        default: 32774
+        valid_min: 1
+        valid_max: 65535
+        description:
+            de: 'Product-ID der Bridge (BasicInformation ProductID). Default 32774 (0x8006) liegt im Test-Product-ID-Bereich 0x8000-0x801F. Muss für Google Home mit der Product-ID der Matter-Integration in der Google Home Developer Console übereinstimmen (siehe user_doc).'
+            en: 'Product ID for the bridge (BasicInformation ProductID). Default 32774 (0x8006) lies in the test product ID range 0x8000-0x801F. For Google Home it must match the product ID of the Matter integration in the Google Home Developer Console (see user_doc).'
+
 item_attributes:
     matter_node:
         type: int

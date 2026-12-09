@@ -28,6 +28,7 @@
 import os
 import sqlvalidator
 import datetime
+import decimal
 import time
 import re
 import queue
@@ -359,7 +360,7 @@ class DatabaseAddOn(SmartPlugin):
                     start = to_int(start)
                     timeframe = translate_timeframe(timeframe)
                     end = 0
-                    group = ('day',)
+                    group = 'day'
                     group2 = 'month'
                     mandatory_params = [func, timeframe, start, end, group, group2]
 
@@ -2980,6 +2981,8 @@ class DatabaseAddOn(SmartPlugin):
         for element in query_result:
             timestamp, value = element
             if timestamp is not None and value is not None:
+                if isinstance(value, decimal.Decimal):  # PostgreSQL and MariaDB return DECIMAL results as Decimal
+                    value = float(value)
                 if isinstance(value, float):
                     value = round(value, 2)
                 result.append([timestamp, value])
@@ -3159,18 +3162,18 @@ class DatabaseAddOn(SmartPlugin):
 
         # define query parts
         _select = {
-            'avg': 'MIN(time), AVG(val_num * duration) / AVG(duration) as value ',
-            'avg1': 'MIN(time), AVG(value) as value FROM (SELECT MIN(time), ROUND(CAST(AVG(val_num) AS DECIMAL(30,10)), 1) as value ',
-            'min': 'MIN(time), MIN(val_num) as value ',
-            'max': 'MIN(time), MAX(val_num) as value ',
-            'max1': 'MIN(time), MAX(value) as value FROM (SELECT MIN(time), ROUND(CAST(MAX(val_num) AS DECIMAL(30,10)), 1) as value ',
-            'sum': 'MIN(time), SUM(val_num) as value ',
-            'on': 'MIN(time), SUM(val_bool * duration) / SUM(duration) as value ',
-            'integrate': 'MIN(time), SUM(val_num * duration) as value ',
-            'sum_max': 'MIN(time), SUM(value) as value FROM (SELECT MIN(time), ROUND(CAST(MAX(val_num) AS DECIMAL(30,10)), 1) as value ',
-            'sum_avg': 'MIN(time), SUM(value) as value FROM (SELECT MIN(time), ROUND(CAST(AVG(val_num * duration) / AVG(duration) AS DECIMAL(30,10)), 1) as value ',
-            'sum_min_neg': 'MIN(time), SUM(value) as value FROM (SELECT MIN(time), CASE WHEN min(val_num) < 0 THEN ROUND(CAST(MIN(val_num) AS DECIMAL(30,10)), 1) ELSE 0 END as value ',
-            'diff_max': 'time, value1 - LAG(value1) OVER (ORDER BY time) AS value FROM (SELECT MIN(time), ROUND(CAST(MAX(val_num) AS DECIMAL(30,10)), 1) as value1 ',
+            'avg': 'MIN(time) AS time, AVG(val_num * duration) / NULLIF(AVG(duration), 0) as value ',
+            'avg1': 'MIN(time) AS time, AVG(value) as value FROM (SELECT MIN(time) AS time, ROUND(CAST(AVG(val_num) AS DECIMAL(30,10)), 1) as value ',
+            'min': 'MIN(time) AS time, MIN(val_num) as value ',
+            'max': 'MIN(time) AS time, MAX(val_num) as value ',
+            'max1': 'MIN(time) AS time, MAX(value) as value FROM (SELECT MIN(time) AS time, ROUND(CAST(MAX(val_num) AS DECIMAL(30,10)), 1) as value ',
+            'sum': 'MIN(time) AS time, SUM(val_num) as value ',
+            'on': 'MIN(time) AS time, SUM(val_bool * duration) * 1.0 / NULLIF(SUM(duration), 0) as value ',
+            'integrate': 'MIN(time) AS time, SUM(val_num * duration) as value ',
+            'sum_max': 'MIN(time) AS time, SUM(value) as value FROM (SELECT MIN(time) AS time, ROUND(CAST(MAX(val_num) AS DECIMAL(30,10)), 1) as value ',
+            'sum_avg': 'MIN(time) AS time, SUM(value) as value FROM (SELECT MIN(time) AS time, ROUND(CAST(AVG(val_num * duration) / NULLIF(AVG(duration), 0) AS DECIMAL(30,10)), 1) as value ',
+            'sum_min_neg': 'MIN(time) AS time, SUM(value) as value FROM (SELECT MIN(time) AS time, CASE WHEN min(val_num) < 0 THEN ROUND(CAST(MIN(val_num) AS DECIMAL(30,10)), 1) ELSE 0 END as value ',
+            'diff_max': 'time, value1 - LAG(value1) OVER (ORDER BY time) AS value FROM (SELECT MIN(time) AS time, ROUND(CAST(MAX(val_num) AS DECIMAL(30,10)), 1) as value1 ',
             'next': 'time, val_num as value ',
             'raw': 'time, val_num as value ',
             'first': 'time, val_num as value ',
@@ -3278,7 +3281,7 @@ class DatabaseAddOn(SmartPlugin):
             params.pop('ts_start', None)
 
         # assemble query
-        query = f'SELECT {_select[func]}FROM {_db_table}WHERE {_where}{_group_by.get(group, "")}{_order.get(func, "")}{_limit.get(func, "")}{_table_alias.get(func, "")}{_group_by.get(group2, "")}'.strip()
+        query = f'SELECT {_select[func]}FROM {_db_table}WHERE {_where}{_group_by.get(group, "")}{_order.get(func, "")}{_limit.get(func, "")}{_table_alias.get(func, "")}{_group_by.get(group2, "")}{" ORDER BY time ASC" if group2 else ""}'.strip()
 
         # do debug log
         if self.debug_log.prepare:

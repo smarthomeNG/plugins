@@ -112,6 +112,7 @@ const STORAGE_PATH = argEqualsValue('storage-path', null);
 const PASSCODE = parseInt(argValue('passcode', '20202021'), 10);
 const DISCRIMINATOR = parseInt(argValue('discriminator', '3840'), 10);
 const VENDOR_ID = parseInt(argValue('vendor-id', '65521'), 10);
+const PRODUCT_ID = parseInt(argValue('product-id', '32774'), 10);
 // BasicInformation UniqueID/SerialNumber (max 32 chars) - distinct per plugin instance.
 const UNIQUE_ID = argValue('unique-id', 'shng-matter-bridge-0001');
 const PRIMARY_INTERFACE = argValue('primary-interface', null);
@@ -187,7 +188,7 @@ const server = await ServerNode.create({
         nodeLabel: 'SmartHomeNG',
         productName: 'SmartHomeNG Bridge',
         productLabel: 'SmartHomeNG Bridge',
-        productId: 0x8006,
+        productId: PRODUCT_ID,
         serialNumber: UNIQUE_ID,
         uniqueId: UNIQUE_ID,
     },
