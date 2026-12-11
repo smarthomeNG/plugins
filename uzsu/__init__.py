@@ -255,7 +255,7 @@ class UZSU(SmartPlugin):
 
     ALLOW_MULTIINSTANCE = False
 
-    PLUGIN_VERSION = '3.0.0'  # item buffer for all uzsu enabled items
+    PLUGIN_VERSION = '3.0.1'  # item buffer for all uzsu enabled items
 
     def __init__(self, smarthome):
         """
@@ -890,6 +890,12 @@ class UZSU(SmartPlugin):
             self.logger.debug(
                 f'Issues with updating sunset/rise calculations for item {item} comment: {comment}, issue: {success}'
             )
+        success = self._get_holidays4week(item, caller='_update_item')
+        if success:
+            self.logger.debug(f'Updated weekly holidays info for item {item} comment: {comment}')
+        else:
+            self.logger.debug(f'Issues with updating weekly holidays info for item {item} comment: {comment}')
+
         self._webdata['items'][item.property.path].update({'interpolation': self._items[item].get('interpolation')})
         if self._webdata['items'][item.property.path].get('interpolationrunning') is None:
             self._webdata['items'][item.property.path].update({'interpolationrunning': 'False'})
@@ -1718,7 +1724,32 @@ class UZSU(SmartPlugin):
             mynewdict['sunset'][actday] = f'{mysunset.hour:02d}:{mysunset.minute:02d}'
         self._items[item]['SunCalculated'] = mynewdict
         return True
-
+        
+    def _get_holidays4week(self, item, caller=None):
+        """
+        Getting the holidays (public and all) for the whole upcoming 7 days
+        :param item:    uzsu item
+        :type item:     item
+        :param caller:  Method calling this method
+        :type caller:   string
+        :return:        True at the end of the method
+        """
+        self._shtime.is_holiday()  # initializes the calendar on first use
+        dayrule = rrulestr(
+            'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR,SA,SU' + ';COUNT=7',
+            dtstart=datetime.now(self._timezone).replace(hour=0, minute=0, second=0),
+        )
+        self.logger.debug(f'Get holidays4week for item {item} called by {caller}')
+        holidaydict = {'all': '', 'public': ''}
+        for day in list(dayrule):
+            actday = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'][day.weekday()]
+            if (day in self.shtime.holidays):
+                holidaydict['all'] +=  ('' if holidaydict ['all'] == '' else ',') + actday
+            if (day in self.shtime.public_holidays):
+                holidaydict['public'] += ('' if holidaydict ['public'] == '' else ',') + actday
+        self._items[item]['holidaysCalculated'] = holidaydict
+        return True        
+        
     def _fix_empty_values(self, mydict):
         daycount = mydict['series'].get('timeSeriesCount', None)
         seriesend = mydict['series'].get('timeSeriesMax', None)
