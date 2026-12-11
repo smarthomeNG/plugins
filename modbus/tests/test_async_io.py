@@ -34,6 +34,13 @@ class Simulator(socketserver.ThreadingTCPServer):
         self.requests = []
         self.drop_next = False
         self.hold = False
+        self.silent_units = set()
+        self.gateway_errors = {}  # unit -> exception code answered to every request
+        self.size = 100
+        self.write_errors = []
+        self.delay = 0.0
+        self.busy = self.max_busy = 0
+        self.busy_guard = threading.Lock()
         self.release = threading.Event()
         self.thread = threading.Thread(target=self.serve_forever, kwargs={'poll_interval': 0.05}, daemon=True)
         self.thread.start()
@@ -60,6 +67,15 @@ class Handler(socketserver.BaseRequestHandler):
             data += chunk
         return data
 
+    def occupy(self, seconds):
+        """Take ``seconds`` for a request and record how many requests are being served at once."""
+        with self.server.busy_guard:
+            self.server.busy += 1
+            self.server.max_busy = max(self.server.max_busy, self.server.busy)
+        time.sleep(seconds)
+        with self.server.busy_guard:
+            self.server.busy -= 1
+
     def handle(self):
         self.server.live.add(self.request)
         self.server.accepted += 1
@@ -77,8 +93,14 @@ class Handler(socketserver.BaseRequestHandler):
                     self.server.drop_next = False
                     self.request.shutdown(socket.SHUT_RDWR)
                     return
+                if unit in self.server.silent_units:
+                    continue
+                if self.server.delay:
+                    self.occupy(self.server.delay)
                 address, count = struct.unpack('>HH', pdu[1:5])
-                if address + count > 100:
+                if unit in self.server.gateway_errors:
+                    reply = bytes([function | 0x80, self.server.gateway_errors[unit]])
+                elif address + count > self.server.size:
                     reply = bytes([function | 0x80, 2])
                 elif function in (3, 4):
                     values = [self.server.registers.get(address + offset, 0) for offset in range(count)]
@@ -89,6 +111,8 @@ class Handler(socketserver.BaseRequestHandler):
                         if self.server.coils.get(address + offset, False):
                             packed[offset // 8] |= 1 << (offset % 8)
                     reply = bytes([function, len(packed)]) + packed
+                elif function in (5, 16) and self.server.write_errors:
+                    reply = bytes([function | 0x80, self.server.write_errors.pop(0)])
                 elif function == 5:
                     self.server.coils[address] = count == 0xFF00
                     reply = pdu
