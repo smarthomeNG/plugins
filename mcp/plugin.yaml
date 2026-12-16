@@ -9,7 +9,7 @@ plugin:
     state: develop
     keywords: mcp, ai, agent, llm, gateway
 
-    version: 0.1.0                  # Plugin version
+    version: '0.1.1'                  # Plugin version
     sh_minversion: '2.1.0-dev.1'    # minimum shNG version to use this plugin
     py_minversion: '3.11'           # minimum Python version to use this plugin
     restartable: true
@@ -52,8 +52,8 @@ parameters:
         type: list
         default: []
         description:
-            de: 'Zusätzlich zu 127.0.0.1, localhost und ::1 erlaubte Werte des Host-Headers, z.B. shng.example:* (Port als *). Ohne Angabe prüft das Plugin den Host nur bei einer Loopback-Adresse.'
-            en: 'Host header values allowed in addition to 127.0.0.1, localhost and ::1, for example shng.example:* (* stands for the port). Without any, the host is only checked for a loopback bind address.'
+            de: 'Zusätzlich zu 127.0.0.1, localhost und ::1 erlaubte Werte des Host-Headers, z.B. ``shng.example:*`` (Port als ``*``). Ohne Angabe prüft das Plugin den Host nur bei einer Loopback-Adresse.'
+            en: 'Host header values allowed in addition to 127.0.0.1, localhost and ::1, for example ``shng.example:*`` (``*`` stands for the port). Without any, the host is only checked for a loopback bind address.'
 
     allowed_origins:
         type: list
@@ -112,8 +112,8 @@ parameters:
         type: list
         default: []
         description:
-            de: 'Reguläre Ausdrücke; Treffer in Lognachrichten werden durch *** ersetzt. Eingebaute Muster für Passwörter, Tokens und Zugangsdaten in URLs gelten immer.'
-            en: 'Regular expressions; matches in log messages are replaced by ***. Built-in patterns for passwords, tokens and credentials in URLs always apply.'
+            de: 'Reguläre Ausdrücke; Treffer in Lognachrichten werden durch ``***`` ersetzt. Eingebaute Muster für Passwörter, Tokens und Zugangsdaten in URLs gelten immer.'
+            en: 'Regular expressions; matches in log messages are replaced by ``***``. Built-in patterns for passwords, tokens and credentials in URLs always apply.'
 
     write_rate_limit:
         type: int

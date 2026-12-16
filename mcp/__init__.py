@@ -46,7 +46,7 @@ TOKEN_HINT = 'python -c "import secrets; print(secrets.token_urlsafe(32))"'
 class Mcp(SmartPlugin):
     """Serves items and diagnostics to MCP clients over bearer-protected streamable HTTP."""
 
-    PLUGIN_VERSION = '0.1.0'
+    PLUGIN_VERSION = '0.1.1'
     ALLOW_MULTIINSTANCE = False
     STOP_ON_ITEM_CHANGE = False
 
