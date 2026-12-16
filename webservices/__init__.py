@@ -31,6 +31,7 @@ import cherrypy
 from lib.model.smartplugin import SmartPlugin, SmartPluginWebIf
 from lib.item import Items
 from lib.module import Modules
+from lib.utils import Utils
 
 
 class WebServices(SmartPlugin):
@@ -176,7 +177,7 @@ class WebInterface(SmartPluginWebIf):
         return tmpl.render(
             p=self.plugin,
             item_data=items_filtered,
-            ip=self.plugin.mod_http.get_local_ip_address(),
+            ip=Utils.get_local_ipv4_address(),
             port=self.plugin.mod_http.get_local_port(),
             servicesport=self.plugin.mod_http.get_local_servicesport(),
             tabcount=1,
