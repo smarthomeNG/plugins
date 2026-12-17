@@ -416,7 +416,7 @@ class AVM(SmartPlugin):
                 if not 0 <= deflection_index <= 31:
                     deflection_index = None
                     self.logger.warning(
-                        f"Attribute 'avm_deflection_index' for item {item.property.path} not in valid range 1-5."
+                        f"Attribute 'avm_deflection_index' for item {item.property.path} not in valid range 1-32."
                     )
 
             return deflection_index
@@ -498,11 +498,11 @@ class AVM(SmartPlugin):
                 index = _get_deflection_index()
                 if index is not None:
                     self.logger.debug(
-                        f"Item {item.property.path} with avm device attribute {avm_data_type!r} and defined 'avm_tam_index' with {index!r} found; append to list."
+                        f"Item {item.property.path} with avm device attribute {avm_data_type!r} and defined 'avm_deflection_index' with {index!r} found; append to list."
                     )
                 else:
                     self.logger.warning(
-                        f"Item {item.property.path} with avm attribute {avm_data_type!r} found, but 'avm_tam_index' is not defined; Item will be ignored."
+                        f"Item {item.property.path} with avm attribute {avm_data_type!r} found, but 'avm_deflection_index' is not defined; Item will be ignored."
                     )
                     return False
 
@@ -1361,7 +1361,7 @@ class FritzDevice:
                 'InternetGatewayDevice',
                 'X_VoIP',
                 'X_AVM_DE_GetPhonePort',
-                '        NewIndex',
+                'NewIndex',
                 'NewX_AVM_DE_PhoneName',
             ),
             'default_connection_service': (
@@ -1628,9 +1628,9 @@ class FritzDevice:
             'set_wlan': ('LANDevice', 'WLANConfiguration', 'SetEnable'),
             'set_wps': ('LANDevice', 'WLANConfiguration', 'X_AVM_DE_SetWPSEnable'),
             'reboot': ('InternetGatewayDevice', 'DeviceConfig', 'Reboot'),
-            'wol': ('LanDevice', 'Hosts', 'X_AVM_DE_GetAutoWakeOnLANByMACAddress'),
+            'wol': ('LANDevice', 'Hosts', 'X_AVM_DE_GetAutoWakeOnLANByMACAddress'),
             'reconnect_ppp': ('WANConnectionDevice', 'WANPPPConnection', 'ForceTermination'),
-            'reconnect_ipp': ('WANConnectionDevice', 'WANIPPConnection', 'ForceTermination'),
+            'reconnect_ipp': ('WANConnectionDevice', 'WANIPConnection', 'ForceTermination'),
             'start_call': ('InternetGatewayDevice', 'X_VoIP', 'X_AVM_DE_DialNumber'),
             'cancel_call': ('InternetGatewayDevice', 'X_VoIP', 'X_AVM_DE_DialHangup'),
         }
@@ -1720,7 +1720,7 @@ class FritzDevice:
         except TypeError:
             pass
 
-        # self.client.WANConnectionDevice.WANIPPConnection.ForceTermination()
+        # self.client.WANConnectionDevice.WANIPConnection.ForceTermination()
         return self._set_fritz_device('reconnect_ipp')
 
     def wol(self, mac_address: str):
@@ -1731,7 +1731,7 @@ class FritzDevice:
 
         :param mac_address: MAC address of the device to wake up
         """
-        # self.client.LanDevice.Hosts.X_AVM_DE_GetAutoWakeOnLANByMACAddress(NewMACAddress=mac_address)
+        # self.client.LANDevice.Hosts.X_AVM_DE_GetAutoWakeOnLANByMACAddress(NewMACAddress=mac_address)
         args = {'NewMACAddress': mac_address}
         return self._set_fritz_device('wol', args)
 
@@ -2618,7 +2618,7 @@ class FritzHome:
 
             with self._session as session:
                 try:
-                    response = session.get(url=url, params=params, verify=self.verify)
+                    response = session.get(url=url, params=params, verify=self.verify, timeout=self._timeout)
                 except requests.exceptions.Timeout:
                     if self._timeout < 31:
                         self._timeout += 5
@@ -3420,7 +3420,7 @@ class FritzHome:
         result_l = self.set_level(ain, level)
 
         self.logger.debug(f"set_hsv: in mapped '{mapped}': result_hs={result_hs}, result_l={result_l}")
-        return result_hs & result_l
+        return bool(result_hs and result_l)
 
     def set_color_discrete(self, ain: str, hue: int, duration: int = 0):
         """

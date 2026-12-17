@@ -1140,7 +1140,7 @@ plugin_functions:
             en: Sets the 'call origin', e.g. before running 'start_call'.
         parameters:
             phone_name:
-                type: mac
+                type: str
                 description:
                     de: Identifikator des Telefons, dass als 'call origin' gesetzt werden soll. bspw. zwei Sterne gefolgt von '610' für ein internes Gerät.
                     en: Full phone identifier, could be e.g. two asterisk followed by '610' for an internal device.
