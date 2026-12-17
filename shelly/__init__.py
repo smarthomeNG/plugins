@@ -454,12 +454,12 @@ class Shelly(MqttPlugin):
             return False
         return bool(config.get('invalidate_on_disconnect', self.invalidate_on_disconnect))
 
-    def update_items_with_mapping(self, shelly_id: str, source: str, value, item_mapping: str):
+    def update_items_with_mapping(self, shelly_id: str, source: str | None, value, item_mapping: str):
         """
         Update all items that have the given mapping with a new value
 
         :param shelly_id: Shelly ID that is the source of the value
-        :param source: source that changed the shelly device, if reported by the device (e.g. 'button', 'http', 'mqtt', ...)
+        :param source: source reported by the device (e.g. 'button', 'http', 'mqtt'), or None if not reported
         :param value: Value to assign to the items
         :param item_mapping: mapping of the items to which the value should be assigned
         """
@@ -623,7 +623,7 @@ class Shelly(MqttPlugin):
                     self.shelly_devices[shelly_id]['app'] = '-'.join(parts)
                 else:
                     self.shelly_devices[shelly_id]['app'] = '(' + configured_shelly_type + ')'
-                self.shelly_devices[shelly_id]['last_contact'] = self.shtime.now().strftime('%Y-%m-%d %H:%M')
+                self.shelly_devices[shelly_id]['last_contact'] = self.now().strftime('%Y-%m-%d %H:%M')
                 if not already_discovered:
                     self.logger.info(f"Discovered new Shelly Gen1 device with id '{shelly_id}'")
 
@@ -637,7 +637,7 @@ class Shelly(MqttPlugin):
                 for item in self.get_item_list():
                     if item.conf['shelly_id'].lower() == self.shelly_devices[shelly_id]['mac']:
                         self.shelly_devices[shelly_id]['connected_to_item'] = True
-                self.shelly_devices[shelly_id]['last_contact'] = self.shtime.now().strftime('%Y-%m-%d %H:%M')
+                self.shelly_devices[shelly_id]['last_contact'] = self.now().strftime('%Y-%m-%d %H:%M')
                 if not already_discovered:
                     self.logger.info(f"Discovered new Shelly Gen2 device with id '{shelly_id}'")
                 self.request_gen2_status(shelly_id)  # Requesting device status to get ip address
@@ -748,7 +748,7 @@ class Shelly(MqttPlugin):
                 )
                 return
 
-            self.shelly_devices[shelly_id]['last_contact'] = self.shtime.now().strftime('%Y-%m-%d %H:%M')
+            self.shelly_devices[shelly_id]['last_contact'] = self.now().strftime('%Y-%m-%d %H:%M')
 
             topic_parts = topic.split('/')
             if len(topic_parts) == 5:
@@ -807,7 +807,7 @@ class Shelly(MqttPlugin):
                 )
             else:
                 shelly_id = payload['src']
-                self.shelly_devices[shelly_id]['last_contact'] = self.shtime.now().strftime('%Y-%m-%d %H:%M')
+                self.shelly_devices[shelly_id]['last_contact'] = self.now().strftime('%Y-%m-%d %H:%M')
                 self.handle_gen2_status(shelly_id, payload['result'])
 
         except Exception as e:
@@ -1064,14 +1064,12 @@ class Shelly(MqttPlugin):
         self.logger.dbghigh(f'request_gen2_status: Status requested for {shelly_id}, payload={payload}')
         return
 
-    from typing import Union
-
-    def request_gen2_switch(self, shelly_id: str, group: Union[int, str], onoff: bool):
+    def request_gen2_switch(self, shelly_id: str, group: str, onoff: bool):
         """
-        Request status information from a shelly Gen2 device
+        Set the state of a Shelly Gen2 or Gen3 switch via MQTT.
 
         :param shelly_id: Id of the shelly device
-        :param switch: Switch number on the device
+        :param group: Switch group on the device (e.g. 'switch:0')
         :param onoff: New state
         """
         if group.split(':')[0] != 'switch':
@@ -1531,7 +1529,7 @@ class Shelly(MqttPlugin):
                 return
 
         try:  # ignore, if device is not discovered yet
-            self.shelly_devices[shelly_id]['last_contact'] = self.shtime.now().strftime('%Y-%m-%d %H:%M')
+            self.shelly_devices[shelly_id]['last_contact'] = self.now().strftime('%Y-%m-%d %H:%M')
         except Exception:
             pass
 
