@@ -1,1 +1,1 @@
-garminconnect>=0.1.28
+garminconnect>=0.3.22
