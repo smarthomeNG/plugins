@@ -117,6 +117,18 @@ bad_link:
     rssi:
         type: num
         matter_link: snr
+
+struct_dev:
+    matter_node: 3
+    matter_endpoint: 1
+    socket:
+        struct: matter.switch
+    door:
+        struct: matter.contact
+    temp:
+        struct: matter.temperature_sensor
+    rf:
+        struct: matter.humidity_sensor
 """
 
 # Real NeighborTable parent entry of a sleepy IKEA sensor: Age 10338 s, LQI 1, avg RSSI -90, parent RLOC16 0x6c00.
@@ -257,6 +269,17 @@ class TestReports(_ServerRoleTest):
         self.peer.push({'event': 'node_updated', 'data': {'node_id': 3, 'available': False}})
 
         self.assertTrue(wait_for(lambda: self.item('dev.available')() is False))
+
+    def test_device_structs_bring_an_online_item_following_availability(self):
+        self.connect()
+        self.harness.run(self.server._on_connected(self.server.client))
+        online = [self.item(f'struct_dev.{name}.online') for name in ('socket', 'door', 'temp', 'rf')]
+
+        self.assertEqual([item() for item in online], [True] * 4)
+
+        self.peer.push({'event': 'node_updated', 'data': {'node_id': 3, 'available': False}})
+
+        self.assertTrue(wait_for(lambda: not any(item() for item in online)))
 
     def test_node_unavailable_marks_mirrored_items_invalid_but_not_the_availability_item(self):
         self.connect()
