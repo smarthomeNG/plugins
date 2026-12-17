@@ -135,7 +135,7 @@ class AVM(SmartPlugin):
     Main class of the Plugin. Does all plugin specific stuff
     """
 
-    PLUGIN_VERSION = '2.2.5'
+    PLUGIN_VERSION = '2.2.6'
 
     # ToDo: FritzHome.handle_updated_item: implement 'saturation'
     # ToDo: FritzHome.handle_updated_item: implement 'unmapped_hue'
@@ -148,7 +148,7 @@ class AVM(SmartPlugin):
         # Call init code of parent class (SmartPlugin)
         super().__init__()
 
-        self.logger.info('Init AVM Plugin')
+        self.logger.info(f'Init AVM Plugin {self.get_fullname()}')
 
         # Enable / Disable debug log generation depending on log level
         self.debug_log = self.logger.isEnabledFor(logging.DEBUG)
@@ -416,7 +416,7 @@ class AVM(SmartPlugin):
                 if not 0 <= deflection_index <= 31:
                     deflection_index = None
                     self.logger.warning(
-                        f"Attribute 'avm_deflection_index' for item {item.property.path} not in valid range 1-5."
+                        f"Attribute 'avm_deflection_index' for item {item.property.path} not in valid range 1-32."
                     )
 
             return deflection_index
@@ -498,11 +498,11 @@ class AVM(SmartPlugin):
                 index = _get_deflection_index()
                 if index is not None:
                     self.logger.debug(
-                        f"Item {item.property.path} with avm device attribute {avm_data_type!r} and defined 'avm_tam_index' with {index!r} found; append to list."
+                        f"Item {item.property.path} with avm device attribute {avm_data_type!r} and defined 'avm_deflection_index' with {index!r} found; append to list."
                     )
                 else:
                     self.logger.warning(
-                        f"Item {item.property.path} with avm attribute {avm_data_type!r} found, but 'avm_tam_index' is not defined; Item will be ignored."
+                        f"Item {item.property.path} with avm attribute {avm_data_type!r} found, but 'avm_deflection_index' is not defined; Item will be ignored."
                     )
                     return False
 
@@ -548,7 +548,7 @@ class AVM(SmartPlugin):
             return True
 
         if self.has_iattr(item.conf, 'avm_data_type'):
-            self.logger.debug(f'parse item: {item}')
+            self.logger.debug(f'parse item: {item.property.path}')
 
             # get avm_data_type and avm_data_cycle
             avm_data_type = self.get_iattr_value(item.conf, 'avm_data_type')
@@ -576,7 +576,7 @@ class AVM(SmartPlugin):
 
             # handle smarthome items using aha-interface
             elif avm_data_type in AHA_ATTRIBUTES:
-                if not self.fritz_home:
+                if self.fritz_home is None:
                     self.logger.warning(
                         f'Items with avm attribute {avm_data_type!r} found, which needs aha-http-interface. This is not available/enabled for that plugin; Item will be ignored.'
                     )
@@ -596,9 +596,12 @@ class AVM(SmartPlugin):
                     )
                     return
 
-                if avm_data_type in ('device_vpn', 'device_connection_location') and not self.fritz_device.is_fritzbox():
+                if (
+                    avm_data_type in ('device_vpn', 'device_connection_location')
+                    and not self.fritz_device.is_fritzbox()
+                ):
                     self.logger.warning(
-                        f"Item {item.property.path} uses {avm_data_type!r}, which is only supported by FRITZ!Box devices; Item will be ignored."
+                        f'Item {item.property.path} uses {avm_data_type!r}, which is only supported by FRITZ!Box devices; Item will be ignored.'
                     )
                     return
 
@@ -746,10 +749,7 @@ class AVM(SmartPlugin):
     def get_host_vpn(self, mac_address: str = None, vpn_identifier: str = None):
         if not self.fritz_device:
             return None
-        return self.fritz_device.get_host_vpn(
-            mac_address=mac_address,
-            vpn_identifier=vpn_identifier,
-        )
+        return self.fritz_device.get_host_vpn(mac_address=mac_address, vpn_identifier=vpn_identifier)
 
     @NoAttributeError
     def get_hosts_list(
@@ -1081,7 +1081,9 @@ class FritzDevice:
             return False
 
         if not isinstance(product_class, str):
-            self.logger.error(f'Could not determine if device is a Repeater: unexpected product class {product_class!r}.')
+            self.logger.error(
+                f'Could not determine if device is a Repeater: unexpected product class {product_class!r}.'
+            )
             return False
         return 'repeater' in product_class.lower()
 
@@ -1182,9 +1184,7 @@ class FritzDevice:
             ):
                 lookup_item = item
                 for _ in range(3):
-                    vpn_identifier = self._plugin_instance.get_iattr_value(
-                        lookup_item.conf, 'avm_vpn_hostname'
-                    )
+                    vpn_identifier = self._plugin_instance.get_iattr_value(lookup_item.conf, 'avm_vpn_hostname')
                     if vpn_identifier:
                         break
                     if lookup_item._is_top_of_item_tree():
@@ -1207,13 +1207,7 @@ class FritzDevice:
             item(data, self._plugin_instance.get_fullname())
             return True
 
-    def _poll_fritz_device(
-        self,
-        avm_data_type: str,
-        index=None,
-        enforce_read: bool = False,
-        vpn_identifier=None,
-    ):
+    def _poll_fritz_device(self, avm_data_type: str, index=None, enforce_read: bool = False, vpn_identifier=None):
         """
         Poll Fritz Device, feed dictionary and return data
 
@@ -1245,7 +1239,7 @@ class FritzDevice:
                 'X_AVM_DE_GetExternalIPv6Address',
                 None,
                 'NewExternalIPv6Address',
-            )
+            ),
         }
 
         link_ip = {
@@ -1266,8 +1260,7 @@ class FritzDevice:
                 'X_AVM_DE_GetExternalIPv6Address',
                 None,
                 'NewExternalIPv6Address',
-            )
-
+            ),
         }
 
         link = {
@@ -1413,7 +1406,7 @@ class FritzDevice:
                 'InternetGatewayDevice',
                 'X_VoIP',
                 'X_AVM_DE_GetPhonePort',
-                '        NewIndex',
+                'NewIndex',
                 'NewX_AVM_DE_PhoneName',
             ),
             'default_connection_service': (
@@ -1699,9 +1692,9 @@ class FritzDevice:
             'set_wlan': ('LANDevice', 'WLANConfiguration', 'SetEnable'),
             'set_wps': ('LANDevice', 'WLANConfiguration', 'X_AVM_DE_SetWPSEnable'),
             'reboot': ('InternetGatewayDevice', 'DeviceConfig', 'Reboot'),
-            'wol': ('LanDevice', 'Hosts', 'X_AVM_DE_GetAutoWakeOnLANByMACAddress'),
+            'wol': ('LANDevice', 'Hosts', 'X_AVM_DE_GetAutoWakeOnLANByMACAddress'),
             'reconnect_ppp': ('WANConnectionDevice', 'WANPPPConnection', 'ForceTermination'),
-            'reconnect_ipp': ('WANConnectionDevice', 'WANIPPConnection', 'ForceTermination'),
+            'reconnect_ipp': ('WANConnectionDevice', 'WANIPConnection', 'ForceTermination'),
             'start_call': ('InternetGatewayDevice', 'X_VoIP', 'X_AVM_DE_DialNumber'),
             'cancel_call': ('InternetGatewayDevice', 'X_VoIP', 'X_AVM_DE_DialHangup'),
         }
@@ -1791,7 +1784,7 @@ class FritzDevice:
         except TypeError:
             pass
 
-        # self.client.WANConnectionDevice.WANIPPConnection.ForceTermination()
+        # self.client.WANConnectionDevice.WANIPConnection.ForceTermination()
         return self._set_fritz_device('reconnect_ipp')
 
     def wol(self, mac_address: str):
@@ -1802,7 +1795,7 @@ class FritzDevice:
 
         :param mac_address: MAC address of the device to wake up
         """
-        # self.client.LanDevice.Hosts.X_AVM_DE_GetAutoWakeOnLANByMACAddress(NewMACAddress=mac_address)
+        # self.client.LANDevice.Hosts.X_AVM_DE_GetAutoWakeOnLANByMACAddress(NewMACAddress=mac_address)
         args = {'NewMACAddress': mac_address}
         return self._set_fritz_device('wol', args)
 
@@ -2329,9 +2322,7 @@ class FritzDevice:
 
         return hosts_dict
 
-    def get_host_vpn(
-        self, index: str = None, mac_address: str = None, vpn_identifier: str = None
-    ) -> bool:
+    def get_host_vpn(self, index: str = None, mac_address: str = None, vpn_identifier: str = None) -> bool:
         """Returns whether a host identified by name or MAC is active via VPN."""
         if not self.is_fritzbox():
             return False
@@ -2734,7 +2725,7 @@ class FritzHome:
 
             with self._session as session:
                 try:
-                    response = session.get(url=url, params=params, verify=self.verify)
+                    response = session.get(url=url, params=params, verify=self.verify, timeout=self._timeout)
                 except requests.exceptions.Timeout:
                     if self._timeout < 31:
                         self._timeout += 5
@@ -2776,7 +2767,11 @@ class FritzHome:
             raise FritzAuthorizationError(msg)
 
     def aha_request(
-        self, cmd: str, ain: Union[str, None] = None, param: Union[dict, None] = None, result_type: Union[str, None] = None
+        self,
+        cmd: str,
+        ain: Union[str, None] = None,
+        param: Union[dict, None] = None,
+        result_type: Union[str, None] = None,
     ):
         """Send an AHA request.
 
@@ -4811,7 +4806,7 @@ class Callmonitor:
                 for element in _calllist:
                     if element['Type'] in ['3', '4']:
                         duration = element['Duration']
-                        duration = int(duration[0:1]) * 3600 + int(duration[2:4]) * 60                        
+                        duration = int(duration[0:1]) * 3600 + int(duration[2:4]) * 60
                         item(duration, self._plugin_instance.get_fullname())
                         break
 
