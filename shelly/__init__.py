@@ -40,7 +40,7 @@ class Shelly(MqttPlugin):
     the update functions for the items
     """
 
-    PLUGIN_VERSION = '2.0.0'
+    PLUGIN_VERSION = '2.1.0'
 
     def __init__(self, sh):
         """
@@ -228,8 +228,8 @@ class Shelly(MqttPlugin):
             if shelly_attr:
                 shelly_attr = shelly_attr.lower()
 
-            # shellyht, shellydw2 and shellyflood needs another topic path than the relay devices:
-            if shelly_type == 'shellyht' or shelly_type == 'shellydw2' or shelly_type == 'shellyflood':
+            # shellyht, shellydw2, shellyflood and shellyplussmoke need another topic path than the relay devices:
+            if shelly_type in ['shellyht', 'shellydw2', 'shellyflood', 'shellyplussmoke']:
                 if shelly_attr == 'humidity':
                     topic = 'shellies/' + shelly_id + '/sensor/humidity'
                 elif shelly_attr == 'state':
@@ -252,6 +252,8 @@ class Shelly(MqttPlugin):
                     topic = 'shellies/' + shelly_id + '/sensor/error'
                 elif shelly_attr == 'online':
                     topic = 'shellies/' + shelly_id + '/online'
+                elif shelly_attr == 'smoke':
+                    topic = 'shellies/' + shelly_id + '/status/smoke:0'
                 else:
                     self.logger.warning(
                         'parse_item: unknown attribute shelly_attr = {} for type {}'.format(shelly_attr, shelly_type)
@@ -911,6 +913,15 @@ class Shelly(MqttPlugin):
                     )
                     logged = True
 
+            elif group.startswith('smoke:'):
+                if property in ['alarm', 'mute']:
+                    self.update_items_from_status(shelly_id, group, property, sub_status, source)
+                else:
+                    self.log_unhandled_status(
+                        shelly_id, property, sub_status, params=status, group=group, position='*ds4'
+                    )
+                    logged = True
+
             elif group.startswith('devicepower:'):
                 if property == 'battery':
                     self.update_items_from_status(shelly_id, group, 'battery', sub_status['percent'])
@@ -975,10 +986,16 @@ class Shelly(MqttPlugin):
                             + f': {keys} - from {shelly_id}'
                         )
 
+                if 'available_updates' in sub_status:
+                    self.update_items_from_status(shelly_id, group, 'available_updates', available_updates)
+
             elif group == 'wifi':
                 # status, ssid
                 self.shelly_devices[shelly_id]['ip'] = sub_status.get('sta_ip', '')
                 self.shelly_devices[shelly_id]['rssi'] = sub_status.get('rssi', '')
+                if 'sta_ip' in sub_status:
+                    ip = sub_status['sta_ip']
+                    self.update_items_from_status(shelly_id, group, 'ip', ip if ip is not None else '')
 
             elif group.find(':') > 0:
                 self.handle_gen2_device_status(shelly_id, group, sub_status)

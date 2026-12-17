@@ -196,6 +196,9 @@
 				let item_id = items[item]['path'];
 				let item_type = items[item]['type'];
 				let item_value = items[item]['value'];
+				if (item_type === 'dict' && item_value !== null && typeof item_value === 'object') {
+					item_value = $('<div>').text(JSON.stringify(item_value)).html();
+				}
 				let shelly_type = items[item]['shelly_type'];
 				let shelly_id = items[item]['shelly_id'];
 				let last_update = items[item]['last_update'];
