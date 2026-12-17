@@ -12,7 +12,7 @@ plugin:
     documentation: http://smarthomeng.de/user/plugins/avm/user_doc.html
     support: https://knx-user-forum.de/forum/supportforen/smarthome-py/934835-avm-plugin
 
-    version: 2.2.4                  # Plugin version (must match the version specified in __init__.py)
+    version: 2.2.6                  # Plugin version (must match the version specified in __init__.py)
     sh_minversion: '1.8'            # minimum shNG version to use this plugin
 #    sh_maxversion:                 # maximum shNG version to use this plugin (leave empty if latest)
 #    py_minversion: 3.6             # minimum Python version to use for this plugin
@@ -27,9 +27,10 @@ parameters:
         type: str
         default: ''
         description:
-            de: (optional) Nutzername für den Login. Kann für manche Features benötigt werden! (Speziell für Fritz!OS 7 ist die Konfiguration der Fritz!Box auf `Anmeldung mit FRITZ!Box-Benutzernamen und
-                Kennwort` notwendig
-            en: (optional) Login information (user). Can be needed to use some features of the AVM device. (Specially for Fritz!OS 7 the Fritz!Box should be configured for login with username and password
+            de: (optional) Nutzername für den Login. Kann für manche Features benötigt werden! (Speziell für Fritz!OS 7 ist die Konfiguration der Fritz!Box auf `Anmeldung mit FRITZ!Box-Benutzernamen 
+                und Kennwort` notwendig
+            en: (optional) Login information (user). Can be needed to use some features of the AVM device. (Specially for Fritz!OS 7 the Fritz!Box should be configured for login with username and 
+                password
     password:
         type: str
         default: ''
@@ -71,16 +72,16 @@ parameters:
         type: bool
         default: false
         description:
-            de: (optional) Aktiviert oder deaktiviert den MonitoringService, welcher auf den Call Monitor des FritzDevice verbindet. Der Call Monitor muss über ein verbundenes Telefon via '#96*5*' aktiviert
-                sein.
-            en: (optional) Activates or deactivates the MonitoringService, which connects to the FritzDevice`s call monitor. The call monitor has to be activated before by a connected telephone via calling
-                ''#96*5*'
+            de: (optional) Aktiviert oder deaktiviert den MonitoringService, welcher auf den Call Monitor des FritzDevice verbindet. Der Call Monitor muss über ein verbundenes Telefon via '#96*5*' 
+                aktiviert sein.
+            en: (optional) Activates or deactivates the MonitoringService, which connects to the FritzDevice`s call monitor. The call monitor has to be activated before by a connected telephone via 
+                calling ''#96*5*'
     call_monitor_incoming_filter:
         type: str
         default: ''
         description:
-            de: (optional) Filter, auf welche eigenen Rufnummern (oder Teile davon) der Callmonitor reagieren soll. Ist der Filter leer, werden alle eigenen Rufnummern überwacht. Wird ein Filterstring bspw.
-                "12234" angegeben, werden nur die eigenen Anschlussnummern, die "12234" enthalten, vom CallMonitor verarbeitet.
+            de: (optional) Filter, auf welche eigenen Rufnummern (oder Teile davon) der Callmonitor reagieren soll. Ist der Filter leer, werden alle eigenen Rufnummern überwacht. Wird ein Filterstring
+                bspw. "12234" angegeben, werden nur die eigenen Anschlussnummern, die "12234" enthalten, vom CallMonitor verarbeitet.
             en: (optional) Filter, for which numbers (or part of the number) of own telephone connection the Callmonitor should react.
     avm_home_automation:
         type: bool
@@ -190,6 +191,8 @@ item_attributes:
             - device_ip                                 # ro   str  
             - device_connection_type                    # ro   str  
             - device_hostname                           # ro   str  
+            - device_vpn                                # ro   bool 
+            - device_connection_location                # ro   str  
             - connection_status                         # ro   bool 
             - is_host_active                            # ro   bool 
             - host_info                                 # ro   str  
@@ -335,7 +338,7 @@ item_attributes:
             - WAN Verbindung aktiv
             - WAN Verbindungszeit
             - WAN IP Adresse
-            - WAN IP Adresse (IPv6)
+            - WAN IPv6 Adresse
             - WAN Upstream Datenmenge
             - WAN Downstream Datenmenge
             - WAN Verbindung-Anzahl insgesamt versendeter Pakete
@@ -368,6 +371,8 @@ item_attributes:
             - Geräte-IP (Muss Child von "network_device" sein)
             - Verbindungstyp (Muss Child von "network_device" sein)
             - Gerätename (Muss Child von "network_device" sein
+            - VPN-Verbindung des Gerätes (Muss Child von "network_device" sein)
+            - 'Erreichbarkeit des Gerätes: local, remote oder offline (Muss Child von "network_device" sein)'
             - Verbindungsstatus (Muss Child von "network_device" sein)
             - Host aktiv? (Muss Child von "network_device" sein)
             - Informationen zum Host (Muss Child von "network_device" sein)
@@ -493,6 +498,13 @@ item_attributes:
         description:
             de: (optional) Definition der MAC Adresse für Items vom avm_data_type `network_device`. Nur für diese Items mandatory!
             en: (optional) Definition of the MAC address for items of avm_data_type `network_device`. Only mandatory for these items!
+
+    avm_vpn_hostname:
+        type: str
+        mandatory: false
+        description:
+            de: (optional) HostName des VPN-Peers aus der TR-064-Hostliste (Feld `HostName`). Den Peer findest du in den VPN-Einstellungen der FRITZ!Box (WireGuard oder IPsec); falls der Anzeigename abweicht, wird auch `FriendlyName` akzeptiert.
+            en: (optional) HostName of the VPN peer from the TR-064 host list (`HostName` field). Find the peer in the FRITZ!Box VPN settings (WireGuard or IPsec); if the displayed name differs, `FriendlyName` is also accepted.
 
     avm_ain:
         type: str
@@ -1004,9 +1016,10 @@ plugin_functions:
     get_calllist:
         type: list(dict(str))
         description:
-            de: Ermittelt ein Array mit dicts aller Einträge der Anrufliste (Attribute 'Id', 'Type', 'Caller', 'Called', 'CalledNumber', 'Name', 'Numbertype', 'Device', 'Port', 'Date',' Duration' (einige
+            de: Ermittelt ein Array mit dicts aller Einträge der Anrufliste (Attribute 'Id', 'Type', 'Caller', 'Called', 'CalledNumber', 'Name', 'Numbertype', 'Device', 'Port', 'Date',' Duration' 
+                (einige optional)).
+            en: Returns an array of dicts with all calllist entries (attributes 'Id', 'Type', 'Caller', 'Called', 'CalledNumber', 'Name', 'Numbertype', 'Device', 'Port', 'Date', 'Duration' (some 
                 optional)).
-            en: Returns an array of dicts with all calllist entries (attributes 'Id', 'Type', 'Caller', 'Called', 'CalledNumber', 'Name', 'Numbertype', 'Device', 'Port', 'Date', 'Duration' (some optional)).
         parameters:
             filter_incoming:
                 type: str
@@ -1140,7 +1153,7 @@ plugin_functions:
             en: Sets the 'call origin', e.g. before running 'start_call'.
         parameters:
             phone_name:
-                type: mac
+                type: str
                 description:
                     de: Identifikator des Telefons, dass als 'call origin' gesetzt werden soll. bspw. zwei Sterne gefolgt von '610' für ein internes Gerät.
                     en: Full phone identifier, could be e.g. two asterisk followed by '610' for an internal device.
