@@ -74,6 +74,16 @@ class TestHolidays(HolidayCase):
 
         self.assertEqual(self.next_date(), baseline + datetime.timedelta(days=1))
 
+    def test_restrict_fires_only_on_holidays_among_rrule_weekdays(self):
+        today = datetime.datetime.now(self.plugin._timezone).date()
+        off_day, workday, holiday = (today + datetime.timedelta(days=n) for n in (1, 2, 3))
+        self.entry['rrule'] = f'FREQ=WEEKLY;BYDAY={WEEKDAYS[workday.weekday()]},{WEEKDAYS[holiday.weekday()]}'
+        self.sh.shtime.add_custom_holiday_range(off_day)
+        self.sh.shtime.add_custom_holiday_range(holiday)
+        self.entry['holidays'] = {'mode': 'restrict'}
+
+        self.assertEqual(self.next_date(), holiday)
+
     def test_ignore_keeps_rrule_weekdays(self):
         baseline = self.next_date()
         self.sh.shtime.add_custom_holiday_range(baseline)
@@ -123,6 +133,16 @@ class TestHolidaySeries(HolidayCase):
         self.entry['rrule'] = f'FREQ=WEEKLY;BYDAY={WEEKDAYS[weekday.weekday()]}'
         self.sh.shtime.add_custom_holiday_range(holiday)
         self.entry['holidays'] = {'mode': 'only'}
+
+        self.assertEqual(self.next_date(), holiday)
+
+    def test_restrict_fires_only_on_holidays_among_rrule_weekdays(self):
+        today = datetime.datetime.now(self.plugin._timezone).date()
+        off_day, workday, holiday = (today + datetime.timedelta(days=n) for n in (1, 2, 3))
+        self.entry['rrule'] = f'FREQ=WEEKLY;BYDAY={WEEKDAYS[workday.weekday()]},{WEEKDAYS[holiday.weekday()]}'
+        self.sh.shtime.add_custom_holiday_range(off_day)
+        self.sh.shtime.add_custom_holiday_range(holiday)
+        self.entry['holidays'] = {'mode': 'restrict'}
 
         self.assertEqual(self.next_date(), holiday)
 
@@ -243,9 +263,6 @@ class TestHolidayCombiners(unittest.TestCase):
         off_week_monday = self.MONDAY + datetime.timedelta(days=7)
 
         self.assertEqual(self.occurrences(_restrict_to_holidays, [off_week_monday]), [])
-
-    def test_restrict_has_no_mode_keyword(self):
-        self.assertNotIn(_restrict_to_holidays, HOLIDAY_COMBINERS.values())
 
     def test_every_mode_but_ignore_has_a_combiner(self):
         self.assertEqual(set(HOLIDAY_MODES), {'ignore', *HOLIDAY_COMBINERS})
