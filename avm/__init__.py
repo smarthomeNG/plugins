@@ -135,7 +135,7 @@ class AVM(SmartPlugin):
     Main class of the Plugin. Does all plugin specific stuff
     """
 
-    PLUGIN_VERSION = '2.2.4'
+    PLUGIN_VERSION = '2.2.5'
 
     # ToDo: FritzHome.handle_updated_item: implement 'saturation'
     # ToDo: FritzHome.handle_updated_item: implement 'unmapped_hue'
@@ -148,7 +148,7 @@ class AVM(SmartPlugin):
         # Call init code of parent class (SmartPlugin)
         super().__init__()
 
-        self.logger.info('Init AVM Plugin')
+        self.logger.info(f'Init AVM Plugin {self.get_fullname()}')
 
         # Enable / Disable debug log generation depending on log level
         self.debug_log = self.logger.isEnabledFor(logging.DEBUG)
@@ -548,7 +548,7 @@ class AVM(SmartPlugin):
             return True
 
         if self.has_iattr(item.conf, 'avm_data_type'):
-            self.logger.debug(f'parse item: {item}')
+            self.logger.debug(f'parse item: {item.property.path}')
 
             # get avm_data_type and avm_data_cycle
             avm_data_type = self.get_iattr_value(item.conf, 'avm_data_type')
@@ -576,7 +576,7 @@ class AVM(SmartPlugin):
 
             # handle smarthome items using aha-interface
             elif avm_data_type in AHA_ATTRIBUTES:
-                if not self.fritz_home:
+                if self.fritz_home is None:
                     self.logger.warning(
                         f'Items with avm attribute {avm_data_type!r} found, which needs aha-http-interface. This is not available/enabled for that plugin; Item will be ignored.'
                     )
@@ -1194,7 +1194,7 @@ class FritzDevice:
                 'X_AVM_DE_GetExternalIPv6Address',
                 None,
                 'NewExternalIPv6Address',
-            )
+            ),
         }
 
         link_ip = {
@@ -1215,8 +1215,7 @@ class FritzDevice:
                 'X_AVM_DE_GetExternalIPv6Address',
                 None,
                 'NewExternalIPv6Address',
-            )
-
+            ),
         }
 
         link = {
