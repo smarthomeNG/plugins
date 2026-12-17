@@ -242,7 +242,7 @@ class SubscriptionHandler(object):
                 try:
                     self._event.auto_renew_fail = renew_error_callback
                     self._thread = threading.Thread(target=self._endpoint, name=self._threadName, args=(self,))
-                    self._thread.daemon = True
+                    self._thread.setDaemon(True)
                     self._thread.start()
                     self.logger.debug('start subscribe finished successfully')
                     if not self._thread.is_alive():
@@ -3868,12 +3868,20 @@ class Sonos(SmartPlugin):
 
         lookup_item = item
         for i in range(self._uid_lookup_levels):
-            uid = self.get_iattr_value(lookup_item.conf, 'sonos_uid')
+            try:
+                uid = self.get_iattr_value(lookup_item.conf, 'sonos_uid')
+            except Exception:
+                uid = None
+
             if uid is not None:
                 uid = uid.lower()
                 break
             else:
-                lookup_item = lookup_item.return_parent()
+                try:
+                    lookup_item = lookup_item.return_parent()
+                except Exception:
+                    break
+
                 if lookup_item is None:
                     break
 
@@ -4044,9 +4052,11 @@ class Sonos(SmartPlugin):
         valid_zones = []
         for zone in self.zones:
             try:
-                pass
+                # pass
+                # try to access zone uid. If attribute is not there, zone is not reachable.
+                test = zone.uid
             except Exception as e:
-                self.logger.warning(f'DEBUG get_reachable_zones: Exception: {e}')
+                self.logger.debug(f'DEBUG get_reachable_zones: Exception: {e}')
                 pass
             else:
                 valid_zones.append(zone)

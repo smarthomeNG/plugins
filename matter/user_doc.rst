@@ -210,7 +210,13 @@ Item-Structs
 ``item_structs`` in ``plugin.yaml`` enthält generische Vorlagen pro Cluster (``switch``,
 ``electrical_power_measurement``, ``contact``, ``temperature_sensor``, ``humidity_sensor``,
 ``battery``) und darauf aufbauende Vorlagen für getestete Geräte. Am anwendenden Item werden
-``matter_node`` und ggf. ``matter_endpoint`` gesetzt. Gerätevorlagen bisher:
+``matter_node`` und ggf. ``matter_endpoint`` gesetzt.
+
+``switch``, ``contact``, ``temperature_sensor`` und ``humidity_sensor`` bringen ein Unteritem
+``online`` mit (bool, ``matter_available``), das anzeigt, ob das Gerät erreichbar ist. Für eigene
+Items gibt es dafür das Struct ``matter.online``.
+
+Gerätevorlagen bisher:
 
 - ``matter.shelly_plug_m_3gen_simple`` (OnOff-Schalter/Toggle + Verfügbarkeit)
 - ``matter.shelly_plug_m_3gen`` (zusätzlich mit Messung von Leistung/Spannung/Strom)
