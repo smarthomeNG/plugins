@@ -27,6 +27,7 @@ import threading
 import logging
 import time
 import struct
+from datetime import timedelta
 from puresnmp import get
 
 
@@ -37,7 +38,7 @@ class Snmp(SmartPlugin):
     """
 
     ALLOW_MULTIINSTANCE = True
-    PLUGIN_VERSION = '1.6.2'
+    PLUGIN_VERSION = '1.6.3'
 
     _flip = {0: '1', 1: '0', '0': True, '1': False}
 
@@ -169,46 +170,50 @@ class Snmp(SmartPlugin):
                 unit = 0
 
                 if prop == 'value':
-                    try:
-                        response = response.decode('ascii')
-                    except Exception as e:
-                        response = response
-                        self.logger.debug(
-                            'Response for OID {} not decoded, since it was no ASCII string. Result is: {}. Error was: {}'.format(
-                                oid, result, e
-                            )
-                        )
-
-                    # Prüfung, ob Leerzeichen vorhanden sind, um den Wert von Einheit zu trennen
-                    try:
-                        code_pos = response.index(' ')
-                    except (IndexError, AttributeError):
-                        if isinstance(response, int) is True:
-                            result = int(response)
-                        else:
-                            result = float(response)
-                        self.logger.debug(
-                            'Response did not contain units; therefore using standard conversion to float or int is used'
-                        )
+                    if isinstance(response, timedelta):
+                        result = response.total_seconds()
+                        unit = 's'
                     else:
-                        unit_short = (response[(code_pos + 1) : (code_pos + 2)]).lower()
-                        value = float(response[:(code_pos)])
+                        try:
+                            response = response.decode('ascii')
+                        except Exception as e:
+                            response = response
+                            self.logger.debug(
+                                'Response for OID {} not decoded, since it was no ASCII string. Result is: {}. Error was: {}'.format(
+                                    oid, result, e
+                                )
+                            )
 
-                        if unit_short == 'c':
-                            result = int(value)
-                            unit = unit_short.upper()
-                        elif unit_short == '%':
-                            result = round(value / 100, 3)
-                            unit = response[(code_pos + 1) : len(response)]
-                        elif unit_short == 'm' or unit_short == 'g' or unit_short == 't':
-                            result = round(value, 3)
-                            unit = response[(code_pos + 1) : len(response)]
-                        elif unit_short == 'r':
-                            result = int(value)
-                            unit = response[(code_pos + 1) : len(response)]
+                        # Prüfung, ob Leerzeichen vorhanden sind, um den Wert von Einheit zu trennen
+                        try:
+                            code_pos = response.index(' ')
+                        except (IndexError, AttributeError):
+                            if isinstance(response, int) is True:
+                                result = int(response)
+                            else:
+                                result = float(response)
+                            self.logger.debug(
+                                'Response did not contain units; therefore using standard conversion to float or int is used'
+                            )
                         else:
-                            result = round(value, 2)
-                            self.logger.debug('Response value type not defined; using standard conversion to float')
+                            unit_short = (response[(code_pos + 1) : (code_pos + 2)]).lower()
+                            value = float(response[:(code_pos)])
+
+                            if unit_short == 'c':
+                                result = int(value)
+                                unit = unit_short.upper()
+                            elif unit_short == '%':
+                                result = round(value / 100, 3)
+                                unit = response[(code_pos + 1) : len(response)]
+                            elif unit_short == 'm' or unit_short == 'g' or unit_short == 't':
+                                result = round(value, 3)
+                                unit = response[(code_pos + 1) : len(response)]
+                            elif unit_short == 'r':
+                                result = int(value)
+                                unit = response[(code_pos + 1) : len(response)]
+                            else:
+                                result = round(value, 2)
+                                self.logger.debug('Response value type not defined; using standard conversion to float')
 
                 elif prop == 'string':
                     try:
