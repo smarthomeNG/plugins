@@ -3100,7 +3100,7 @@ class Sonos(SmartPlugin):
     Main class of the Plugin. Does all plugin specific stuff
     """
 
-    PLUGIN_VERSION = '1.8.12'
+    PLUGIN_VERSION = '1.8.13'
 
     def __init__(self, sh):
         """Initializes the plugin."""
@@ -4054,7 +4054,7 @@ class Sonos(SmartPlugin):
             try:
                 # pass
                 # try to access zone uid. If attribute is not there, zone is not reachable.
-                test = zone.uid
+                zone.uid
             except Exception as e:
                 self.logger.debug(f'DEBUG get_reachable_zones: Exception: {e}')
                 pass
