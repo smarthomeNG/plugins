@@ -21,6 +21,7 @@ class TestModbusTcpLegacyCorePauseItem(TestModbusTcpPauseItem):
 
     def setUp(self):
         super().setUp()
+        self.plugin._parameters['pause_item'] = ''  # a 1.11 core does not handle the pause item itself
         self._helper_patch = patch.object(SmartPlugin, '_handle_pause_item')
         self._helper_patch.start()
         delattr(SmartPlugin, '_handle_pause_item')

@@ -2,7 +2,7 @@
 ---
 plugin:
     classname: Smartmeter
-    version: '1.0.0'                 # Plugin version
+    version: '1.1.0'                 # Plugin version
     sh_minversion: '2.0.0'                   # minimum shNG version to use this plugin
 #   py_minversion:             # minimum Python version to use for this plugin, due to f-strings
     type: interface                  # plugin type (gateway, interface, protocol, system, web)
@@ -18,6 +18,13 @@ plugin:
     # support: https://knx-user-forum.de/forum/supportforen/smarthome-py/1002464-support-thread-für-dlms-plugin
 
 parameters:
+    pause_item:
+        type: str
+        default: ''
+        description:
+            de: 'Item, um die Ausführung des Plugins zu steuern'
+            en: 'item for controlling plugin execution'
+
     protocol:
         type: str
         valid_list:
