@@ -148,6 +148,8 @@ TR064-Interface
 
 - wan_ip: WAN IP Adresse | Zugriff: ro | Item-Type: str
 
+- wan_ip_v6: WAN IPv6 Adresse | Zugriff: ro | Item-Type: str
+
 - wan_upstream: WAN Upstream Datenmenge | Zugriff: ro | Item-Type: num
 
 - wan_downstream: WAN Downstream Datenmenge | Zugriff: ro | Item-Type: num

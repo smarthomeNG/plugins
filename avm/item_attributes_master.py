@@ -466,6 +466,16 @@ AVM_DATA_TYPES = {
             'supported_by_repeater': False,
             'description': 'WAN IP Adresse',
         },
+        'wan_ip_v6': {
+            'interface': 'tr064',
+            'group': 'wan',
+            'sub_group': 'connection',
+            'access': 'ro',
+            'type': 'str',
+            'deprecated': False,
+            'supported_by_repeater': False,
+            'description': 'WAN IPv6 Adresse',
+        },
         'wan_upstream': {
             'interface': 'tr064',
             'group': 'wan',

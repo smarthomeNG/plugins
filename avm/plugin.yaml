@@ -12,8 +12,8 @@ plugin:
     documentation: http://smarthomeng.de/user/plugins/avm/user_doc.html
     support: https://knx-user-forum.de/forum/supportforen/smarthome-py/934835-avm-plugin
 
-    version: 2.2.3                  # Plugin version (must match the version specified in __init__.py)
-    sh_minversion: '1.8'              # minimum shNG version to use this plugin
+    version: 2.2.4                  # Plugin version (must match the version specified in __init__.py)
+    sh_minversion: '1.8'            # minimum shNG version to use this plugin
 #    sh_maxversion:                 # maximum shNG version to use this plugin (leave empty if latest)
 #    py_minversion: 3.6             # minimum Python version to use for this plugin
 #    py_maxversion:                 # maximum Python version to use for this plugin (leave empty if latest)
@@ -157,6 +157,7 @@ item_attributes:
             - wan_is_connected                          # ro   bool 
             - wan_uptime                                # ro   str  
             - wan_ip                                    # ro   str  
+            - wan_ip_v6                                 # ro   str  
             - wan_upstream                              # ro   num  
             - wan_downstream                            # ro   num  
             - wan_total_packets_sent                    # ro   num  
@@ -334,6 +335,7 @@ item_attributes:
             - WAN Verbindung aktiv
             - WAN Verbindungszeit
             - WAN IP Adresse
+            - WAN IP Adresse (IPv6)
             - WAN Upstream Datenmenge
             - WAN Downstream Datenmenge
             - WAN Verbindung-Anzahl insgesamt versendeter Pakete

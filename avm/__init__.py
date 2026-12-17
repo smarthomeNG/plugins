@@ -135,7 +135,7 @@ class AVM(SmartPlugin):
     Main class of the Plugin. Does all plugin specific stuff
     """
 
-    PLUGIN_VERSION = '2.2.3'
+    PLUGIN_VERSION = '2.2.4'
 
     # ToDo: FritzHome.handle_updated_item: implement 'saturation'
     # ToDo: FritzHome.handle_updated_item: implement 'unmapped_hue'
@@ -1188,6 +1188,13 @@ class FritzDevice:
             'wan_is_connected': ('WANConnectionDevice', 'WANPPPConnection', 'GetInfo', None, 'NewConnectionStatus'),
             'wan_uptime': ('WANConnectionDevice', 'WANPPPConnection', 'GetInfo', None, 'NewUptime'),
             'wan_ip': ('WANConnectionDevice', 'WANPPPConnection', 'GetExternalIPAddress', None, 'NewExternalIPAddress'),
+            'wan_ip_v6': (
+                'WANConnectionDevice',
+                'WANIPConnection',
+                'X_AVM_DE_GetExternalIPv6Address',
+                None,
+                'NewExternalIPv6Address',
+            )
         }
 
         link_ip = {
@@ -1202,6 +1209,14 @@ class FritzDevice:
             'wan_is_connected': ('WANConnectionDevice', 'WANIPConnection', 'GetInfo', None, 'NewConnectionStatus'),
             'wan_uptime': ('WANConnectionDevice', 'WANIPConnection', 'GetInfo', None, 'NewUptime'),
             'wan_ip': ('WANConnectionDevice', 'WANIPConnection', 'GetExternalIPAddress', None, 'NewExternalIPAddress'),
+            'wan_ip_v6': (
+                'WANConnectionDevice',
+                'WANIPConnection',
+                'X_AVM_DE_GetExternalIPv6Address',
+                None,
+                'NewExternalIPv6Address',
+            )
+
         }
 
         link = {
@@ -1495,7 +1510,7 @@ class FritzDevice:
 
         # define client
         client = 'client'
-        if avm_data_type.startswith('wan_current'):
+        if avm_data_type.startswith('wan_current') or avm_data_type == 'wan_ip_v6':
             client = 'client_igd'
 
         # check if avm_data_type is linked and gather data
