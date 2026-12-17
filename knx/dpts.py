@@ -386,11 +386,11 @@ def en16001(value):
 
 
 def de16000(payload):
-    return payload.rstrip(b'0').decode()
+    return payload.rstrip(b'\x00').decode()
 
 
 def de16001(payload):
-    return payload.rstrip(b'0').decode('iso-8859-1')
+    return payload.rstrip(b'\x00').decode('iso-8859-1')
 
 
 """
