@@ -1743,9 +1743,9 @@ class UZSU(SmartPlugin):
         holidaydict = {'all': '', 'public': ''}
         for day in list(dayrule):
             actday = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'][day.weekday()]
-            if (day in self.shtime.holidays):
+            if (day in self._shtime.holidays):
                 holidaydict['all'] +=  ('' if holidaydict ['all'] == '' else ',') + actday
-            if (day in self.shtime.public_holidays):
+            if (day in self._shtime.public_holidays):
                 holidaydict['public'] += ('' if holidaydict ['public'] == '' else ',') + actday
         self._items[item]['holidaysCalculated'] = holidaydict
         return True        
