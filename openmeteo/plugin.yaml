@@ -11,7 +11,7 @@ plugin:
     documentation: ''
     support: ''
     version: 1.0.0
-    sh_minversion: '1.10'
+    sh_minversion: '2.0.1'
     multi_instance: true
     restartable: true
     classname: OpenMeteo

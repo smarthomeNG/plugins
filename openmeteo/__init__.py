@@ -339,7 +339,7 @@ class OpenMeteo(SmartPlugin):
             self._lat = getattr(self.get_sh(), 'lat')
             self._lon = getattr(self.get_sh(), 'lon')
 
-        self._pause_item_path = self.get_parameter_value('pause_item')
+        self._pause_item_path = self.get_parameter_value('pause_item') or ''
         self._cycle = self.get_parameter_value('cycle')
         self._timezone = self.get_parameter_value('timezone')
         self._temp_unit = self.get_parameter_value('temperature_unit')
@@ -445,12 +445,7 @@ class OpenMeteo(SmartPlugin):
         :param source: if given it represents the source
         :param dest: if given it represents the dest
         """
-        if item is self._pause_item:
-            if caller != self.get_fullname():
-                if item() and self.alive:
-                    self.stop()
-                elif not item() and not self.alive:
-                    self.run()
+        if self._handle_pause_item(item, caller):
             return
 
         if self.alive and caller != self.get_fullname():
