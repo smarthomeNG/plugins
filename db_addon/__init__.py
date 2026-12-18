@@ -35,7 +35,7 @@ import queue
 import pickle
 import operator
 from dateutil.relativedelta import relativedelta
-from typing import Union, List, Dict
+from typing import Union, Dict
 from dataclasses import dataclass, InitVar
 from collections import deque
 
@@ -622,50 +622,6 @@ class DatabaseAddOn(SmartPlugin):
                 self.logger.debug(
                     f"Optimized 'ignore_value_list' for item {item.property.path}: {db_addon_ignore_value_list_optimized}"
                 )
-
-            return db_addon_ignore_value_list_optimized
-
-        # ToDo: check new coding
-        def format_db_addon_ignore_value_list_new(
-            _db_addon_ignore_value_list: List[str], debug_log=False
-        ) -> Union[List[str], None]:
-
-            max_values = {'!=': [], '>=': [], '<=': [], '>': [], '<': []}
-            db_addon_ignore_value_list_formatted = []
-
-            for _entry in _db_addon_ignore_value_list:
-                _entry = entry.strip()
-                for _op in max_values.keys():
-                    if _op in _entry:
-                        _, _value = _entry.split(_op, 1)
-                        _value = to_int_float(_value.strip())
-                        if _value is not None:
-                            db_addon_ignore_value_list_formatted.append(f'{_op} {_value}')
-                            max_values[_op].append(_value)
-
-            if debug_log:
-                self.logger.debug(f"Summarized 'ignore_value_list': {db_addon_ignore_value_list_formatted}")
-
-            if not db_addon_ignore_value_list_formatted:
-                return None
-
-            # Optimizing the list
-            lower_values = max(max_values['<'] + max_values['<='], default=None)
-            upper_values = min(max_values['>'] + max_values['>='], default=None)
-
-            db_addon_ignore_value_list_optimized = [
-                f'< {lower_values}' if lower_values is not None else None,
-                f'> {upper_values}' if upper_values is not None else None,
-            ] + [
-                f'!= {v}'
-                for v in max_values['!=']
-                if (not lower_values or v >= lower_values) and (not upper_values or v <= upper_values)
-            ]
-
-            db_addon_ignore_value_list_optimized = list(filter(None, db_addon_ignore_value_list_optimized))
-
-            if debug_log:
-                self.logger.debug(f"Optimized 'ignore_value_list': {db_addon_ignore_value_list_optimized}")
 
             return db_addon_ignore_value_list_optimized
 
@@ -1925,29 +1881,6 @@ class DatabaseAddOn(SmartPlugin):
 
         return series
 
-    # ToDo: Test method
-    def _handle_verbrauch_serie_new(self, query_params: dict) -> list:
-        """Ermittlung einer Serie von Verbräuchen in einem Zeitraum für x Zeiträume"""
-
-        query_params.update({'data_con_func': 'max_day', 'cache': True})
-        raw_data = self._prepare_value_list(**query_params)
-
-        new_dict = {k[0]: k[1:][0] for k in raw_data}
-        consumption_list = []
-        start_ts = min(new_dict)
-        start_val = new_dict[start_ts]
-
-        for i in range(query_params['start']):
-            end_ts = int(start_ts + 24 * 60 * 60)
-            end_val = new_dict.get(end_ts, None)
-            if not end_val:
-                end_val = start_val
-            consumption_list.append([end_ts, round((end_val - start_val), 2)])
-            start_ts = end_ts
-            start_val = end_val
-
-        return consumption_list
-
     def _handle_zaehlerstand(self, query_params: dict) -> Union[float, int, None]:
         """
         Ermittlung des Zählerstandes zu Beginn des Zeitraumes
@@ -1996,29 +1929,6 @@ class DatabaseAddOn(SmartPlugin):
             series.append([ts_start, value])
 
         return series
-
-    # ToDo: Test method
-    def _handle_zaehlerstand_serie_new(self, query_params: dict) -> list:
-        """Ermittlung einer Serie von Zählerständen zum Ende eines Zeitraumes für x Zeiträume"""
-
-        query_params.update({'data_con_func': 'max_day', 'cache': True})
-        raw_data = self._prepare_value_list(**query_params)
-
-        new_dict = {k[0]: k[1:][0] for k in raw_data}
-        zaehler_list = []
-        start_ts = min(new_dict)
-        start_val = new_dict[start_ts]
-
-        for i in range(query_params['start']):
-            end_ts = int(start_ts + 24 * 60 * 60)
-            end_val = new_dict.get(end_ts, None)
-            if not end_val:
-                end_val = start_val
-            zaehler_list.append([end_ts, round(end_val, 2)])
-            start_ts = end_ts
-            start_val = end_val
-
-        return zaehler_list
 
     def _handle_temp_sums(
         self,
@@ -3479,62 +3389,6 @@ class DatabaseAddOn(SmartPlugin):
             if cur is not NO_CURSOR:
                 cur.close()
             self._db.release()
-
-        if self.debug_log.sql:
-            self.logger.debug(f'Result of query={query_readable}: {tuples}')
-
-        return tuples
-
-    # ToDo: Check if still needed.
-    def _query_with_close(self, fetch, query: str, params: dict = None, cur=NO_CURSOR) -> Union[None, list]:
-        """query open and close connection for each query to get latest data from db"""
-
-        if params is None:
-            params = {}
-
-        if self.debug_log.sql:
-            self.logger.debug(f'Called with {query=}, {params=}, {cur=}')
-
-        # recovery connection to database
-        if cur is NO_CURSOR or not self._db.connected:
-            verify_conn = self._db.verify(retry=5)
-            if verify_conn == 0:
-                self.logger.error('Connection to database NOT recovered.')
-                return None
-            else:
-                if self.debug_log.sql:
-                    self.logger.debug('Connection to database recovered.')
-
-        # lock database if required
-        locked_here = cur is NO_CURSOR and self.lock_db_for_query
-        if locked_here:
-            if not self._db.lock(300):
-                self.logger.error("Can't query database due to fail to acquire lock.")
-                return None
-            # explicit cursor once locked: fetch's own cur-omitted path (it's
-            # always self._db.execute/fetchone/fetchall) now locks
-            # internally too - self._db.lock() is a plain non-reentrant
-            # Lock, so calling fetch(...) with cur omitted here while already
-            # holding it would deadlock against itself.
-            cur = self._db.cursor()
-
-        # fetch data
-        query_readable = re.sub(r':([a-z_]+)', r'{\1}', query).format(**params)
-        try:
-            tuples = fetch(query, params, cur=cur)
-        except Exception as e:
-            self.logger.error(f"Error '{e}' for query={query_readable} occurred.")
-            tuples = None
-            pass
-
-        # release database
-        if locked_here:
-            if cur is not NO_CURSOR:
-                cur.close()
-            self._db.release()
-
-        # close connection
-        self._db.close()
 
         if self.debug_log.sql:
             self.logger.debug(f'Result of query={query_readable}: {tuples}')
