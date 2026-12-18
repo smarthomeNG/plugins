@@ -283,7 +283,7 @@ def test_webif_province_tabs_target_their_panels(configured_province, active_pro
     assert 'BY (BY)' in html.get_text()
     name_cell = html.select_one('#BY tbody tr td')
     assert name_cell is not None
-    assert name_cell.get_text(strip=True) == 'Osterferien Bayern 2027'
+    assert name_cell.get_text(strip=True) == 'Osterferien'
     assert html.select_one('#vacation-year-filter option[value=""]') is not None
     assert [row.get('data-year') for row in html.select('#myTabContent tbody tr')] == ['2028', '2027', '2026']
     assert [row.get('data-year') for row in html.select('#myTabContent tbody tr.table-success')] == (

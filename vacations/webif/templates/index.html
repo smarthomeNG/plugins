@@ -92,7 +92,7 @@
                         <tbody>
                             {% for v in p.get_vacation_list()[province]|sort(attribute='start', reverse = True) %}
                                 <tr data-year="{{ v.year }}"{% if v.start.date() <= today <= v.end.date() %} class="table-success"{% endif %}>
-                                    <td class="py-1">{{ v.full_name }}</td>
+                                    <td class="py-1">{{ v.short_name.capitalize() }}</td>
                                     <td class="py-1">{{ _(v.province_code) }} ({{ v.province_code }})</td>
                                     <td class="py-1">{{ v.year }}</td>
                                     <td class="py-1">{{ v.start.strftime('%d.%m.%Y') }}</td>
