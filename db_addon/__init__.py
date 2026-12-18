@@ -2574,6 +2574,9 @@ class DatabaseAddOn(SmartPlugin):
             if self.debug_log.prepare:
                 self.logger.debug(f'{_data_con1=}, {result=}')
 
+            # a second concentration step works on the result of the first one
+            raw_data = result
+
         if _data_con2 and _block2:
             # create nested dict with values
             value_dict = _group_value_by_datetime_block(block=_block2)
