@@ -1304,7 +1304,7 @@ class Tasmota(MqttPlugin):
             self._set_item_value(device, 'hsb', hsb, function)
 
         dimmer = payload.get('Dimmer')
-        if dimmer:
+        if dimmer is not None:
             self.tasmota_devices[device]['lights']['dimmer'] = dimmer
             self._set_item_value(device, 'dimmer', dimmer, function)
 
@@ -1313,12 +1313,12 @@ class Tasmota(MqttPlugin):
             self.tasmota_devices[device]['lights']['color'] = str(color)
 
         ct = payload.get('CT')
-        if ct:
+        if ct is not None:
             self.tasmota_devices[device]['lights']['ct'] = ct
             self._set_item_value(device, 'ct', ct, function)
 
         white = payload.get('White')
-        if white:
+        if white is not None:
             self.tasmota_devices[device]['lights']['white'] = white
             self._set_item_value(device, 'white', white, function)
 

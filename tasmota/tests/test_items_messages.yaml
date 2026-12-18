@@ -13,3 +13,11 @@ dev1:
         tasmota_topic: dev1
         tasmota_attr: rf_key
         tasmota_rf_details: '15=false'
+    dimmer:
+        type: num
+        tasmota_topic: dev1
+        tasmota_attr: dimmer
+    white:
+        type: num
+        tasmota_topic: dev1
+        tasmota_attr: white

@@ -104,3 +104,14 @@ class TestStatus0(MessageTestBase):
             self.status0({**STATUS0, 'StatusLOG': {'TelePeriod': 60}})
 
         self.assertEqual([('cmnd/dev1/teleperiod', 300)], [call.args[:2] for call in publish.call_args_list])
+
+
+class TestLights(MessageTestBase):
+    def test_dimmer_and_white_0_are_set(self):
+        for path in ('dev1.dimmer', 'dev1.white'):
+            item = self.item_at(path)
+            item(50, 'test')
+
+        self.result({'Dimmer': 0, 'White': 0})
+
+        self.assertEqual((0, 0), (self.value('dev1.dimmer'), self.value('dev1.white')))
