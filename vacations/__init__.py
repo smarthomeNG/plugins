@@ -139,8 +139,7 @@ class Vacations(SmartPlugin):
                 self.logger.error('Unexpected province code "%s" in vacation data', vacation.province_code)
                 return
             vacation_list[vacation.province_code].append(vacation)
-        self._vacation_list.clear()
-        self._vacation_list.update(vacation_list)
+        self._vacation_list = vacation_list
 
     def _fetch_api_vacations(self) -> list[Vacation]:
         """Fetch all available years from Deutsche Schulferien API."""
