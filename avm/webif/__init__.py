@@ -66,7 +66,7 @@ class WebInterface(SmartPluginWebIf):
             tr064_items = None
             tr064_item_count = None
 
-        if self.plugin.fritz_home:
+        if self.plugin.fritz_home is not None:
             aha_items = self.plugin.get_aha_items()
             aha_item_count = len(aha_items)
             logentries = self.plugin.fritz_home.get_device_log_from_lua_separated()

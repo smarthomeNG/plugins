@@ -33,11 +33,11 @@ import functools
 from abc import ABC
 from enum import IntFlag
 from typing import Dict
-from typing import Union
+from typing import Literal, Tuple, Union, overload
 from xml.etree import ElementTree
 import lxml.etree as ET
 import requests
-from requests.packages import urllib3
+import urllib3
 
 from lib.model.smartplugin import SmartPlugin
 from .webif import WebInterface
@@ -135,7 +135,7 @@ class AVM(SmartPlugin):
     Main class of the Plugin. Does all plugin specific stuff
     """
 
-    PLUGIN_VERSION = '2.2.3'
+    PLUGIN_VERSION = '2.2.7'
 
     # ToDo: FritzHome.handle_updated_item: implement 'saturation'
     # ToDo: FritzHome.handle_updated_item: implement 'unmapped_hue'
@@ -148,7 +148,7 @@ class AVM(SmartPlugin):
         # Call init code of parent class (SmartPlugin)
         super().__init__()
 
-        self.logger.info('Init AVM Plugin')
+        self.logger.info(f'Init AVM Plugin {self.get_fullname()}')
 
         # Enable / Disable debug log generation depending on log level
         self.debug_log = self.logger.isEnabledFor(logging.DEBUG)
@@ -416,7 +416,7 @@ class AVM(SmartPlugin):
                 if not 0 <= deflection_index <= 31:
                     deflection_index = None
                     self.logger.warning(
-                        f"Attribute 'avm_deflection_index' for item {item.property.path} not in valid range 1-5."
+                        f"Attribute 'avm_deflection_index' for item {item.property.path} not in valid range 1-32."
                     )
 
             return deflection_index
@@ -498,11 +498,11 @@ class AVM(SmartPlugin):
                 index = _get_deflection_index()
                 if index is not None:
                     self.logger.debug(
-                        f"Item {item.property.path} with avm device attribute {avm_data_type!r} and defined 'avm_tam_index' with {index!r} found; append to list."
+                        f"Item {item.property.path} with avm device attribute {avm_data_type!r} and defined 'avm_deflection_index' with {index!r} found; append to list."
                     )
                 else:
                     self.logger.warning(
-                        f"Item {item.property.path} with avm attribute {avm_data_type!r} found, but 'avm_tam_index' is not defined; Item will be ignored."
+                        f"Item {item.property.path} with avm attribute {avm_data_type!r} found, but 'avm_deflection_index' is not defined; Item will be ignored."
                     )
                     return False
 
@@ -548,7 +548,7 @@ class AVM(SmartPlugin):
             return True
 
         if self.has_iattr(item.conf, 'avm_data_type'):
-            self.logger.debug(f'parse item: {item}')
+            self.logger.debug(f'parse item: {item.property.path}')
 
             # get avm_data_type and avm_data_cycle
             avm_data_type = self.get_iattr_value(item.conf, 'avm_data_type')
@@ -576,7 +576,7 @@ class AVM(SmartPlugin):
 
             # handle smarthome items using aha-interface
             elif avm_data_type in AHA_ATTRIBUTES:
-                if not self.fritz_home:
+                if self.fritz_home is None:
                     self.logger.warning(
                         f'Items with avm attribute {avm_data_type!r} found, which needs aha-http-interface. This is not available/enabled for that plugin; Item will be ignored.'
                     )
@@ -593,6 +593,15 @@ class AVM(SmartPlugin):
                 if not self.fritz_device:
                     self.logger.warning(
                         f'Items with avm attribute {avm_data_type!r} found, which needs tr064 interface. This is not available/enabled; Item will be ignored.'
+                    )
+                    return
+
+                if (
+                    avm_data_type in ('device_vpn', 'device_connection_location')
+                    and not self.fritz_device.is_fritzbox()
+                ):
+                    self.logger.warning(
+                        f'Item {item.property.path} uses {avm_data_type!r}, which is only supported by FRITZ!Box devices; Item will be ignored.'
                     )
                     return
 
@@ -737,7 +746,15 @@ class AVM(SmartPlugin):
         return self.fritz_device.get_hosts_dict(only_active) if self.fritz_device else None
 
     @NoAttributeError
-    def get_hosts_list(self, identifier_list: list = None, filter_dict: dict = None) -> Union[list, None]:
+    def get_host_vpn(self, mac_address: str | None = None, vpn_identifier: str | None = None):
+        if not self.fritz_device:
+            return None
+        return self.fritz_device.get_host_vpn(mac_address=mac_address, vpn_identifier=vpn_identifier)
+
+    @NoAttributeError
+    def get_hosts_list(
+        self, identifier_list: Union[list, None] = None, filter_dict: Union[dict, None] = None
+    ) -> Union[list, None]:
         return self.fritz_device.get_hosts_list(identifier_list, filter_dict) if self.fritz_device else None
 
     @NoAttributeError
@@ -1042,21 +1059,33 @@ class FritzDevice:
 
     def is_fritzbox(self):
         try:
-            return 'box' in self.model_name().lower()
+            model_name = self.model_name()
         except AttributeError as e:
             self.logger.error(
                 f"Could now find out if '{self.product_class()}' represents a Fritzbox. Error {e!r} occurred."
             )
             return False
 
+        if not isinstance(model_name, str):
+            self.logger.error(f'Could not determine if device is a Fritzbox: unexpected model name {model_name!r}.')
+            return False
+        return 'box' in model_name.lower()
+
     def is_repeater(self):
         try:
-            return 'repeater' in self.product_class().lower()
+            product_class = self.product_class()
         except AttributeError as e:
             self.logger.error(
                 f"Could now find out if '{self.product_class()}' represents a Repeater. Error {e!r} occurred."
             )
             return False
+
+        if not isinstance(product_class, str):
+            self.logger.error(
+                f'Could not determine if device is a Repeater: unexpected product class {product_class!r}.'
+            )
+            return False
+        return 'repeater' in product_class.lower()
 
     def wlan_devices_count(self):
         wlan_devices = self.get_wlan_devices()
@@ -1146,7 +1175,23 @@ class FritzDevice:
         """Polls data and set item value; Return True if action was successful, else False"""
 
         try:
-            data = self._poll_fritz_device(avm_data_type, index)
+            vpn_identifier = None
+            if avm_data_type in (
+                'device_vpn',
+                'device_connection_location',
+                'device_connection_type',
+                'network_device',
+            ):
+                lookup_item = item
+                for _ in range(3):
+                    vpn_identifier = self._plugin_instance.get_iattr_value(lookup_item.conf, 'avm_vpn_hostname')
+                    if vpn_identifier:
+                        break
+                    if lookup_item._is_top_of_item_tree():
+                        break
+                    lookup_item = lookup_item.return_parent()
+
+            data = self._poll_fritz_device(avm_data_type, index, vpn_identifier=vpn_identifier)
         except Exception as e:
             self.logger.error(
                 f'Error {e!r} occurred during update of item={item} with avm_data_type={avm_data_type} and index={index}. Check item configuration regarding supported/activated function of AVM device. '
@@ -1162,7 +1207,7 @@ class FritzDevice:
             item(data, self._plugin_instance.get_fullname())
             return True
 
-    def _poll_fritz_device(self, avm_data_type: str, index=None, enforce_read: bool = False):
+    def _poll_fritz_device(self, avm_data_type: str, index=None, enforce_read: bool = False, vpn_identifier=None):
         """
         Poll Fritz Device, feed dictionary and return data
 
@@ -1188,6 +1233,13 @@ class FritzDevice:
             'wan_is_connected': ('WANConnectionDevice', 'WANPPPConnection', 'GetInfo', None, 'NewConnectionStatus'),
             'wan_uptime': ('WANConnectionDevice', 'WANPPPConnection', 'GetInfo', None, 'NewUptime'),
             'wan_ip': ('WANConnectionDevice', 'WANPPPConnection', 'GetExternalIPAddress', None, 'NewExternalIPAddress'),
+            'wan_ip_v6': (
+                'WANConnectionDevice',
+                'WANIPConnection',
+                'X_AVM_DE_GetExternalIPv6Address',
+                None,
+                'NewExternalIPv6Address',
+            ),
         }
 
         link_ip = {
@@ -1202,6 +1254,13 @@ class FritzDevice:
             'wan_is_connected': ('WANConnectionDevice', 'WANIPConnection', 'GetInfo', None, 'NewConnectionStatus'),
             'wan_uptime': ('WANConnectionDevice', 'WANIPConnection', 'GetInfo', None, 'NewUptime'),
             'wan_ip': ('WANConnectionDevice', 'WANIPConnection', 'GetExternalIPAddress', None, 'NewExternalIPAddress'),
+            'wan_ip_v6': (
+                'WANConnectionDevice',
+                'WANIPConnection',
+                'X_AVM_DE_GetExternalIPv6Address',
+                None,
+                'NewExternalIPv6Address',
+            ),
         }
 
         link = {
@@ -1347,7 +1406,7 @@ class FritzDevice:
                 'InternetGatewayDevice',
                 'X_VoIP',
                 'X_AVM_DE_GetPhonePort',
-                '        NewIndex',
+                'NewIndex',
                 'NewX_AVM_DE_PhoneName',
             ),
             'default_connection_service': (
@@ -1474,6 +1533,7 @@ class FritzDevice:
             'hosts_info': ('get_hosts_dict', None),
             'hosts_count': ('get_hosts_count', None),
             'mesh_topology': ('get_mesh_topology', None),
+            'device_vpn': ('get_host_vpn', None),
         }
 
         # turn data to True if string is as listed
@@ -1495,8 +1555,26 @@ class FritzDevice:
 
         # define client
         client = 'client'
-        if avm_data_type.startswith('wan_current'):
+        if avm_data_type.startswith('wan_current') or avm_data_type == 'wan_ip_v6':
             client = 'client_igd'
+
+        if vpn_identifier and avm_data_type == 'device_vpn':
+            return self.get_host_vpn(vpn_identifier=vpn_identifier)
+        if avm_data_type == 'network_device' and vpn_identifier:
+            local_active = self.is_host_active(index) if index is not None else False
+            return bool(local_active or self.get_host_vpn(vpn_identifier=vpn_identifier))
+        if avm_data_type == 'device_connection_type' and vpn_identifier:
+            local_active = self.is_host_active(index) if index is not None else False
+            if not local_active and self.get_host_vpn(vpn_identifier=vpn_identifier):
+                return 'VPN'
+        if avm_data_type == 'device_connection_location':
+            local_active = self.is_host_active(index) if index is not None else False
+            remote_active = self.get_host_vpn(index=index, vpn_identifier=vpn_identifier)
+            if local_active:
+                return 'local'
+            if remote_active:
+                return 'remote'
+            return 'offline'
 
         # check if avm_data_type is linked and gather data
         if avm_data_type in link:
@@ -1593,7 +1671,12 @@ class FritzDevice:
             return data
         elif out_argument:
             try:
-                return data.get(out_argument)
+                get_value = getattr(data, 'get', None)
+                if callable(get_value):
+                    return get_value(out_argument)
+                self.logger.warning(
+                    f"Poll data from TR064 Client returned unexpected response type '{type(data).__name__}'"
+                )
             except Exception as e:
                 self.logger.warning(f"Poll data from TR064 Client caused Error '{e}'")
         else:
@@ -1614,9 +1697,9 @@ class FritzDevice:
             'set_wlan': ('LANDevice', 'WLANConfiguration', 'SetEnable'),
             'set_wps': ('LANDevice', 'WLANConfiguration', 'X_AVM_DE_SetWPSEnable'),
             'reboot': ('InternetGatewayDevice', 'DeviceConfig', 'Reboot'),
-            'wol': ('LanDevice', 'Hosts', 'X_AVM_DE_GetAutoWakeOnLANByMACAddress'),
+            'wol': ('LANDevice', 'Hosts', 'X_AVM_DE_GetAutoWakeOnLANByMACAddress'),
             'reconnect_ppp': ('WANConnectionDevice', 'WANPPPConnection', 'ForceTermination'),
-            'reconnect_ipp': ('WANConnectionDevice', 'WANIPPConnection', 'ForceTermination'),
+            'reconnect_ipp': ('WANConnectionDevice', 'WANIPConnection', 'ForceTermination'),
             'start_call': ('InternetGatewayDevice', 'X_VoIP', 'X_AVM_DE_DialNumber'),
             'cancel_call': ('InternetGatewayDevice', 'X_VoIP', 'X_AVM_DE_DialHangup'),
         }
@@ -1706,7 +1789,7 @@ class FritzDevice:
         except TypeError:
             pass
 
-        # self.client.WANConnectionDevice.WANIPPConnection.ForceTermination()
+        # self.client.WANConnectionDevice.WANIPConnection.ForceTermination()
         return self._set_fritz_device('reconnect_ipp')
 
     def wol(self, mac_address: str):
@@ -1717,7 +1800,7 @@ class FritzDevice:
 
         :param mac_address: MAC address of the device to wake up
         """
-        # self.client.LanDevice.Hosts.X_AVM_DE_GetAutoWakeOnLANByMACAddress(NewMACAddress=mac_address)
+        # self.client.LANDevice.Hosts.X_AVM_DE_GetAutoWakeOnLANByMACAddress(NewMACAddress=mac_address)
         args = {'NewMACAddress': mac_address}
         return self._set_fritz_device('wol', args)
 
@@ -2235,7 +2318,7 @@ class FritzDevice:
                     value = None
 
                 if key in ['Active', 'Guest', 'Disallow', 'UpdateAvailable', 'VPN']:
-                    value = bool(value)
+                    value = str(value).lower() in ('1', 'true', 'yes', 'on', 'active')
 
                 host_dict[key] = value
 
@@ -2244,7 +2327,46 @@ class FritzDevice:
 
         return hosts_dict
 
-    def get_hosts_list(self, identifier_list: list = None, filter_dict: dict = None) -> Union[list, None]:
+    def get_host_vpn(
+        self, index: str | None = None, mac_address: str | None = None, vpn_identifier: str | None = None
+    ) -> bool:
+        """Returns whether a host identified by name or MAC is active via VPN."""
+        if not self.is_fritzbox():
+            return False
+
+        hosts = self.get_hosts_dict()
+        if not hosts:
+            return False
+
+        mac_address = mac_address or index
+        identifier = vpn_identifier or mac_address
+        if not identifier:
+            return False
+
+        identifier = str(identifier).strip()
+
+        def normalize_mac(value):
+            return str(value).lower().replace('-', '').replace(':', '').replace('.', '')
+
+        identifier_normalized = normalize_mac(identifier)
+        for host in hosts.values():
+            host_mac_normalized = normalize_mac(host.get('MACAddress', ''))
+            host_name = str(host.get('HostName', '')).strip()
+            friendly_name = str(host.get('FriendlyName', '')).strip()
+            host_ip = str(host.get('IPAddress', '')).strip()
+            identifier_matches = (
+                (host_mac_normalized and host_mac_normalized == identifier_normalized)
+                or host_name.lower() == identifier.lower()
+                or friendly_name.lower() == identifier.lower()
+                or host_ip == identifier
+            )
+            if identifier_matches:
+                return bool(host.get('Active', False) and host.get('VPN', False))
+        return False
+
+    def get_hosts_list(
+        self, identifier_list: Union[list, None] = None, filter_dict: Union[dict, None] = None
+    ) -> Union[list, None]:
         """
         Get information about (filtered) hosts as array / list
 
@@ -2309,7 +2431,8 @@ class FritzDevice:
         """
 
         try:
-            return len(self.get_hosts_dict(only_active))
+            hosts = self.get_hosts_dict(only_active)
+            return len(hosts) if hosts is not None else 0
         except TypeError:
             return 0
 
@@ -2577,7 +2700,7 @@ class FritzHome:
 
     # request-related methods
 
-    def _request(self, url: str, params: dict = None):
+    def _request(self, url: str, params: Union[dict, None] = None):
         """
         Send a get request with parameters and return response as tuple with (content_type, response)
         Raises FritzHttpTimeoutError on timeout
@@ -2590,6 +2713,9 @@ class FritzHome:
         :return:             tuple with content_type, response (as text or json depending on content_type)
         """
 
+        if params is None:
+            params = {}
+
         def get_sid():
             """
             Generator to provide the sid two times in case the first try failed.
@@ -2599,12 +2725,15 @@ class FritzHome:
             self.login()
             yield self._sid
 
+        response = None
+        request_error = None
         for sid in get_sid():
             params['sid'] = sid
+            response = None
 
             with self._session as session:
                 try:
-                    response = session.get(url=url, params=params, verify=self.verify)
+                    response = session.get(url=url, params=params, verify=self.verify, timeout=self._timeout)
                 except requests.exceptions.Timeout:
                     if self._timeout < 31:
                         self._timeout += 5
@@ -2613,14 +2742,22 @@ class FritzHome:
                         msg = 'HTTP request timed out.'
                     self.logger.info(msg)
                     raise FritzHttpTimeoutError(msg)
-                except Exception as e:
+                except requests.exceptions.RequestException as e:
+                    request_error = e
                     self.logger.warning(f'Exception occurred in session get: {e}')
+                    continue
                 else:
                     if response.status_code == 200:
                         content_type = response.headers.get('content-type')
+                        if not content_type:
+                            raise FritzHttpInterfaceError('HTTP response has no content-type header.')
                         if 'json' in content_type:
                             return content_type, response.json()
                         return content_type, response.text
+
+        if response is None:
+            msg = f'HTTP request failed after SID retry: {request_error!r}'
+            raise FritzHttpInterfaceError(msg)
 
         if response.status_code == 403:
             msg = f"{response.status_code!r} Forbidden: 'Session-ID ungültig oder Benutzer nicht autorisiert'"
@@ -2637,7 +2774,13 @@ class FritzHome:
             self.logger.info(f'{msg}, params: {params}')
             raise FritzAuthorizationError(msg)
 
-    def aha_request(self, cmd: str, ain: str = None, param: dict = None, result_type: str = None):
+    def aha_request(
+        self,
+        cmd: str,
+        ain: Union[str, None] = None,
+        param: Union[dict, None] = None,
+        result_type: Union[str, None] = None,
+    ):
         """Send an AHA request.
 
         :param cmd: CMD to be sent
@@ -2699,7 +2842,7 @@ class FritzHome:
 
             return dom.findtext('SID'), dom.findtext('Challenge'), to_int(dom.findtext('BlockTime'))
 
-        def get_pbkdf2_hash():
+        def get_pbkdf2_hash(challenge: str):
             """Returns the vendor-recommended pbkdf2 challenge hash."""
             _, iterations_1, salt_1, iterations_2, salt_2 = challenge.split('$')
             static_hash = hashlib.pbkdf2_hmac(
@@ -2708,7 +2851,7 @@ class FritzHome:
             dynamic_hash = hashlib.pbkdf2_hmac('sha256', static_hash, bytes.fromhex(salt_2), int(iterations_2))
             return f'{salt_2}${dynamic_hash.hex()}'
 
-        def get_md5_hash() -> str:
+        def get_md5_hash(challenge: str) -> str:
             """Returns the legathy md5 challenge hash."""
             md5_sum = hashlib.md5(f'{challenge}-{self.password}'.encode('utf_16_le'))
             return f'{challenge}-{md5_sum.hexdigest()}'
@@ -2723,12 +2866,15 @@ class FritzHome:
             time.sleep(blocktime)
 
         if sid == '0000000000000000':
+            if not challenge:
+                raise FritzAuthorizationError('AHA login response did not contain a challenge.')
+
             if challenge.startswith('2$'):
                 self.logger.debug('AHA Login: PBKDF2 supported')
-                challenge_hash = get_pbkdf2_hash()
+                challenge_hash = get_pbkdf2_hash(challenge)
             else:
                 self.logger.debug('AHA Login: Falling back to MD5')
-                challenge_hash = get_md5_hash()
+                challenge_hash = get_md5_hash(challenge)
 
             sid2, challenge, blocktime = login_request(username=self.user)
 
@@ -2817,8 +2963,11 @@ class FritzHome:
         Get the DOM elements for the entity list.
         """
         result = self.aha_request(f'get{entity_type}listinfos')
-        if result:
+        if isinstance(result, ElementTree.Element):
             return result.findall(entity_type)
+        if result:
+            self.logger.error(f'Unexpected list response type: {type(result).__name__}.')
+        return None
 
     def get_device_elements(self):
         """
@@ -2831,6 +2980,8 @@ class FritzHome:
         Get the DOM element for the specified device.
         """
         elements = self.get_device_elements()
+        if elements is None:
+            return None
         try:
             for element in elements:
                 if element.attrib['identifier'] == ain:
@@ -2873,18 +3024,42 @@ class FritzHome:
 
     # statistics-related commands
 
-    def get_device_statistics(self, ain):
+    def get_device_statistics(self, ain: str) -> Union[ElementTree.Element, None]:
         """
         Get device statistics.
         """
-        return self.aha_request('getbasicdevicestats', ain=ain)
+        statistics = self.aha_request('getbasicdevicestats', ain=ain)
+        if isinstance(statistics, ElementTree.Element):
+            return statistics
+        if statistics is not None:
+            self.logger.error(f'Unexpected statistics response type: {type(statistics).__name__}.')
+        return None
 
-    def get_device_statistics_serie(self, ain: str, func: str = None):
+    @overload
+    def get_device_statistics_serie(
+        self, ain: str, func: Literal['temperature', 'humidity', 'voltage', 'power', 'energy']
+    ) -> Union[list, None]: ...
+
+    @overload
+    def get_device_statistics_serie(
+        self, ain: str, func: Literal['powermeter']
+    ) -> Union[Tuple[Union[list, None], Union[list, None], Union[list, None]], None]: ...
+
+    @overload
+    def get_device_statistics_serie(
+        self, ain: str, func: Union[str, None] = None
+    ) -> Union[list, Tuple[Union[list, None], Union[list, None], Union[list, None]], None]: ...
+
+    def get_device_statistics_serie(self, ain: str, func: Union[str, None] = None):
         """
         Get device statistics of device as list of lists for smartvisu like [[timestamp1, value1], [timestamp2, value2], ...]
         """
 
-        def get_series(_func):
+        dom = self.get_device_statistics(ain)
+        if dom is None:
+            return None
+
+        def get_series(dom: ElementTree.Element, _func: str):
             element = dom.find(_func)
             if element is not None:
                 stats = element.find('stats')
@@ -2895,7 +3070,10 @@ class FritzHome:
                     if self.device_statistics_min_grid == 0 or grid < self.device_statistics_min_grid:
                         self.device_statistics_min_grid = grid
                     datatime = to_int(stats.attrib.get('datatime'))
-                    raw_values = stats.text.split(',')
+                    raw_values_text = stats.text
+                    if not raw_values_text:
+                        return None
+                    raw_values = raw_values_text.split(',')
                     raw_values = list(map(to_int, raw_values))
                     values = [val / scales[_func] for val in raw_values]
                     for value in values:
@@ -2911,17 +3089,14 @@ class FritzHome:
             'humidity': 1,  # Die Genauigkeit/Einheit der <humidity>-Werte ist Prozent.
         }
 
-        dom = self.get_device_statistics(ain)
+        if func in ['temperature', 'humidity', 'voltage', 'power', 'energy']:
+            return get_series(dom, func)
 
-        if dom:
-            if func in ['temperature', 'humidity', 'voltage', 'power', 'energy']:
-                return get_series(func)
-
-            elif func == 'powermeter':
-                stats_voltage = get_series('voltage')
-                stats_power = get_series('power')
-                stats_energy = get_series('energy')
-                return stats_voltage, stats_power, stats_energy
+        elif func == 'powermeter':
+            stats_voltage = get_series(dom, 'voltage')
+            stats_power = get_series(dom, 'power')
+            stats_energy = get_series(dom, 'energy')
+            return stats_voltage, stats_power, stats_energy
 
     def add_device_statistics_to_devices(self):
         """Add device statistics to self._devices"""
@@ -2932,9 +3107,9 @@ class FritzHome:
             elif device.has_humidity_sensor:
                 device.statistics_hum = self.get_device_statistics_serie(ain=device.ain, func='humidity')
             elif device.has_powermeter:
-                device.statistics_voltage, device.statistics_power, device.statistics_energy = (
-                    self.get_device_statistics_serie(ain=device.ain, func='powermeter')
-                )
+                statistics = self.get_device_statistics_serie(ain=device.ain, func='powermeter')
+                if statistics is not None:
+                    device.statistics_voltage, device.statistics_power, device.statistics_energy = statistics
 
     # switch-related commands
 
@@ -3178,6 +3353,21 @@ class FritzHome:
         """
         return self.get_devices_as_dict()[ain].levelpercentage
 
+    def _set_blind_state(self, ain: str, state: str) -> None:
+        self.aha_request('setblind', ain=ain, param={'target': state})
+
+    def set_blind_open(self, ain: str) -> None:
+        """Open the blind."""
+        self._set_blind_state(ain, 'open')
+
+    def set_blind_close(self, ain: str) -> None:
+        """Close the blind."""
+        self._set_blind_state(ain, 'close')
+
+    def set_blind_stop(self, ain: str) -> None:
+        """Stop the blind."""
+        self._set_blind_state(ain, 'stop')
+
     # Color-related methods
 
     def _get_colordefaults(self, ain: str):
@@ -3406,7 +3596,7 @@ class FritzHome:
         result_l = self.set_level(ain, level)
 
         self.logger.debug(f"set_hsv: in mapped '{mapped}': result_hs={result_hs}, result_l={result_l}")
-        return result_hs & result_l
+        return bool(result_hs) and bool(result_l)
 
     def set_color_discrete(self, ain: str, hue: int, duration: int = 0):
         """
@@ -3498,8 +3688,12 @@ class FritzHome:
         if self._templates is None:
             self._templates = {}
 
+        elements = self.get_template_elements()
+        if elements is None:
+            return True
+
         try:
-            for element in self.get_template_elements():
+            for element in elements:
                 if element.attrib['identifier'] in self._templates.keys():
                     self.logger.info(f'Updating already existing Template {element.attrib["identifier"]}')
                     self._templates[element.attrib['identifier']]._update_from_node(element)
@@ -3644,19 +3838,17 @@ class FritzHome:
     class FritzhomeEntityBase(ABC):
         """The Fritzhome Entity class."""
 
-        def __init__(self, fritz=None, node=None):
+        def __init__(self, fritz: Union['FritzHome', None] = None, node=None):
             # init logger
             self.logger = logging.getLogger(__name__)
 
-            self._fritz = None
             self.ain = ''
             self._functionsbitmask = None
             self.device_functions = []
 
-            if not fritz:
+            if fritz is None:
                 raise RuntimeError(f'passed object fritz is type {type(fritz)}, not type FritzHome. Aborting.')
-            else:
-                self._fritz = fritz
+            self._fritz: 'FritzHome' = fritz
             if node is not None:
                 self._update_from_node(node)
                 self.logger.debug(f'node="{node}"')
@@ -4406,6 +4598,12 @@ class FritzHome:
     ):
         """The Fritzhome Device class."""
 
+        statistics_temp: Union[list, None] = None
+        statistics_hum: Union[list, None] = None
+        statistics_voltage: Union[list, None] = None
+        statistics_power: Union[list, None] = None
+        statistics_energy: Union[list, None] = None
+
         def __init__(self, fritz=None, node=None):
             super().__init__(fritz, node)
 
@@ -4433,6 +4631,9 @@ class Callmonitor:
         self._listen_active = False
         self._call_active['incoming'] = False
         self._call_active['outgoing'] = False
+        self._call_connect_timestamp: Dict[str, float] = {'incoming': 0.0, 'outgoing': 0.0}
+        self._duration_counter_thread_incoming = None
+        self._duration_counter_thread_outgoing = None
         self._call_incoming_cid = dict()
         self._call_outgoing_cid = dict()
         self.conn = None
@@ -4677,23 +4878,24 @@ class Callmonitor:
         """
         Start counter to measure duration of a call
         """
+        self._call_connect_timestamp[direction] = time.mktime(
+            datetime.datetime.strptime(timestamp, '%d.%m.%y %H:%M:%S').timetuple()
+        )
+        self._call_active[direction] = True
+
         if direction == 'incoming':
-            self._call_connect_timestamp = time.mktime(
-                datetime.datetime.strptime(timestamp, '%d.%m.%y %H:%M:%S').timetuple()
-            )
             self._duration_counter_thread_incoming = threading.Thread(
                 target=self._count_duration_incoming,
                 name=f'MonitoringService_Duration_Incoming_{self._plugin_instance.get_instance_name()}',
-            ).start()
+            )
+            self._duration_counter_thread_incoming.start()
             self.logger.debug('Counter incoming - STARTED')
         elif direction == 'outgoing':
-            self._call_connect_timestamp = time.mktime(
-                datetime.datetime.strptime(timestamp, '%d.%m.%y %H:%M:%S').timetuple()
-            )
             self._duration_counter_thread_outgoing = threading.Thread(
                 target=self._count_duration_outgoing,
                 name=f'MonitoringService_Duration_Outgoing_{self._plugin_instance.get_instance_name()}',
-            ).start()
+            )
+            self._duration_counter_thread_outgoing.start()
             self.logger.debug('Counter outgoing - STARTED')
 
     def _stop_counter(self, direction: str):
@@ -4731,22 +4933,24 @@ class Callmonitor:
         """
         Count duration of incoming call and set item value
         """
-        self._call_active['incoming'] = True
         while self._call_active['incoming']:
-            if self.duration_item_in():
-                duration = time.time() - self._call_connect_timestamp
-                self.duration_item_in()(int(duration), self._plugin_instance.get_fullname())
+            duration_item = self.duration_item_in()
+            if duration_item is not None:
+                duration = time.time() - self._call_connect_timestamp['incoming']
+                self.logger.debug(f'Incoming call duration: {duration} seconds')
+                duration_item(int(duration), self._plugin_instance.get_fullname())
             time.sleep(1)
 
     def _count_duration_outgoing(self):
         """
         Count duration of outgoing call and set item value
         """
-        self._call_active['outgoing'] = True
         while self._call_active['outgoing']:
-            if self.duration_item_out():
-                duration = time.time() - self._call_connect_timestamp
-                self.duration_item_out()(int(duration), self._plugin_instance.get_fullname())
+            duration_item = self.duration_item_out()
+            if duration_item is not None:
+                duration = time.time() - self._call_connect_timestamp['outgoing']
+                self.logger.debug(f'Outgoing call duration: {duration} seconds')
+                duration_item(int(duration), self._plugin_instance.get_fullname())
             time.sleep(1)
 
     def _parse_line(self, line: str):
@@ -4821,8 +5025,9 @@ class Callmonitor:
                 self._call_incoming_cid = callid
 
                 # reset duration for incoming calls
-                if self.duration_item_in():
-                    self.duration_item_in()(0, self._plugin_instance.get_fullname())
+                duration_item = self.duration_item_in()
+                if duration_item is not None:
+                    duration_item(0, self._plugin_instance.get_fullname())
 
                 # process items specific to incoming calls
                 for item in self.item_list_incoming():
@@ -4865,8 +5070,9 @@ class Callmonitor:
             self._call_outgoing_cid = callid
 
             # reset duration for outgoing calls
-            if self.duration_item_out():
-                self.duration_item_out()(0, self._plugin_instance.get_fullname())
+            duration_item = self.duration_item_out()
+            if duration_item is not None:
+                duration_item(0, self._plugin_instance.get_fullname())
 
             # process items specific to outgoing calls
             for item in self.item_list_outgoing():

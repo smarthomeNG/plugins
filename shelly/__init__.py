@@ -40,7 +40,7 @@ class Shelly(MqttPlugin):
     the update functions for the items
     """
 
-    PLUGIN_VERSION = '2.0.0'
+    PLUGIN_VERSION = '2.1.1'
 
     def __init__(self, sh):
         """
@@ -228,8 +228,8 @@ class Shelly(MqttPlugin):
             if shelly_attr:
                 shelly_attr = shelly_attr.lower()
 
-            # shellyht, shellydw2 and shellyflood needs another topic path than the relay devices:
-            if shelly_type == 'shellyht' or shelly_type == 'shellydw2' or shelly_type == 'shellyflood':
+            # shellyht, shellydw2, shellyflood and shellyplussmoke need another topic path than the relay devices:
+            if shelly_type in ['shellyht', 'shellydw2', 'shellyflood', 'shellyplussmoke']:
                 if shelly_attr == 'humidity':
                     topic = 'shellies/' + shelly_id + '/sensor/humidity'
                 elif shelly_attr == 'state':
@@ -252,6 +252,8 @@ class Shelly(MqttPlugin):
                     topic = 'shellies/' + shelly_id + '/sensor/error'
                 elif shelly_attr == 'online':
                     topic = 'shellies/' + shelly_id + '/online'
+                elif shelly_attr == 'smoke':
+                    topic = 'shellies/' + shelly_id + '/status/smoke:0'
                 else:
                     self.logger.warning(
                         'parse_item: unknown attribute shelly_attr = {} for type {}'.format(shelly_attr, shelly_type)
@@ -452,12 +454,12 @@ class Shelly(MqttPlugin):
             return False
         return bool(config.get('invalidate_on_disconnect', self.invalidate_on_disconnect))
 
-    def update_items_with_mapping(self, shelly_id: str, source: str, value, item_mapping: str):
+    def update_items_with_mapping(self, shelly_id: str, source: str | None, value, item_mapping: str):
         """
         Update all items that have the given mapping with a new value
 
         :param shelly_id: Shelly ID that is the source of the value
-        :param source: source that changed the shelly device, if reported by the device (e.g. 'button', 'http', 'mqtt', ...)
+        :param source: source reported by the device (e.g. 'button', 'http', 'mqtt'), or None if not reported
         :param value: Value to assign to the items
         :param item_mapping: mapping of the items to which the value should be assigned
         """
@@ -621,7 +623,7 @@ class Shelly(MqttPlugin):
                     self.shelly_devices[shelly_id]['app'] = '-'.join(parts)
                 else:
                     self.shelly_devices[shelly_id]['app'] = '(' + configured_shelly_type + ')'
-                self.shelly_devices[shelly_id]['last_contact'] = self.shtime.now().strftime('%Y-%m-%d %H:%M')
+                self.shelly_devices[shelly_id]['last_contact'] = self.now().strftime('%Y-%m-%d %H:%M')
                 if not already_discovered:
                     self.logger.info(f"Discovered new Shelly Gen1 device with id '{shelly_id}'")
 
@@ -635,7 +637,7 @@ class Shelly(MqttPlugin):
                 for item in self.get_item_list():
                     if item.conf['shelly_id'].lower() == self.shelly_devices[shelly_id]['mac']:
                         self.shelly_devices[shelly_id]['connected_to_item'] = True
-                self.shelly_devices[shelly_id]['last_contact'] = self.shtime.now().strftime('%Y-%m-%d %H:%M')
+                self.shelly_devices[shelly_id]['last_contact'] = self.now().strftime('%Y-%m-%d %H:%M')
                 if not already_discovered:
                     self.logger.info(f"Discovered new Shelly Gen2 device with id '{shelly_id}'")
                 self.request_gen2_status(shelly_id)  # Requesting device status to get ip address
@@ -746,7 +748,7 @@ class Shelly(MqttPlugin):
                 )
                 return
 
-            self.shelly_devices[shelly_id]['last_contact'] = self.shtime.now().strftime('%Y-%m-%d %H:%M')
+            self.shelly_devices[shelly_id]['last_contact'] = self.now().strftime('%Y-%m-%d %H:%M')
 
             topic_parts = topic.split('/')
             if len(topic_parts) == 5:
@@ -805,7 +807,7 @@ class Shelly(MqttPlugin):
                 )
             else:
                 shelly_id = payload['src']
-                self.shelly_devices[shelly_id]['last_contact'] = self.shtime.now().strftime('%Y-%m-%d %H:%M')
+                self.shelly_devices[shelly_id]['last_contact'] = self.now().strftime('%Y-%m-%d %H:%M')
                 self.handle_gen2_status(shelly_id, payload['result'])
 
         except Exception as e:
@@ -911,6 +913,15 @@ class Shelly(MqttPlugin):
                     )
                     logged = True
 
+            elif group.startswith('smoke:'):
+                if property in ['alarm', 'mute']:
+                    self.update_items_from_status(shelly_id, group, property, sub_status, source)
+                else:
+                    self.log_unhandled_status(
+                        shelly_id, property, sub_status, params=status, group=group, position='*ds4'
+                    )
+                    logged = True
+
             elif group.startswith('devicepower:'):
                 if property == 'battery':
                     self.update_items_from_status(shelly_id, group, 'battery', sub_status['percent'])
@@ -975,10 +986,16 @@ class Shelly(MqttPlugin):
                             + f': {keys} - from {shelly_id}'
                         )
 
+                if 'available_updates' in sub_status:
+                    self.update_items_from_status(shelly_id, group, 'available_updates', available_updates)
+
             elif group == 'wifi':
                 # status, ssid
                 self.shelly_devices[shelly_id]['ip'] = sub_status.get('sta_ip', '')
                 self.shelly_devices[shelly_id]['rssi'] = sub_status.get('rssi', '')
+                if 'sta_ip' in sub_status:
+                    ip = sub_status['sta_ip']
+                    self.update_items_from_status(shelly_id, group, 'ip', ip if ip is not None else '')
 
             elif group.find(':') > 0:
                 self.handle_gen2_device_status(shelly_id, group, sub_status)
@@ -1047,14 +1064,12 @@ class Shelly(MqttPlugin):
         self.logger.dbghigh(f'request_gen2_status: Status requested for {shelly_id}, payload={payload}')
         return
 
-    from typing import Union
-
-    def request_gen2_switch(self, shelly_id: str, group: Union[int, str], onoff: bool):
+    def request_gen2_switch(self, shelly_id: str, group: str, onoff: bool):
         """
-        Request status information from a shelly Gen2 device
+        Set the state of a Shelly Gen2 or Gen3 switch via MQTT.
 
         :param shelly_id: Id of the shelly device
-        :param switch: Switch number on the device
+        :param group: Switch group on the device (e.g. 'switch:0')
         :param onoff: New state
         """
         if group.split(':')[0] != 'switch':
@@ -1514,7 +1529,7 @@ class Shelly(MqttPlugin):
                 return
 
         try:  # ignore, if device is not discovered yet
-            self.shelly_devices[shelly_id]['last_contact'] = self.shtime.now().strftime('%Y-%m-%d %H:%M')
+            self.shelly_devices[shelly_id]['last_contact'] = self.now().strftime('%Y-%m-%d %H:%M')
         except Exception:
             pass
 
@@ -1542,17 +1557,14 @@ class Shelly(MqttPlugin):
             self.handle_gen1_status(shelly_id, property, topic, payload, group='input_event')
         elif property in ['color', 'white', 'light']:  # for SHRGBW2
             # shellies/shellyrgbw2-2CCBCD/color/0/status
-            if len(topic_parts) >= 4:
-                if property == 'color':
-                    group = 'color:' + str(topic_parts[3])
-                elif property == 'white':
-                    group = 'white:' + str(topic_parts[3])
-                else:
-                    group = 'light:' + str(topic_parts[3])
-                if len(topic_parts) == 5:
-                    property = topic_parts[4]
-                else:
-                    property = 'on'
+            if len(topic_parts) < 4 or not topic_parts[3]:
+                self.logger.warning(f'Ignoring Gen1 topic without a channel: {topic}')
+                return
+            group = property + ':' + topic_parts[3]
+            if len(topic_parts) == 5:
+                property = topic_parts[4]
+            else:
+                property = 'on'
             if debug_this_msg:
                 self.logger.info(
                     f'gen1debug (in property): {shelly_id} group={group} property={property} topic_parts={topic_parts}'

@@ -1,3 +1,15 @@
+smoke:
+    alarm:
+        type: bool
+        shelly_id: AABBCC112233
+        shelly_group: 'smoke:0'
+        shelly_attr: alarm
+    mute:
+        type: bool
+        shelly_id: AABBCC112233
+        shelly_group: 'smoke:0'
+        shelly_attr: mute
+
 trv:
     temp:
         type: num

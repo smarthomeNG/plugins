@@ -91,6 +91,7 @@
 #                         'exclude': rrule weekdays without holidays
 #                         'include': rrule weekdays and additionally holidays
 #                         'only':    holidays only, rrule weekdays are ignored
+#                         'restrict': holidays falling on an rrule day only
 #                  scope: 'all' uses public and custom holidays, 'public' uses public holidays only
 #               Without rrule, a daily recurrence applies. At plugin start and on every item update, a missing
 #               'holidays' gets the default, a missing scope gets 'all', and the flat keys 'holidays' (mode string)
@@ -135,8 +136,8 @@ from .webif import WebInterface
 
 ITEM_TAG = ['uzsu_item']
 PLUGIN_TAG = 'UZSU Plugin'
-HolidayMode = Literal['ignore', 'exclude', 'include', 'only']
-HOLIDAY_MODES: tuple[HolidayMode, ...] = ('ignore', 'exclude', 'include', 'only')
+HolidayMode = Literal['ignore', 'exclude', 'include', 'only', 'restrict']
+HOLIDAY_MODES: tuple[HolidayMode, ...] = ('ignore', 'exclude', 'include', 'only', 'restrict')
 
 
 class HolidaySpec(TypedDict):
@@ -182,8 +183,6 @@ def _only_holidays(rule: rrulebase, holidays: list[datetime]) -> rruleset:
 def _restrict_to_holidays(rule: rrulebase, holidays: list[datetime]) -> rruleset:
     """
     Occurrences of ``rule`` that fall on a holiday, at the occurrence's own time.
-
-    Not mapped to a mode keyword in :data:`HOLIDAY_COMBINERS`.
     """
     on_holidays = []
     for day in holidays:
@@ -197,6 +196,7 @@ HOLIDAY_COMBINERS: dict[HolidayMode, HolidayCombiner] = {
     'exclude': _exclude_holidays,
     'include': _include_holidays,
     'only': _only_holidays,
+    'restrict': _restrict_to_holidays,
 }
 """Combiner per ``holidays`` mode; mode ``ignore`` leaves the rrule unchanged."""
 
@@ -255,7 +255,7 @@ class UZSU(SmartPlugin):
 
     ALLOW_MULTIINSTANCE = False
 
-    PLUGIN_VERSION = '3.0.1'  # item buffer for all uzsu enabled items
+    PLUGIN_VERSION = '3.1.0'  # item buffer for all uzsu enabled items
 
     def __init__(self, smarthome):
         """
@@ -1449,7 +1449,7 @@ class UZSU(SmartPlugin):
     def _apply_holidays(self, rrule, entry):
         """
         Combines an entry's rrule with the core holiday calendar according to the entry's ``holidays`` dict:
-        ``mode`` (``ignore``, ``exclude``, ``include``, ``only``) and ``scope`` (``all``, ``public``).
+        ``mode`` (``ignore``, ``exclude``, ``include``, ``only``, ``restrict``) and ``scope`` (``all``, ``public``).
 
         :param rrule:   recurrence rule of the entry
         :param entry:   uzsu list entry

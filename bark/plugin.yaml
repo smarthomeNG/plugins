@@ -16,7 +16,7 @@ plugin:
 #    documentation: ''
 #    support: ''
 
-    version: 1.0.0                 # Plugin version
+    version: 1.0.1                 # Plugin version
     sh_minversion: '1.10'            # minimum shNG version to use this plugin
     multi_instance: true           # plugin supports multi instance
     restartable: true

@@ -302,6 +302,7 @@ class Vicare(SmartPlugin):
 
         self.logger.info("Request for token request was successfull")
         responseGetTokenJson = responseGetToken.json()
+        self.logger.debug(f"Debug Access token to find expiration date. Json: {responseGetTokenJson}")
         self.logger.debug(f"Request for token request as json: {responseGetTokenJson }")
         if 'access_token' in responseGetTokenJson:
             accessToken = responseGetTokenJson['access_token']
@@ -561,6 +562,8 @@ class Vicare(SmartPlugin):
             self.logger.warning(f"pollFeatures request was forbidden (Status code: {response.status_code})")
             if not response.text == "":
                 self.logger.warning(f"pollFeatures Debug response: {response}, response.text: {response.text}")
+        elif response.status_code == 500:
+            self.logger.warning(f"pollFeatures request returned server error (Status code: {response.status_code})")
         else:
             self.logger.warning(f"pollFeatures request was unsuccessfull. Status code: {response.status_code}")
             if not response.text == "":

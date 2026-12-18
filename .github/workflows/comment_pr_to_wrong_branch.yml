@@ -3,9 +3,8 @@ name: "Comment if PR goes to wrong branch"
 on:
   pull_request:
     types: [opened]
-    branches:
-      - '*'
-      - '!develop'
+    branches-ignore:
+      - develop
 
 jobs:
     comment_pr:

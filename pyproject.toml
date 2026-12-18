@@ -76,7 +76,7 @@ exclude = [
 # pyright would recognize as "library code" and hush), there is no config
 # option that resolves cross-repo imports for typing *without* also
 # reporting shng-core's own diagnostics on a plugins-repo run. Use
-# tools/pyright_scoped.py (in the shng core repo) instead of the bare
+# tools/check_pyright.py (in the shng core repo) instead of the bare
 # `pyright` binary to filter the run's output down to this repo's own
 # files — see the SYNC NOTE at the top of this file.
 venvPath = "../venvs"

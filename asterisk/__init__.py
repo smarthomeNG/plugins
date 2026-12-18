@@ -29,7 +29,7 @@ from lib.network import Tcp_client
 
 
 class Asterisk(SmartPlugin):
-    PLUGIN_VERSION = '1.4.3'
+    PLUGIN_VERSION = '1.5.0'
 
     DB = 'ast_db'
     DEV = 'ast_dev'

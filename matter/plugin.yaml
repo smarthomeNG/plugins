@@ -11,8 +11,8 @@ plugin:
     keywords: iot matter chip smarthome
     documentation: ''   # TODO
     support: 'https://knx-user-forum.de/forum/supportforen/smarthome-py/2102287-neues-plugin-matter'
-    version: 0.5.0
-    sh_minversion: '2.0.0'
+    version: 0.7.0
+    sh_minversion: '2.1.0-dev.2'
     multi_instance: true            # each instance is its own Matter fabric and bridge identity
     restartable: true
     classname: Matter
@@ -209,6 +209,13 @@ parameters:
         description:
             de: 'Product-ID der Bridge (BasicInformation ProductID). Default 32774 (0x8006) liegt im Test-Product-ID-Bereich 0x8000-0x801F. Muss für Google Home mit der Product-ID der Matter-Integration in der Google Home Developer Console übereinstimmen (siehe user_doc).'
             en: 'Product ID for the bridge (BasicInformation ProductID). Default 32774 (0x8006) lies in the test product ID range 0x8000-0x801F. For Google Home it must match the product ID of the Matter integration in the Google Home Developer Console (see user_doc).'
+ 
+    pause_item:
+        type: str
+        default: ''
+        description:
+            de: 'Item, um die Ausführung des Plugins zu steuern'
+            en: 'item for controlling plugin execution'
 
 item_attributes:
     matter_node:
@@ -313,7 +320,16 @@ item_structs:
     # referenced as matter.<struct>@<instance> binds to that plugin instance.
     #
 
+    online:
+        # Mixin, part of every device struct that has a top-level value - node-level, needs only
+        # matter_node (or matter_alias).
+        online:
+            remark: Gerät erreichbar
+            type: bool
+            matter_available@instance: true
+
     switch:
+        struct: .online
         type: bool
         matter_cluster@instance: 6
         matter_switch@instance: true
@@ -354,6 +370,7 @@ item_structs:
     contact:
         # BooleanState.StateValue - no unit conversion needed (already bool), unlike the two below.
         # True/False semantics (open vs. closed) are device-specific per spec, not asserted here.
+        struct: .online
         remark: Kontaktzustand (BooleanState.StateValue)
         type: bool
         matter_cluster@instance: 69
@@ -362,12 +379,14 @@ item_structs:
     temperature_sensor:
         # Value arrives already scaled to °C - the plugin applies the cluster's known divisor itself
         # (clusters.py decode_value()), no on_update needed.
+        struct: .online
         remark: aktuelle Temperatur in °C
         type: num
         matter_cluster@instance: 1026
         matter_attribute@instance: 0
 
     humidity_sensor:
+        struct: .online
         remark: aktuelle relative Luftfeuchtigkeit in %
         type: num
         matter_cluster@instance: 1029
