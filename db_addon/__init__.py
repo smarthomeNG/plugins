@@ -3352,11 +3352,13 @@ class DatabaseAddOn(SmartPlugin):
             return
 
         if item_id:
-            query = f'SELECT {columns} FROM item WHERE id = {item_id}'
+            query = f'SELECT {columns} FROM item WHERE id = :item_id'
+            params = {'item_id': item_id}
         else:
-            query = f"SELECT {columns} FROM item WHERE name = '{item_path}'"
+            query = f'SELECT {columns} FROM item WHERE name = :item_path'
+            params = {'item_path': item_path}
 
-        return self._fetchone(query)
+        return self._fetchone(query, params)
 
     def _get_db_version(self) -> str:
         """
