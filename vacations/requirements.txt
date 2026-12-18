@@ -1,1 +1,1 @@
-ferien-api>=0.3.7
+# requests and pytz are included in the SmartHomeNG core requirements.

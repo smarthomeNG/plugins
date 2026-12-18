@@ -4,6 +4,7 @@ plugin_translations:
     'Konfiguriertes Land':    {'de': '=', 'en': 'Configured Country', 'fr': ''}
     'Bundesland':    {'de': '=', 'en': 'Province', 'fr': ''}
     'Jahr':          {'de': '=', 'en': 'Year', 'fr': ''}
+    'Alle Jahre':    {'de': '=', 'en': 'All years', 'fr': ''}
     'Start':         {'de': '=', 'en': 'Start', 'fr': ''}
     'Ende':          {'de': '=', 'en': 'End', 'fr': ''}
     'Parameter':     {'de': '=', 'en': '=', 'fr': ''}
