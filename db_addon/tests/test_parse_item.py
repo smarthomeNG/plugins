@@ -55,3 +55,10 @@ class TestParseItem(TestDatabaseBase):
 
         self.assertEqual(['> 0'], given)
         self.assertEqual(['> 0', '!= 5'], config['query_params']['ignore_value_list'])
+
+    def test_invalid_func_warning_names_the_func(self):
+        with self.assertLogs(self.addon.logger, 'WARNING') as logs:
+            config = self.parsed('main.str', 'db_request', db_addon_params='func=median, timeframe=day')
+
+        self.assertEqual({}, config)
+        self.assertIn("Parameter 'func'=median of item", '\n'.join(logs.output))

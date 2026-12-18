@@ -469,7 +469,7 @@ class DatabaseAddOn(SmartPlugin):
                     db_addon_fct_cat == 'wertehistorie' and new_db_addon_params['func'] not in ALLOWED_MINMAX_FUNCS
                 ) or (db_addon_fct_cat == 'complex' and new_db_addon_params['func'] not in ALLOWED_QUERY_FUNCS):
                     self.logger.warning(
-                        f"Parameter 'func'={new_db_addon_params['timeframe']} of item '{item.property.path}' not valid. Item will be ignored."
+                        f"Parameter 'func'={new_db_addon_params['func']} of item '{item.property.path}' not valid. Item will be ignored."
                     )
                     return None
 
