@@ -1757,6 +1757,7 @@ class Tasmota(MqttPlugin):
             return
 
         for item in item_list:
+            item_value = value  # an rf key parameter applies to its own item only
             tasmota_rf_details = self.get_iattr_value(item.conf, 'tasmota_rf_details')
             if tasmota_rf_details and '=' in tasmota_rf_details:
                 var = tasmota_rf_details.split('=')
@@ -1766,20 +1767,20 @@ class Tasmota(MqttPlugin):
                     continue
 
                 if tasmota_rf_key_param.lower() == 'true':
-                    value = True
+                    item_value = True
                 elif tasmota_rf_key_param.lower() == 'false':
-                    value = False
+                    item_value = False
                 elif tasmota_rf_key_param.lower() == 'toggle':
-                    value = not item()
+                    item_value = not item()
                 else:
                     self.logger.warning("Parameter of tasmota_rf_key unknown, Need to be 'True', 'False', 'Toggle'")
                     continue
 
             # set item value
             self.logger.info(
-                f"Item '{item.property.path}' via item_type '{item_type}' set to value '{value}' provided by '{src}'."
+                f"Item '{item.property.path}' via item_type '{item_type}' set to value '{item_value}' provided by '{src}'."
             )
-            item(value, self.get_shortname(), src)
+            item(item_value, self.get_shortname(), src)
 
     def _handle_new_discovered_device(self, tasmota_topic: str):
 

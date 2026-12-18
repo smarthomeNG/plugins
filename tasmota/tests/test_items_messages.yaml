@@ -36,3 +36,13 @@ dev1:
         tasmota_topic: dev1
         tasmota_attr: rf_key
         tasmota_rf_details: '14=true'
+    rf12_false:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_attr: rf_key
+        tasmota_rf_details: '12=false'
+    rf12:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_attr: rf_key
+        tasmota_rf_details: '12'

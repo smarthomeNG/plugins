@@ -110,6 +110,14 @@ class TestStatus0(MessageTestBase):
 
         self.assertEqual((False, True), (self.value('dev1.rf14_unknown'), self.value('dev1.rf14')))
 
+    def test_rf_key_parameter_applies_to_its_own_item_only(self):
+        item = self.item_at('dev1.rf12_false')
+        item(True, 'test')
+
+        self.result({'RfReceived': {'Sync': 10120, 'Low': 330, 'High': 980, 'Data': '3602BB', 'RfKey': 12}})
+
+        self.assertEqual((False, True), (self.value('dev1.rf12_false'), self.value('dev1.rf12')))
+
 
 class TestLights(MessageTestBase):
     def test_dimmer_and_white_0_are_set(self):
