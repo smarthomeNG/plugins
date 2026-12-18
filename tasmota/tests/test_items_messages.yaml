@@ -1,0 +1,48 @@
+dev1:
+    power:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_attr: relay
+    rf16:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_attr: rf_key
+        tasmota_rf_details: '16=true'
+    rf15:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_attr: rf_key
+        tasmota_rf_details: '15=false'
+    dimmer:
+        type: num
+        tasmota_topic: dev1
+        tasmota_attr: dimmer
+    white:
+        type: num
+        tasmota_topic: dev1
+        tasmota_attr: white
+    window:
+        type: num
+        tasmota_topic: dev1
+        tasmota_zb_device: Fenster_01
+        tasmota_zb_attr: contact
+    rf14_unknown:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_attr: rf_key
+        tasmota_rf_details: '14=sometimes'
+    rf14:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_attr: rf_key
+        tasmota_rf_details: '14=true'
+    rf12_false:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_attr: rf_key
+        tasmota_rf_details: '12=false'
+    rf12:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_attr: rf_key
+        tasmota_rf_details: '12'
