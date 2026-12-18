@@ -239,7 +239,7 @@ class DatabaseAddOn(SmartPlugin):
                     timeframe = translate_timeframe(db_addon_fct_vars[1])
                     func = db_addon_fct_vars[2] if db_addon_fct_vars[2] in ALLOWED_MINMAX_FUNCS else None
                     start = end = 0
-                    mandatory_params = [func, timeframe, start, end]
+                    mandatory_params = {'func': func, 'timeframe': timeframe, 'start': start, 'end': end}
 
                 # handle functions of sub_cat 'last' like 'minmax_last' in format 'minmax_last_timedelta|timeframe_function' like 'minmax_last_24h_max'
                 elif db_addon_fct_sub_cat == 'last':
@@ -248,14 +248,14 @@ class DatabaseAddOn(SmartPlugin):
                     start = to_int(start)
                     timeframe = translate_timeframe(timeframe)
                     end = 0
-                    mandatory_params = [func, timeframe, start, end]
+                    mandatory_params = {'func': func, 'timeframe': timeframe, 'start': start, 'end': end}
 
                 # handle functions of sub_cat 'timeframe' like 'min/max/avg' in format 'minmax_timeframe_timedelta_func' like 'minmax_heute_minus2_max'
                 elif db_addon_fct_sub_cat == 'timeframe':
                     func = db_addon_fct_vars[3]  # min, max, avg
                     timeframe = translate_timeframe(db_addon_fct_vars[1])  # day, week, month, year
                     start = end = to_int(split_sting_letters_numbers(db_addon_fct_vars[2])[1])
-                    mandatory_params = [func, timeframe, start, end]
+                    mandatory_params = {'func': func, 'timeframe': timeframe, 'start': start, 'end': end}
 
             # handle all functions of cat 'zaehlerstand'
             elif db_addon_fct_cat == 'zaehler':
@@ -264,7 +264,7 @@ class DatabaseAddOn(SmartPlugin):
                     func = 'last'
                     timeframe = translate_timeframe(db_addon_fct_vars[1])
                     start = end = to_int(split_sting_letters_numbers(db_addon_fct_vars[2])[1])
-                    mandatory_params = [func, timeframe, start, end]
+                    mandatory_params = {'func': func, 'timeframe': timeframe, 'start': start, 'end': end}
 
             # handle all functions of cat 'verbrauch'
             elif db_addon_fct_cat == 'verbrauch':
@@ -275,7 +275,7 @@ class DatabaseAddOn(SmartPlugin):
                     timeframe = translate_timeframe(db_addon_fct_vars[1])
                     end = 0
                     start = end + 1
-                    mandatory_params = [timeframe, start, end]
+                    mandatory_params = {'timeframe': timeframe, 'start': start, 'end': end}
 
                 # handle functions of sub_cat 'last' in format 'verbrauch_last_timedelta|timeframe' like 'verbrauch_last_24h'
                 elif db_addon_fct_sub_cat == 'last':
@@ -283,14 +283,14 @@ class DatabaseAddOn(SmartPlugin):
                     start = to_int(start)
                     timeframe = translate_timeframe(timeframe)
                     end = 0
-                    mandatory_params = [timeframe, start, end]
+                    mandatory_params = {'timeframe': timeframe, 'start': start, 'end': end}
 
                 # handle functions of sub_cat 'timeframe' in format 'verbrauch_timeframe_timedelta' like 'verbrauch_heute_minus2'
                 elif db_addon_fct_sub_cat == 'timeframe':
                     timeframe = translate_timeframe(db_addon_fct_vars[1])
                     end = to_int(split_sting_letters_numbers(db_addon_fct_vars[2])[1])
                     start = end + 1
-                    mandatory_params = [timeframe, start, end]
+                    mandatory_params = {'timeframe': timeframe, 'start': start, 'end': end}
 
                 # handle functions of sub_cat 'rolling' in format 'verbrauch_rolling_window_timeframe_timedelta' like 'verbrauch_rolling_12m_woche_minus1'
                 elif db_addon_fct_sub_cat == 'rolling':
@@ -302,13 +302,13 @@ class DatabaseAddOn(SmartPlugin):
                     end = to_int(split_sting_letters_numbers(db_addon_fct_vars[4])[1])
                     if window_dur in ALLOWED_QUERY_TIMEFRAMES and window_inc and timeframe and end:
                         start = to_int(timeframe_to_timeframe(timeframe, window_dur) * window_inc) + end
-                    mandatory_params = [func, timeframe, start, end]
+                    mandatory_params = {'func': func, 'timeframe': timeframe, 'start': start, 'end': end}
 
                 # handle functions of sub_cat 'jahrzeit' in format 'verbrauch_jahreszeitraum_timedelta' like 'verbrauch_jahreszeitraum_minus1'
                 elif db_addon_fct_sub_cat == 'jahrzeit':
                     timeframe = translate_timeframe(db_addon_fct_vars[1])  # day, week, month, year
                     timedelta = to_int(split_sting_letters_numbers(db_addon_fct_vars[2])[1])
-                    mandatory_params = [timeframe, timedelta]
+                    mandatory_params = {'timeframe': timeframe, 'timedelta': timedelta}
 
             # handle all functions of cat 'tagesmittel'
             elif db_addon_fct_cat == 'tagesmittel':
@@ -316,14 +316,19 @@ class DatabaseAddOn(SmartPlugin):
                 if db_addon_fct_sub_cat == 'onchange':
                     timeframe = translate_timeframe(db_addon_fct_vars[1])
                     start = end = 0
-                    mandatory_params = [timeframe, start, end]
+                    mandatory_params = {'timeframe': timeframe, 'start': start, 'end': end}
 
                 # handle functions of sub_cat 'timeframe' like 'tagesmitteltemperatur_timeframe_timedelta' like 'tagesmitteltemperatur_heute_minus1'
                 elif db_addon_fct_sub_cat == 'timeframe':
                     timeframe = translate_timeframe(db_addon_fct_vars[1])
                     start = end = to_int(split_sting_letters_numbers(db_addon_fct_vars[2])[1])
                     data_con_func = 'first_hour_avg_day'
-                    mandatory_params = [timeframe, start, end, data_con_func]
+                    mandatory_params = {
+                        'timeframe': timeframe,
+                        'start': start,
+                        'end': end,
+                        'data_con_func': data_con_func,
+                    }
 
             # handle all functions of cat 'serie'
             elif db_addon_fct_cat == 'serie':
@@ -335,7 +340,13 @@ class DatabaseAddOn(SmartPlugin):
                     start = to_int(start)
                     group = translate_timeframe(group)
                     end = 0
-                    mandatory_params = [func, timeframe, start, end, group]
+                    mandatory_params = {
+                        'func': func,
+                        'timeframe': timeframe,
+                        'start': start,
+                        'end': end,
+                        'group': group,
+                    }
 
                 # handle functions of sub_cat 'zaehler' in format 'serie_zaehlerstand_timeframe_start|group' like 'serie_zaehlerstand_tag_30d'
                 elif db_addon_fct_sub_cat == 'zaehler':
@@ -343,7 +354,7 @@ class DatabaseAddOn(SmartPlugin):
                     start, group = split_sting_letters_numbers(db_addon_fct_vars[3])
                     start = to_int(start)
                     group = translate_timeframe(group)
-                    mandatory_params = [timeframe, start, group]
+                    mandatory_params = {'timeframe': timeframe, 'start': start, 'group': group}
 
                 # handle functions of sub_cat 'verbrauch' in format 'serie_verbrauch_timeframe_start|group' like 'serie_verbrauch_tag_30d'
                 elif db_addon_fct_sub_cat == 'verbrauch':
@@ -351,7 +362,7 @@ class DatabaseAddOn(SmartPlugin):
                     start, group = split_sting_letters_numbers(db_addon_fct_vars[3])
                     start = to_int(start)
                     group = translate_timeframe(group)
-                    mandatory_params = [timeframe, start, group]
+                    mandatory_params = {'timeframe': timeframe, 'start': start, 'group': group}
 
                 # handle functions of sub_cat 'summe' in format 'serie_xxsumme_timeframe_count|group' like serie_waermesumme_monat_24m
                 elif db_addon_fct_sub_cat == 'summe':
@@ -362,7 +373,14 @@ class DatabaseAddOn(SmartPlugin):
                     end = 0
                     group = 'day'
                     group2 = 'month'
-                    mandatory_params = [func, timeframe, start, end, group, group2]
+                    mandatory_params = {
+                        'func': func,
+                        'timeframe': timeframe,
+                        'start': start,
+                        'end': end,
+                        'group': group,
+                        'group2': group2,
+                    }
 
                 # handle functions of sub_cat 'mittel_d' in format 'serie_tagesmittelwert_count|group' like 'serie_tagesmittelwert_0d' => Tagesmittelwert der letzten 0 Tage (also heute)
                 elif db_addon_fct_sub_cat == 'mittel_d':
@@ -372,7 +390,13 @@ class DatabaseAddOn(SmartPlugin):
                     start = to_int(start)
                     group = translate_timeframe(group)
                     end = 0
-                    mandatory_params = [func, timeframe, start, end, group]
+                    mandatory_params = {
+                        'func': func,
+                        'timeframe': timeframe,
+                        'start': start,
+                        'end': end,
+                        'group': group,
+                    }
 
                 # handle functions of sub_cat 'mittel_h' in format 'serie_tagesmittelwert_group2_count|group' like 'serie_tagesmittelwert_stunde_0d' => Stundenmittelwerte der letzten 0 Tage (also heute)
                 elif db_addon_fct_sub_cat == 'mittel_h':
@@ -383,7 +407,14 @@ class DatabaseAddOn(SmartPlugin):
                     start, group2 = split_sting_letters_numbers(db_addon_fct_vars[3])
                     start = to_int(start)
                     group2 = translate_timeframe(group2)
-                    mandatory_params = [func, timeframe, start, end, group, group2]
+                    mandatory_params = {
+                        'func': func,
+                        'timeframe': timeframe,
+                        'start': start,
+                        'end': end,
+                        'group': group,
+                        'group2': group2,
+                    }
 
                 # handle functions of sub_cat 'mittel_h1' in format 'serie_tagesmittelwert_stunde_start_end|group' like 'serie_tagesmittelwert_stunde_30_0d' => Stundenmittelwerte von vor 30 Tagen bis vor 0 Tagen (also heute)
                 elif db_addon_fct_sub_cat == 'mittel_h1':
@@ -392,7 +423,12 @@ class DatabaseAddOn(SmartPlugin):
                     end, timeframe = split_sting_letters_numbers(db_addon_fct_vars[4])
                     end = to_int(end)
                     timeframe = translate_timeframe(timeframe)
-                    mandatory_params = [timeframe, data_con_func, start, end]
+                    mandatory_params = {
+                        'timeframe': timeframe,
+                        'data_con_func': data_con_func,
+                        'start': start,
+                        'end': end,
+                    }
 
                 # handle functions of sub_cat 'mittel_d_h' in format 'serie_tagesmittelwert_tag_stunde_end|group' like 'serie_tagesmittelwert_tag_stunde_30d' => Tagesmittelwert auf Basis des Mittelwerts pro Stunden für die letzten 30 Tage
                 elif db_addon_fct_sub_cat == 'mittel_d_h':
@@ -401,11 +437,16 @@ class DatabaseAddOn(SmartPlugin):
                     start, timeframe = split_sting_letters_numbers(db_addon_fct_vars[4])
                     start = to_int(start)
                     timeframe = translate_timeframe(timeframe)
-                    mandatory_params = [timeframe, data_con_func, start, end]
+                    mandatory_params = {
+                        'timeframe': timeframe,
+                        'data_con_func': data_con_func,
+                        'start': start,
+                        'end': end,
+                    }
 
             # handle functions of cat 'generic'
             elif db_addon_fct_cat == 'gen':
-                mandatory_params = []
+                mandatory_params = {}
 
             if mandatory_params is None:
                 self.logger.warning(
@@ -413,17 +454,10 @@ class DatabaseAddOn(SmartPlugin):
                 )
                 return None
 
-            if None in mandatory_params:
-                missing_params = [
-                    attr
-                    for attr, val in zip(
-                        ['func', 'timeframe', 'timedelta', 'start', 'end', 'group', 'group2', 'data_con_func'],
-                        mandatory_params,
-                    )
-                    if val is None
-                ]
+            missing_params = [name for name, value in mandatory_params.items() if value is None]
+            if missing_params:
                 self.logger.warning(
-                    f"Missing mandatory parameters for {db_addon_fct} at Item '{item.property.path}'. mandatory parameters={', '.join(missing_params)}"
+                    f"Missing mandatory parameters for {db_addon_fct} at Item '{item.property.path}': {', '.join(missing_params)}"
                 )
                 return None
 

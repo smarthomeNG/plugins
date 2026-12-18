@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """db_addon's parse_item: the query parameters and value filters it derives from the item attributes."""
 
+from unittest import mock
+
 from plugins.database.tests.base import TestDatabaseBase
+from plugins.db_addon import ITEM_ATTRIBUTES
 from plugins.db_addon.tests.base import addon_for, get_item
 
 
@@ -62,3 +65,16 @@ class TestParseItem(TestDatabaseBase):
 
         self.assertEqual({}, config)
         self.assertIn("Parameter 'func'=median of item", '\n'.join(logs.output))
+
+    def test_missing_parameter_warning_names_the_missing_parameter(self):
+        # an attribute of sub_cat 'onchange' whose timeframe does not translate
+        unknown_timeframe = dict(ITEM_ATTRIBUTES['db_addon_fct']['verbrauch_heute'])
+        with (
+            mock.patch.dict(ITEM_ATTRIBUTES['db_addon_fct'], {'verbrauch_gestern': unknown_timeframe}),
+            self.assertLogs(self.addon.logger, 'WARNING') as logs,
+        ):
+            config = self.parsed('main.str', 'verbrauch_gestern')
+
+        self.assertEqual({}, config)
+        self.assertIn('Missing mandatory parameters for verbrauch_gestern', '\n'.join(logs.output))
+        self.assertIn(': timeframe', '\n'.join(logs.output))
