@@ -1512,13 +1512,14 @@ class Tasmota(MqttPlugin):
         if not isinstance(payload, dict):
             return
 
-        raw_signal = payload.get('Signal')
+        # the signal is negative (dBm), e.g. -75
+        try:
+            wifi_signal = int(payload['Signal'])
+        except (KeyError, TypeError, ValueError):
+            return
 
-        if isinstance(raw_signal, (int, str)) and str(raw_signal).isdigit():
-            wifi_signal = int(raw_signal)
-
-            if device in self.tasmota_devices:
-                self.tasmota_devices[device]['wifi_signal'] = wifi_signal
+        if device in self.tasmota_devices:
+            self.tasmota_devices[device]['wifi_signal'] = wifi_signal
 
     def _handle_setting(self, device: str, payload: dict) -> None:
         """

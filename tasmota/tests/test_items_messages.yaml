@@ -1,0 +1,5 @@
+dev1:
+    power:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_attr: relay
