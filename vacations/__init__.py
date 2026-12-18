@@ -32,7 +32,8 @@ class Vacations(SmartPlugin):
     Retrieves the German school vacations.
     """
 
-    PLUGIN_VERSION = '1.0.3'
+    PLUGIN_VERSION = '1.0.4'
+    ALLOW_MULTIINSTANCE = False
     ALLOWED_PROVINCES = ['BW', 'BY', 'BE', 'BB', 'HB', 'HH', 'HE', 'MV', 'NI', 'NW', 'RP', 'SL', 'SN', 'ST', 'SH', 'TH']
 
     def __init__(self, sh, *args, **kwargs):
@@ -69,7 +70,13 @@ class Vacations(SmartPlugin):
         try:
             new_vacations = ferien.all_vacations()
         except Exception as e:
-            self.logger.error('An exception occurred when calling "all_vacations()" in ferien_api library: %s' % e)
+            message = str(e).rstrip()
+            if isinstance(e, RuntimeError) and message.startswith('ferien-api.de failed with http code = '):
+                message = message.removesuffix('\nError:').rstrip()
+            self.logger.error(
+                'An exception occurred when calling "all_vacations()" in ferien_api library: %s',
+                message or type(e).__name__,
+            )
             return
         if new_vacations is not None:
             for province_code in self._province_codes:
