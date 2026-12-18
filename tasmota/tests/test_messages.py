@@ -150,6 +150,13 @@ class TestStatus0OfUnknownDevice(MessageTestBase):
         device = self.tasmota.tasmota_devices['dev9']
         self.assertEqual(('interviewed', '192.168.2.33'), (device['status'], device.get('ip')))
 
+    def test_device_first_seen_by_its_lwt_takes_the_interview_data(self):
+        self.tasmota.on_mqtt_lwt_message('tele/dev9/LWT', True, 0, False)
+        self.status0({**STATUS0, 'Status': {**STATUS0['Status'], 'Topic': 'dev9'}}, topic='dev9')
+
+        device = self.tasmota.tasmota_devices['dev9']
+        self.assertEqual(('192.168.2.33', '14.4.1'), (device.get('ip'), device.get('fw_ver')))
+
 
 class TestCapabilities(MessageTestBase):
     def test_capability_of_a_device_is_its_own(self):
