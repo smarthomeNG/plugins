@@ -40,7 +40,7 @@ class Shelly(MqttPlugin):
     the update functions for the items
     """
 
-    PLUGIN_VERSION = '2.1.1'
+    PLUGIN_VERSION = '2.2.0'
 
     def __init__(self, sh):
         """
@@ -1276,6 +1276,8 @@ class Shelly(MqttPlugin):
 
             elif property == 'charger':
                 self.update_items_from_status(shelly_id, 'sensor', property, sub_property)
+            elif property in ['flood', 'rain_sensor']:
+                self.update_items_from_status(shelly_id, 'sensor', property, sub_property, 'info')
             elif property == 'bat':
                 self.update_items_from_status(shelly_id, 'sensor', 'battery', sub_property['value'], 'info')
                 self.update_items_from_status(shelly_id, 'sensor', 'voltage', sub_property['voltage'], 'info')
@@ -1471,6 +1473,7 @@ class Shelly(MqttPlugin):
                 'vibration',
                 'lux',
                 'illumination',
+                'flood',
                 'battery',
                 'error',
                 'charger',
