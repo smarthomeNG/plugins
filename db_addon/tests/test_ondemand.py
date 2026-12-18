@@ -40,6 +40,15 @@ class TestHandleOndemand(TestDatabaseBase):
                 value = self.ondemand(fct, 'serie', sub_cat, _query_item=mock.Mock(return_value=SERIES))
                 self.assertEqual(SERIES, value)
 
+    def test_value_list_series_items_get_the_value_list(self):
+        for fct, sub_cat in (
+            ('serie_tagesmittelwert_stunde_30_0d', 'mittel_h1'),
+            ('serie_tagesmittelwert_tag_stunde_30d', 'mittel_d_h'),
+        ):
+            with self.subTest(sub_cat=sub_cat):
+                value = self.ondemand(fct, 'serie', sub_cat, _prepare_value_list=mock.Mock(return_value=SERIES))
+                self.assertEqual(SERIES, value)
+
     def test_query_series_item_without_data_gets_an_empty_series(self):
         value = self.ondemand(
             'serie_minmax_monat_min_15m', 'serie', 'minmax', _query_item=mock.Mock(return_value=[[0, 0]])

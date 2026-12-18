@@ -1206,8 +1206,8 @@ class DatabaseAddOn(SmartPlugin):
             elif db_addon_fct_sub_cat == 'zaehler':
                 result = self._handle_zaehlerstand_serie(params)
 
-            # handle items of sub_category 'mittel_h1' and 'mittel_h_d' like 'serie_tagesmittelwert_stunde_30_0d' and 'serie_tagesmittelwert_tag_stunde_30d'
-            elif db_addon_fct_sub_cat in ['mittel_h1', 'mittel_h_d']:
+            # handle items of sub_category 'mittel_h1' and 'mittel_d_h' like 'serie_tagesmittelwert_stunde_30_0d' and 'serie_tagesmittelwert_tag_stunde_30d'
+            elif db_addon_fct_sub_cat in ['mittel_h1', 'mittel_d_h']:
                 result = self._prepare_value_list(**params)
 
             # handle items of sub_category 'minmax', 'summe', 'mittel_d' and 'mittel_h' like 'serie_minmax_monat_min_15m',
