@@ -135,7 +135,7 @@ class AVM(SmartPlugin):
     Main class of the Plugin. Does all plugin specific stuff
     """
 
-    PLUGIN_VERSION = '2.2.6'
+    PLUGIN_VERSION = '2.2.7'
 
     # ToDo: FritzHome.handle_updated_item: implement 'saturation'
     # ToDo: FritzHome.handle_updated_item: implement 'unmapped_hue'
@@ -746,7 +746,7 @@ class AVM(SmartPlugin):
         return self.fritz_device.get_hosts_dict(only_active) if self.fritz_device else None
 
     @NoAttributeError
-    def get_host_vpn(self, mac_address: str = None, vpn_identifier: str = None):
+    def get_host_vpn(self, mac_address: str | None = None, vpn_identifier: str | None = None):
         if not self.fritz_device:
             return None
         return self.fritz_device.get_host_vpn(mac_address=mac_address, vpn_identifier=vpn_identifier)
@@ -1671,7 +1671,12 @@ class FritzDevice:
             return data
         elif out_argument:
             try:
-                return data.get(out_argument)
+                get_value = getattr(data, 'get', None)
+                if callable(get_value):
+                    return get_value(out_argument)
+                self.logger.warning(
+                    f"Poll data from TR064 Client returned unexpected response type '{type(data).__name__}'"
+                )
             except Exception as e:
                 self.logger.warning(f"Poll data from TR064 Client caused Error '{e}'")
         else:
@@ -2322,7 +2327,9 @@ class FritzDevice:
 
         return hosts_dict
 
-    def get_host_vpn(self, index: str = None, mac_address: str = None, vpn_identifier: str = None) -> bool:
+    def get_host_vpn(
+        self, index: str | None = None, mac_address: str | None = None, vpn_identifier: str | None = None
+    ) -> bool:
         """Returns whether a host identified by name or MAC is active via VPN."""
         if not self.is_fritzbox():
             return False
@@ -2424,7 +2431,8 @@ class FritzDevice:
         """
 
         try:
-            return len(self.get_hosts_dict(only_active))
+            hosts = self.get_hosts_dict(only_active)
+            return len(hosts) if hosts is not None else 0
         except TypeError:
             return 0
 
