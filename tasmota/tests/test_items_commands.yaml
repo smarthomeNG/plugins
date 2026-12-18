@@ -19,3 +19,12 @@ dev1:
         type: num
         tasmota_topic: dev1
         tasmota_attr: rf_key_send
+    white:
+        type: num
+        tasmota_topic: dev1
+        tasmota_attr: white
+    lamp_dimmer:
+        type: num
+        tasmota_topic: dev1
+        tasmota_zb_device: Lamp
+        tasmota_zb_attr: dimmer

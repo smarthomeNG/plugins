@@ -62,3 +62,11 @@ class TestNumbers(CommandTestBase):
 
     def test_float_rf_key_is_sent_as_int(self):
         self.assertEqual([('cmnd/dev1/RfKey3', 6)], self.change('dev1.rf_key_send', 3.0))
+
+    def test_value_below_min_0_is_limited(self):
+        self.assertEqual([('cmnd/dev1/White', 0)], self.change('dev1.white', -5))
+
+    def test_zigbee_value_below_min_0_is_limited(self):
+        self.assertEqual(
+            [('cmnd/dev1/ZbSend', {'Device': 'Lamp', 'Send': {'Dimmer': 0}})], self.change('dev1.lamp_dimmer', -5)
+        )

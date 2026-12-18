@@ -385,10 +385,10 @@ class Tasmota(MqttPlugin):
                     return
 
                 # check and correct if value is in allowed range
-                if min_value and value < min_value:
+                if min_value is not None and value < min_value:
                     self.logger.info(f'Commanded value for {tasmota_attr} below min value; set to allowed min value.')
                     value = min_value
-                elif max_value and value > max_value:
+                elif max_value is not None and value > max_value:
                     self.logger.info(f'Commanded value for {tasmota_attr} above max value; set to allowed max value.')
                     value = max_value
 
@@ -495,12 +495,12 @@ class Tasmota(MqttPlugin):
                 (send_cmd, bool_values, min_value, max_value, cluster, convert) = link[tasmota_zb_attr]
 
                 # check and correct if value is in allowed range
-                if min_value and value < min_value:
+                if min_value is not None and value < min_value:
                     self.logger.info(
                         f'Commanded value for {tasmota_zb_attr} below min value; set to allowed min value.'
                     )
                     value = min_value
-                elif max_value and value > max_value:
+                elif max_value is not None and value > max_value:
                     self.logger.info(
                         f'Commanded value for {tasmota_zb_attr} above max value; set to allowed max value.'
                     )
