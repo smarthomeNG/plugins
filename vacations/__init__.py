@@ -22,9 +22,64 @@
 
 import datetime
 import logging
-import ferien
+from dataclasses import dataclass
+from typing import Any
+
+import pytz
+import requests
 from lib.shtime import Shtime
 from lib.model.smartplugin import Modules, SmartPlugin, SmartPluginWebIf
+
+
+_PROVINCE_NAMES = {
+    'BW': 'Baden-Württemberg',
+    'BY': 'Bayern',
+    'BE': 'Berlin',
+    'BB': 'Brandenburg',
+    'HB': 'Bremen',
+    'HH': 'Hamburg',
+    'HE': 'Hessen',
+    'MV': 'Mecklenburg-Vorpommern',
+    'NI': 'Niedersachsen',
+    'NW': 'Nordrhein-Westfalen',
+    'RP': 'Rheinland-Pfalz',
+    'SL': 'Saarland',
+    'SN': 'Sachsen',
+    'ST': 'Sachsen-Anhalt',
+    'SH': 'Schleswig-Holstein',
+    'TH': 'Thüringen',
+}
+
+
+@dataclass
+class Vacation:
+    """A vacation with inclusive start and end datetimes.
+
+    :param start: First day at midnight in the Europe/Berlin timezone.
+    :param end: Last day at 23:59:59 in the Europe/Berlin timezone.
+    :param year: Year the vacation starts.
+    :param province_code: Two-letter German province code.
+    :param name: Vacation name.
+    :param slug: Vacation identifier.
+    """
+
+    start: datetime.datetime
+    end: datetime.datetime
+    year: int
+    province_code: str
+    name: str
+    slug: str
+
+    @property
+    def short_name(self) -> str:
+        """Return the vacation name without province or year."""
+        return self.name
+
+    @property
+    def full_name(self) -> str:
+        """Return the vacation name with its German province and year."""
+        name = self.short_name
+        return f'{name[:1].upper()}{name[1:]} {_PROVINCE_NAMES[self.province_code]} {self.year}'
 
 
 class Vacations(SmartPlugin):
@@ -32,16 +87,21 @@ class Vacations(SmartPlugin):
     Retrieves the German school vacations.
     """
 
-    PLUGIN_VERSION = '1.0.4'
+    PLUGIN_VERSION = '2.0.0'
     ALLOW_MULTIINSTANCE = False
-    ALLOWED_PROVINCES = ['BW', 'BY', 'BE', 'BB', 'HB', 'HH', 'HE', 'MV', 'NI', 'NW', 'RP', 'SL', 'SN', 'ST', 'SH', 'TH']
+    ALLOWED_PROVINCES = list(_PROVINCE_NAMES)
 
     def __init__(self, sh, *args, **kwargs):
         # Call init code of parent class (SmartPlugin or MqttPlugin)
         super().__init__()
 
         self._cycle = self.get_parameter_value('cycle')
-        self.shtime = Shtime.get_instance()
+        shtime = Shtime.get_instance()
+        if shtime is None:
+            self.logger.error('Cannot initialize vacations plugin: SmartHomeNG time service is unavailable')
+            self._init_complete = False
+            return
+        self.shtime: Shtime = shtime
         self._province_codes = self.ALLOWED_PROVINCES
         self._vacation_list = {}
         self._update_vacations()
@@ -68,22 +128,54 @@ class Vacations(SmartPlugin):
 
     def _update_vacations(self):
         try:
-            new_vacations = ferien.all_vacations()
-        except Exception as e:
-            message = str(e).rstrip()
-            if isinstance(e, RuntimeError) and message.startswith('ferien-api.de failed with http code = '):
-                message = message.removesuffix('\nError:').rstrip()
-            self.logger.error(
-                'An exception occurred when calling "all_vacations()" in ferien_api library: %s',
-                message or type(e).__name__,
-            )
+            new_vacations = self._fetch_api_vacations()
+        except (requests.RequestException, ValueError, TypeError, KeyError) as e:
+            self.logger.error('Failed to retrieve school vacations: %s', str(e).strip() or type(e).__name__)
             return
-        if new_vacations is not None:
-            for province_code in self._province_codes:
-                self._vacation_list[province_code] = []
-            for v in new_vacations:
-                self._vacation_list[v.state_code].append(v)
-        return
+
+        vacation_list = {province_code: [] for province_code in self._province_codes}
+        for vacation in new_vacations:
+            if vacation.province_code not in vacation_list:
+                self.logger.error('Unexpected province code "%s" in vacation data', vacation.province_code)
+                return
+            vacation_list[vacation.province_code].append(vacation)
+        self._vacation_list.clear()
+        self._vacation_list.update(vacation_list)
+
+    def _fetch_api_vacations(self) -> list[Vacation]:
+        """Fetch all available years from Deutsche Schulferien API."""
+        base_url = 'https://schulferien-api.de'
+        response = requests.get(f'{base_url}/status', timeout=5)
+        response.raise_for_status()
+        years = response.json()['data']['availableYears']
+        if not isinstance(years, list) or not years or any(type(year) is not int for year in years):
+            raise ValueError('API returned an invalid list of available years')
+
+        vacations = []
+        for year in years:
+            response = requests.get(f'{base_url}/api/v2/{year}', timeout=5)
+            response.raise_for_status()
+            entries = response.json()
+            if not isinstance(entries, list):
+                raise ValueError(f'Expected a JSON list of vacations for year {year}')
+            vacations.extend(self._parse_api_vacation(entry) for entry in entries)
+        return vacations
+
+    def _parse_api_vacation(self, entry: dict[str, Any]) -> Vacation:
+        """Convert an API vacation entry to the attributes used by this plugin."""
+        start = datetime.datetime.fromisoformat(entry['start']).date()
+        end = datetime.datetime.fromisoformat(entry['end']).date()
+        if end < start:
+            raise ValueError('Vacation end date is before its start date')
+        timezone = pytz.timezone('Europe/Berlin')
+        return Vacation(
+            start=timezone.localize(datetime.datetime.combine(start, datetime.time.min)),
+            end=timezone.localize(datetime.datetime.combine(end, datetime.time(23, 59, 59))),
+            year=int(entry['year']),
+            province_code=str(entry['stateCode']),
+            name=str(entry.get('name', 'none')),
+            slug=str(entry.get('slug', 'none')),
+        )
 
     def get_vacation_list(self):
         return self._vacation_list
@@ -93,27 +185,30 @@ class Vacations(SmartPlugin):
 
     def get_vacation(self, date_str=None, province=None):
         if province is None:
-            if self.shtime.config.get('location', None).get('country').lower() not in ['de', 'germany']:
+            config = self.shtime.config
+            location = config.get('location') if isinstance(config, dict) else None
+            if not isinstance(location, dict):
+                self.logger.error('No location configured in etc/holidays.yaml')
+                return
+            country = location.get('country')
+            if not isinstance(country, str) or country.lower() not in ['de', 'germany']:
+                self.logger.error('The SmartHomeNG country "%s" not supported by vacations plugin', country)
+                return
+            province = location.get('province')
+            if province is None:
                 self.logger.error(
-                    'The SmartHomeNG country "%s" not supported by vacations plugin'
-                    % self.shtime.config.get('location', None).get('country')
+                    'No province configured in etc/holidays.yaml. Please set country to DE and province value to one of '
+                    'those supported by this plugin: BW, BY, BE, BB, HB, HH, HE, MV, NI, NW, RP, SL, SN, ST, SH, TH '
                 )
                 return
-            else:
-                province = self.shtime.config.get('location', None).get('province')
-                if province is None:
-                    self.logger.error(
-                        'No province configured in etc/holidays.yaml. Please set country to DE and province value to one of '
-                        'those supported by this plugin: BW, BY, BE, BB, HB, HH, HE, MV, NI, NW, RP, SL, SN, ST, SH, TH '
-                    )
-                    return
-                elif province not in self._province_codes:
-                    self.logger.error(
-                        'Province %s is not available in this plugin. Please ensure you are using one of the following provinces: '
-                        'BW, BY, BE, BB, HB, HH, HE, MV, NI, NW, RP, SL, SN, ST, SH, TH. Not specifying the parameter will use '
-                        'the province configuration of your SmartHomeNG instance in etc/holidays.yaml.'
-                    )
-                    return
+            elif province not in self._province_codes:
+                self.logger.error(
+                    'Province %s is not available in this plugin. Please ensure you are using one of the following provinces: '
+                    'BW, BY, BE, BB, HB, HH, HE, MV, NI, NW, RP, SL, SN, ST, SH, TH. Not specifying the parameter will use '
+                    'the province configuration of your SmartHomeNG instance in etc/holidays.yaml.',
+                    province,
+                )
+                return
 
         if date_str is not None:
             date = self.shtime.datetime_transform(date_str)
@@ -142,7 +237,7 @@ class Vacations(SmartPlugin):
     def get_vacation_name(self, date_str=None, province=None):
         v = self.get_vacation(date_str, province)
         if v is not None:
-            return v.name.capitalize()
+            return v.short_name.capitalize()
         else:
             return ''
 
@@ -152,10 +247,8 @@ class Vacations(SmartPlugin):
 
         This method is only needed if the plugin is implementing a web interface
         """
-        try:
-            self.mod_http = Modules.get_instance().get_module('http')  # try/except to handle disabled http module
-        except Exception:
-            self.mod_http = None
+        modules = Modules.get_instance()
+        self.mod_http = modules.get_module('http') if modules is not None else None
         if self.mod_http is None:
             self.logger.error("Plugin '{}': Not initializing the web interface".format(self.get_shortname()))
             return False

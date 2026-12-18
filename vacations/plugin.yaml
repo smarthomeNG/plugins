@@ -12,7 +12,7 @@ plugin:
     documentation: 'http://smarthomeng.de/user/plugins_doc/config/vacations.html'   # url of documentation (wiki) page
     support: 'https://knx-user-forum.de/forum/supportforen/smarthome-py/1443788-support-thread-f%C3%BCr-das-vacations-plugin'
 
-    version: 1.0.4                 # Plugin version
+    version: 2.0.0                 # Plugin version
     sh_minversion: '1.6'             # minimum shNG version to use this plugin
 #    sh_maxversion:                # maximum shNG version to use this plugin (leave empty if latest)
     multi_instance: False          # plugin supports multi instance
@@ -28,7 +28,6 @@ parameters:
         description:
             de: Zeitabstand in Sekunden in dem neue Daten abgerufen werden
             en: Timeperiod in seconds in which new dta should be polled
-
 item_attributes: NONE
     # Definition of item attributes defined by this plugin
 
@@ -44,8 +43,8 @@ plugin_functions:
     get_vacation:
         type: foo
         description:
-            de: "Gibt ein \"Vacation\" Objekt (siehe https://pypi.org/project/ferien-api/), zu einem Datum zurück (aktuelles Datum, falls der Parameter leer gelassen wird)."
-            en: "Returns a \"Vacation\" object (see https://pypi.org/project/ferien-api/) to a given date (Default, if parameter is left empty: now())."
+            de: "Gibt ein Vacation-Objekt mit start, end, year, province_code, name, short_name, full_name und slug zu einem Datum zurück (aktuelles Datum, falls der Parameter leer gelassen wird)."
+            en: "Returns a Vacation object with start, end, year, province_code, name, short_name, full_name and slug for a given date (default: now())."
         parameters:
             date:
                 type: str

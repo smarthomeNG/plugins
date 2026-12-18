@@ -5,6 +5,22 @@
 {% set tab1title = _('Ferienüberblick') %}
 {% set tab2title = _('Plugin-API') %}
 
+{% block pluginstyles %}
+<style>
+    #myTab .nav-link {
+        color: var(--text-muted);
+    }
+    #myTab .nav-link.active,
+    #myTab .nav-link:hover,
+    #myTab .nav-link:focus-visible {
+        color: var(--text-primary);
+    }
+    #myTab .nav-link.active {
+        font-weight: bold;
+    }
+</style>
+{% endblock %}
+
 {% block headtable %}
 <table class="table table-striped table-hover">
 	<tbody>
@@ -26,9 +42,16 @@
 {% endblock %}
 
 {% block bodytab1 %}
+{% set today = p.shtime.today() %}
 <div class="table-responsive" style="margin-left: 2px; margin-right: 2px; height: 1000px;" class="row">
 	<div class="col-sm-12 pt-3">
         <ul class="nav nav-tabs" id="myTab" role="tablist">
+            <li class="nav-item d-flex align-items-center me-2" role="presentation">
+                <label for="vacation-year-filter" class="visually-hidden">{{ _('Jahr') }}</label>
+                <select id="vacation-year-filter" class="form-select form-select-sm" style="width: 9rem;">
+                    <option value="">{{ _('Alle Jahre') }}</option>
+                </select>
+            </li>
             {% for province in p.get_province_codes() %}
             <li class="nav-item">
                 <a class="nav-link
@@ -38,12 +61,12 @@
                 {% elif p.shtime.config.get('location', None).get('province') not in p.get_province_codes() and loop.index == 1 %}
                 active
                 {% endif %}"
-                id="{{ province }}-tab" data-toggle="tab" href="#{{ province }}" role="tab"
+                id="{{ province }}-tab" data-bs-toggle="tab" data-bs-target="#{{ province }}" role="tab"
                 aria-controls="{{ province }}" aria-selected="true">{{ _(province) }}</a>
             </li>
             {% endfor %}
         </ul>
-        <div class="tab-content" id="myTabContent" style="top: 100px;">
+        <div class="tab-content" id="myTabContent" style="position: static; width: auto;">
             {% for province in p.get_province_codes() %}
                 <div class="tab-pane fade
                     {% if p.shtime.config.get('location', None).get('province') in p.get_province_codes()
@@ -68,9 +91,9 @@
                         </thead>
                         <tbody>
                             {% for v in p.get_vacation_list()[province]|sort(attribute='start', reverse = True) %}
-                                <tr>
-                                    <td class="py-1">{{ v.name.title() }}</td>
-                                    <td class="py-1">{{ _(v.state_code) }} ({{ v.state_code }})</td>
+                                <tr data-year="{{ v.year }}"{% if v.start.date() <= today <= v.end.date() %} class="table-success"{% endif %}>
+                                    <td class="py-1">{{ v.full_name }}</td>
+                                    <td class="py-1">{{ _(v.province_code) }} ({{ v.province_code }})</td>
                                     <td class="py-1">{{ v.year }}</td>
                                     <td class="py-1">{{ v.start.strftime('%d.%m.%Y') }}</td>
                                     <td class="py-1">{{ v.end.strftime('%d.%m.%Y') }}</td>
@@ -84,7 +107,21 @@
         </div>
     </div>
 </div>
-
+<script>
+    (() => {
+        const filter = document.getElementById('vacation-year-filter');
+        const rows = document.querySelectorAll('#myTabContent tbody tr[data-year]');
+        const years = [...new Set(Array.from(rows, row => row.dataset.year))].sort((a, b) => Number(b) - Number(a));
+        for (const year of years) {
+            filter.add(new Option(year, year));
+        }
+        filter.addEventListener('change', () => {
+            rows.forEach(row => {
+                row.hidden = filter.value !== '' && row.dataset.year !== filter.value;
+            });
+        });
+    })();
+</script>
 {% endblock %}
 {% block bodytab2 %}
     <div class="container ml-1 pl-1 mr-1 pr-1 pt-3">
