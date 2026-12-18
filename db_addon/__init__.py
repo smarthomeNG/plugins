@@ -1804,7 +1804,8 @@ class DatabaseAddOn(SmartPlugin):
         if count:
             start = end + count
 
-        if item and start and end:
+        # start None queries from the oldest entry, end 0 up to today
+        if item:
             return self._query_item(
                 func=func,
                 database_item=item,
