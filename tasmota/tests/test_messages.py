@@ -192,3 +192,14 @@ class TestInfoMessages(MessageTestBase):
         )
 
         self.assertEqual('192.168.2.25', self.tasmota.tasmota_devices['dev1']['ip'])
+
+
+class TestDeviceOffline(MessageTestBase):
+    def test_offline_zigbee_bridge_stays_the_zigbee_bridge(self):
+        self.tasmota.tasmota_devices['dev1']['zigbee']['status'] = 'discovered'
+        self.result({'Dimmer': 40})
+
+        self.tasmota._set_device_offline('dev1')
+
+        self.assertEqual('dev1', self.tasmota.get_tasmota_device_w_zigbee())
+        self.assertEqual({}, self.tasmota.tasmota_devices['dev1']['lights'])
