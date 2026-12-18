@@ -1,0 +1,44 @@
+"""
+Item changes in SmartHomeNG, as the plugin publishes them as commands to tasmota devices.
+"""
+
+import os
+from unittest import mock
+
+from .base import TasmotaTestBase
+
+
+class CommandTestBase(TasmotaTestBase):
+    ITEMS_FILE = os.path.join(os.path.dirname(__file__), 'test_items_commands.yaml')
+
+    def setUp(self):
+        self.tasmota = self.plugin()
+        self.published = mock.patch.object(self.tasmota, 'publish_topic').start()
+        self.addCleanup(mock.patch.stopall)
+
+    def change(self, path: str, value) -> list:
+        """Set the item at ``path`` to ``value`` from outside the plugin; the (topic, payload) published."""
+        item = self.item_at(path)
+        item(value, 'test')
+        self.tasmota.update_item(item, caller='test')
+        return [call.args[:2] for call in self.published.call_args_list]
+
+
+class TestRfSend(CommandTestBase):
+    def test_rf_data_is_sent_as_backlog(self):
+        published = self.change('dev1.rf_send', {'RfSync': 12220, 'RfLow': 440, 'RfHigh': 1210, 'RfCode': '#F06104'})
+
+        self.assertEqual([('cmnd/dev1/Backlog', 'RfSync 12220; RfLow 440; RfHigh 1210; RfCode #F06104')], published)
+
+    def test_rf_code_with_hash_is_sent_with_one(self):
+        published = self.change('dev1.rf_send', {'rfsync': 12220, 'rflow': 440, 'rfhigh': 1210, 'rfcode': '#F06104'})
+
+        self.assertEqual([('cmnd/dev1/Backlog', 'RfSync 12220; RfLow 440; RfHigh 1210; RfCode #F06104')], published)
+
+    def test_rf_code_without_hash_is_sent_with_one(self):
+        published = self.change('dev1.rf_send', {'rfsync': 12220, 'rflow': 440, 'rfhigh': 1210, 'rfcode': 'F06104'})
+
+        self.assertEqual([('cmnd/dev1/Backlog', 'RfSync 12220; RfLow 440; RfHigh 1210; RfCode #F06104')], published)
+
+    def test_incomplete_rf_data_is_not_sent(self):
+        self.assertEqual([], self.change('dev1.rf_send', {'RfSync': 12220}))

@@ -1,0 +1,5 @@
+dev1:
+    rf_send:
+        type: dict
+        tasmota_topic: dev1
+        tasmota_attr: rf_send

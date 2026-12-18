@@ -406,10 +406,11 @@ class Tasmota(MqttPlugin):
                     # Input: {'RfSync': 12220, 'RfLow': 440, 'RfHigh': 1210, 'RfCode':'#F06104'}  / Output: "RfSync 12220; RfLow 440; RfHigh 1210; RfCode #F06104"
                     rf_cmd = {k.lower(): v for k, v in value.items()}
                     if all(k in rf_cmd for k in [x.lower() for x in self.RF_MSG]):
-                        value = f'RfSync {value["rfsync"]}; RfLow {value["rflow"]}; RfHigh {value["rfhigh"]}; RfCode #{value["rfcode"]}'
+                        rf_code = str(rf_cmd['rfcode']).lstrip('#')  # given with or without '#'
+                        value = f'RfSync {rf_cmd["rfsync"]}; RfLow {rf_cmd["rflow"]}; RfHigh {rf_cmd["rfhigh"]}; RfCode #{rf_code}'
                     else:
                         self.logger.debug(
-                            f"rf_send received but not with correct content; expected content is: {'RfSync': 12220, 'RfLow': 440, 'RfHigh': 1210, 'RfCode':'#F06104'}"
+                            "rf_send received but not with correct content; expected content is: {'RfSync': 12220, 'RfLow': 440, 'RfHigh': 1210, 'RfCode': '#F06104'}"
                         )
                         return
 
