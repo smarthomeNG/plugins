@@ -8,3 +8,8 @@ dev1:
         tasmota_topic: dev1
         tasmota_attr: rf_key
         tasmota_rf_details: '16=true'
+    rf15:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_attr: rf_key
+        tasmota_rf_details: '15=false'

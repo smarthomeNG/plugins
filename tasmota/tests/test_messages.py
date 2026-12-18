@@ -51,3 +51,11 @@ class TestRf(MessageTestBase):
         self.result({'RfReceived': {'Sync': 10120, 'Low': 330, 'High': 980, 'Data': '3602B8', 'RfKey': 16}})
 
         self.assertIs(True, self.value('dev1.rf16'))
+
+    def test_rf_key_with_false_resets_its_item(self):
+        item = self.item_at('dev1.rf15')
+        item(True, 'test')
+
+        self.result({'RfReceived': {'Sync': 10120, 'Low': 330, 'High': 980, 'Data': '3602B9', 'RfKey': 15}})
+
+        self.assertIs(False, self.value('dev1.rf15'))

@@ -1744,7 +1744,7 @@ class Tasmota(MqttPlugin):
                 if tasmota_rf_key_param.lower() == 'true':
                     value = True
                 elif tasmota_rf_key_param.lower() == 'false':
-                    value = True
+                    value = False
                 elif tasmota_rf_key_param.lower() == 'toggle':
                     value = not item()
                 else:
