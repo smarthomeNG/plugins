@@ -51,7 +51,9 @@ für Gen1 Devices noch experimentell.
 
 Für Shelly Flood stehen in diesem Modus die Attribute ``flood`` und ``rain_sensor`` in der Gruppe ``sensor``
 zur Verfügung. ``flood`` wird sowohl über ``/sensor/flood`` als auch über ``/info`` aktualisiert;
-``rain_sensor`` wird aus ``/info`` gelesen.
+``rain_sensor`` wird aus ``/info`` gelesen und zeigt an, ob der Regenmodus aktiviert ist, nicht ob Wasser
+erkannt wurde. Im Regenmodus bleibt der Signalton aus und das Gerät meldet Änderungen der Wassererkennung.
+Der Struct ``shelly.shellyflood`` enthält ebenfalls ein ``rain_sensor``-Item für diesen Modus.
 
 Devices mit dem Gen2 und Gen3 API werden **ohne** Angabe von ``shelly_type`` konfiguriert. Die Information über den Typ des
 Devices erhält das Plugin vom Device.

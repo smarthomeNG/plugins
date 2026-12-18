@@ -367,6 +367,11 @@ item_structs:
             shelly_id: ..:.
             shelly_type: ..:.
             shelly_attr: battery
+        rain_sensor:
+            type: bool
+            shelly_id: ..:.
+            shelly_group: sensor
+            shelly_attr: rain_sensor
 
     shellytrv:
         name: WLAN Heizkörperthermostat (Shelly TRV), nur lesend

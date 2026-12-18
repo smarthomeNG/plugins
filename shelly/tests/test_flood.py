@@ -1,5 +1,12 @@
 """Shelly Flood Gen1 status handling."""
 
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from lib.config import parse
+from lib.item.item import Item
+from lib.shyaml import yaml_load
+
 from .base import ShellyTestBase
 
 FLOOD_ID = 'shellyflood-AABBCCDDEEFF'
@@ -40,3 +47,28 @@ class TestFloodStatus(ShellyTestBase):
                 )
                 self.assertEqual(self.alarm(), value)
                 self.assertEqual(self.rain_sensor(), not value)
+
+    def test_struct_rain_sensor_inherits_id_and_updates(self) -> None:
+        metadata = yaml_load(str(Path(__file__).resolve().parents[1] / 'plugin.yaml'), ordered=True)
+        assert metadata is not None
+        struct = metadata['item_structs']['shellyflood']
+        with TemporaryDirectory() as directory:
+            filename = Path(directory) / 'items.yaml'
+            filename.write_text(
+                'structured:\n    shelly_id: AABBCCDDEEFF\n    struct: shelly.shellyflood\n', encoding='utf-8'
+            )
+            config = parse(str(filename), parseitems=True, struct_dict={'shelly.shellyflood': struct})
+
+        items = self.sh.items
+        assert items is not None
+        parent = Item(self.sh, items, 'structured', config['structured'], items_instance=items)
+        items.add_item('structured', parent)
+        rain = next(child for child in parent.return_children() if child.property.path == 'structured.rain_sensor')
+        self.assertEqual(rain.conf['shelly_id'], 'AABBCCDDEEFF')
+        self.assertNotIn('shelly_type', rain.conf)
+        self.device.parse_item(rain)
+
+        for value in (True, False):
+            with self.subTest(value=value), self.assertNoLogs('plugins.shelly', level='INFO'):
+                self.device.on_mqtt_gen1_message(f'shellies/{FLOOD_ID}/info', {'rain_sensor': value})
+                self.assertEqual(rain(), value)
