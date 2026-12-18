@@ -15,11 +15,14 @@ class QueryFunctionCases:
 
     def fill(self, database):
         self.item = self.sh.items.return_item('main.num')
-        item_id = self.create_item(database, 'main.num')
+        self.database = database
+        self.item_id = self.create_item(database, 'main.num')
         yesterday = database.shtime.now() - datetime.timedelta(days=1)
         start = int(yesterday.replace(hour=10, minute=0, second=0, microsecond=0).timestamp() * 1000)
         for offset, hours, value in ((0, 1, 2), (1, 3, 4), (4, 2, -3), (6, 6, 0)):
-            database.insertLog(item_id, time=start + offset * HOUR_MS, duration=hours * HOUR_MS, val=value, it='num')
+            database.insertLog(
+                self.item_id, time=start + offset * HOUR_MS, duration=hours * HOUR_MS, val=value, it='num'
+            )
         self.addon = addon_for(self, database)
 
     def values(self, func, group='', group2=''):
@@ -67,6 +70,27 @@ class QueryFunctionCases:
         result = self.addon._query_item(database_item=self.item, use_oldest_entry=True, **params)
 
         self.assertNotEqual([[None, None]], result)  # the error result
+
+    def series_of_today(self, fct):
+        """Values handle_ondemand sets for a serie item *fct*, today being 2 for 1 h from 0:00, then 6 for 1 h."""
+        midnight = self.database.shtime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        start = int(midnight.timestamp() * 1000)
+        for offset, value in ((0, 2), (1, 6)):
+            self.database.insertLog(self.item_id, time=start + offset * HOUR_MS, duration=HOUR_MS, val=value, it='num')
+        item = self.sh.items.return_item('main.str')
+        item.conf.update({'db_addon_fct': fct, 'db_addon_database_item': 'main.num'})
+        self.addon.parse_item(item)
+        self.addon._update_database_items()  # as run() does
+
+        self.addon.handle_ondemand(item)
+
+        return [value for _, value in self.addon.get_item_config(item)['value']]
+
+    def test_daily_mean_series_item_gets_the_mean_of_today(self):
+        self.assertEqual([4], self.series_of_today('serie_tagesmittelwert_0d'))
+
+    def test_hourly_mean_series_item_gets_one_mean_per_hour_of_today(self):
+        self.assertEqual([2, 6], self.series_of_today('serie_tagesmittelwert_stunde_0d'))
 
 
 class TestQueryFunctionsSqlite(QueryFunctionCases, TestDatabaseBase):

@@ -35,7 +35,7 @@ import queue
 import pickle
 import operator
 from dateutil.relativedelta import relativedelta
-from typing import Union, List, Dict
+from typing import Union, Dict
 from dataclasses import dataclass, InitVar
 from collections import deque
 
@@ -62,7 +62,7 @@ class DatabaseAddOn(SmartPlugin):
     Main class of the Plugin. Does all plugin specific stuff and provides the update functions for the items
     """
 
-    PLUGIN_VERSION = '2.0.1'
+    PLUGIN_VERSION = '2.0.2'
 
     def __init__(self, sh):
         """
@@ -239,7 +239,7 @@ class DatabaseAddOn(SmartPlugin):
                     timeframe = translate_timeframe(db_addon_fct_vars[1])
                     func = db_addon_fct_vars[2] if db_addon_fct_vars[2] in ALLOWED_MINMAX_FUNCS else None
                     start = end = 0
-                    mandatory_params = [func, timeframe, start, end]
+                    mandatory_params = {'func': func, 'timeframe': timeframe, 'start': start, 'end': end}
 
                 # handle functions of sub_cat 'last' like 'minmax_last' in format 'minmax_last_timedelta|timeframe_function' like 'minmax_last_24h_max'
                 elif db_addon_fct_sub_cat == 'last':
@@ -248,14 +248,14 @@ class DatabaseAddOn(SmartPlugin):
                     start = to_int(start)
                     timeframe = translate_timeframe(timeframe)
                     end = 0
-                    mandatory_params = [func, timeframe, start, end]
+                    mandatory_params = {'func': func, 'timeframe': timeframe, 'start': start, 'end': end}
 
                 # handle functions of sub_cat 'timeframe' like 'min/max/avg' in format 'minmax_timeframe_timedelta_func' like 'minmax_heute_minus2_max'
                 elif db_addon_fct_sub_cat == 'timeframe':
                     func = db_addon_fct_vars[3]  # min, max, avg
                     timeframe = translate_timeframe(db_addon_fct_vars[1])  # day, week, month, year
                     start = end = to_int(split_sting_letters_numbers(db_addon_fct_vars[2])[1])
-                    mandatory_params = [func, timeframe, start, end]
+                    mandatory_params = {'func': func, 'timeframe': timeframe, 'start': start, 'end': end}
 
             # handle all functions of cat 'zaehlerstand'
             elif db_addon_fct_cat == 'zaehler':
@@ -264,7 +264,7 @@ class DatabaseAddOn(SmartPlugin):
                     func = 'last'
                     timeframe = translate_timeframe(db_addon_fct_vars[1])
                     start = end = to_int(split_sting_letters_numbers(db_addon_fct_vars[2])[1])
-                    mandatory_params = [func, timeframe, start, end]
+                    mandatory_params = {'func': func, 'timeframe': timeframe, 'start': start, 'end': end}
 
             # handle all functions of cat 'verbrauch'
             elif db_addon_fct_cat == 'verbrauch':
@@ -275,7 +275,7 @@ class DatabaseAddOn(SmartPlugin):
                     timeframe = translate_timeframe(db_addon_fct_vars[1])
                     end = 0
                     start = end + 1
-                    mandatory_params = [timeframe, start, end]
+                    mandatory_params = {'timeframe': timeframe, 'start': start, 'end': end}
 
                 # handle functions of sub_cat 'last' in format 'verbrauch_last_timedelta|timeframe' like 'verbrauch_last_24h'
                 elif db_addon_fct_sub_cat == 'last':
@@ -283,14 +283,14 @@ class DatabaseAddOn(SmartPlugin):
                     start = to_int(start)
                     timeframe = translate_timeframe(timeframe)
                     end = 0
-                    mandatory_params = [timeframe, start, end]
+                    mandatory_params = {'timeframe': timeframe, 'start': start, 'end': end}
 
                 # handle functions of sub_cat 'timeframe' in format 'verbrauch_timeframe_timedelta' like 'verbrauch_heute_minus2'
                 elif db_addon_fct_sub_cat == 'timeframe':
                     timeframe = translate_timeframe(db_addon_fct_vars[1])
                     end = to_int(split_sting_letters_numbers(db_addon_fct_vars[2])[1])
                     start = end + 1
-                    mandatory_params = [timeframe, start, end]
+                    mandatory_params = {'timeframe': timeframe, 'start': start, 'end': end}
 
                 # handle functions of sub_cat 'rolling' in format 'verbrauch_rolling_window_timeframe_timedelta' like 'verbrauch_rolling_12m_woche_minus1'
                 elif db_addon_fct_sub_cat == 'rolling':
@@ -302,13 +302,13 @@ class DatabaseAddOn(SmartPlugin):
                     end = to_int(split_sting_letters_numbers(db_addon_fct_vars[4])[1])
                     if window_dur in ALLOWED_QUERY_TIMEFRAMES and window_inc and timeframe and end:
                         start = to_int(timeframe_to_timeframe(timeframe, window_dur) * window_inc) + end
-                    mandatory_params = [func, timeframe, start, end]
+                    mandatory_params = {'func': func, 'timeframe': timeframe, 'start': start, 'end': end}
 
                 # handle functions of sub_cat 'jahrzeit' in format 'verbrauch_jahreszeitraum_timedelta' like 'verbrauch_jahreszeitraum_minus1'
                 elif db_addon_fct_sub_cat == 'jahrzeit':
                     timeframe = translate_timeframe(db_addon_fct_vars[1])  # day, week, month, year
                     timedelta = to_int(split_sting_letters_numbers(db_addon_fct_vars[2])[1])
-                    mandatory_params = [timeframe, timedelta]
+                    mandatory_params = {'timeframe': timeframe, 'timedelta': timedelta}
 
             # handle all functions of cat 'tagesmittel'
             elif db_addon_fct_cat == 'tagesmittel':
@@ -316,26 +316,37 @@ class DatabaseAddOn(SmartPlugin):
                 if db_addon_fct_sub_cat == 'onchange':
                     timeframe = translate_timeframe(db_addon_fct_vars[1])
                     start = end = 0
-                    mandatory_params = [timeframe, start, end]
+                    mandatory_params = {'timeframe': timeframe, 'start': start, 'end': end}
 
                 # handle functions of sub_cat 'timeframe' like 'tagesmitteltemperatur_timeframe_timedelta' like 'tagesmitteltemperatur_heute_minus1'
                 elif db_addon_fct_sub_cat == 'timeframe':
                     timeframe = translate_timeframe(db_addon_fct_vars[1])
                     start = end = to_int(split_sting_letters_numbers(db_addon_fct_vars[2])[1])
                     data_con_func = 'first_hour_avg_day'
-                    mandatory_params = [timeframe, start, end, data_con_func]
+                    mandatory_params = {
+                        'timeframe': timeframe,
+                        'start': start,
+                        'end': end,
+                        'data_con_func': data_con_func,
+                    }
 
             # handle all functions of cat 'serie'
             elif db_addon_fct_cat == 'serie':
-                # handle functions of sub_cat 'wertehistorie' in format 'serie_minmax_timeframe_func_start|group' like 'serie_minmax_monat_min_15m'
-                if db_addon_fct_sub_cat == 'wertehistorie':
+                # handle functions of sub_cat 'minmax' in format 'serie_minmax_timeframe_func_start|group' like 'serie_minmax_monat_min_15m'
+                if db_addon_fct_sub_cat == 'minmax':
                     func = db_addon_fct_vars[3]
                     timeframe = translate_timeframe(db_addon_fct_vars[2])
                     start, group = split_sting_letters_numbers(db_addon_fct_vars[4])
                     start = to_int(start)
                     group = translate_timeframe(group)
                     end = 0
-                    mandatory_params = [func, timeframe, start, end, group]
+                    mandatory_params = {
+                        'func': func,
+                        'timeframe': timeframe,
+                        'start': start,
+                        'end': end,
+                        'group': group,
+                    }
 
                 # handle functions of sub_cat 'zaehler' in format 'serie_zaehlerstand_timeframe_start|group' like 'serie_zaehlerstand_tag_30d'
                 elif db_addon_fct_sub_cat == 'zaehler':
@@ -343,7 +354,7 @@ class DatabaseAddOn(SmartPlugin):
                     start, group = split_sting_letters_numbers(db_addon_fct_vars[3])
                     start = to_int(start)
                     group = translate_timeframe(group)
-                    mandatory_params = [timeframe, start, group]
+                    mandatory_params = {'timeframe': timeframe, 'start': start, 'group': group}
 
                 # handle functions of sub_cat 'verbrauch' in format 'serie_verbrauch_timeframe_start|group' like 'serie_verbrauch_tag_30d'
                 elif db_addon_fct_sub_cat == 'verbrauch':
@@ -351,7 +362,7 @@ class DatabaseAddOn(SmartPlugin):
                     start, group = split_sting_letters_numbers(db_addon_fct_vars[3])
                     start = to_int(start)
                     group = translate_timeframe(group)
-                    mandatory_params = [timeframe, start, group]
+                    mandatory_params = {'timeframe': timeframe, 'start': start, 'group': group}
 
                 # handle functions of sub_cat 'summe' in format 'serie_xxsumme_timeframe_count|group' like serie_waermesumme_monat_24m
                 elif db_addon_fct_sub_cat == 'summe':
@@ -362,28 +373,46 @@ class DatabaseAddOn(SmartPlugin):
                     end = 0
                     group = 'day'
                     group2 = 'month'
-                    mandatory_params = [func, timeframe, start, end, group, group2]
+                    mandatory_params = {
+                        'func': func,
+                        'timeframe': timeframe,
+                        'start': start,
+                        'end': end,
+                        'group': group,
+                        'group2': group2,
+                    }
 
-                # handle functions of sub_cat 'mittel_d' in format 'serie_tagesmittelwert_count|group' like 'serie_tagesmittelwert_0d' => Tagesmittelwert der letzten 0 Tage (also heute)
+                # handle functions of sub_cat 'mittel_d' in format 'serie_tagesmittelwert_count|timeframe' like 'serie_tagesmittelwert_0d' => Tagesmittelwert der letzten 0 Tage (also heute)
                 elif db_addon_fct_sub_cat == 'mittel_d':
-                    func = 'max'
-                    timeframe = 'year'
-                    start, group = split_sting_letters_numbers(db_addon_fct_vars[2])
+                    func = 'avg'
+                    start, timeframe = split_sting_letters_numbers(db_addon_fct_vars[2])
                     start = to_int(start)
-                    group = translate_timeframe(group)
+                    timeframe = translate_timeframe(timeframe)
                     end = 0
-                    mandatory_params = [func, timeframe, start, end, group]
+                    group = 'day'
+                    mandatory_params = {
+                        'func': func,
+                        'timeframe': timeframe,
+                        'start': start,
+                        'end': end,
+                        'group': group,
+                    }
 
-                # handle functions of sub_cat 'mittel_h' in format 'serie_tagesmittelwert_group2_count|group' like 'serie_tagesmittelwert_stunde_0d' => Stundenmittelwerte der letzten 0 Tage (also heute)
+                # handle functions of sub_cat 'mittel_h' in format 'serie_tagesmittelwert_stunde_count|timeframe' like 'serie_tagesmittelwert_stunde_0d' => Stundenmittelwerte der letzten 0 Tage (also heute)
                 elif db_addon_fct_sub_cat == 'mittel_h':
-                    func = 'avg1'
-                    timeframe = 'day'
+                    func = 'avg'
+                    start, timeframe = split_sting_letters_numbers(db_addon_fct_vars[3])
+                    start = to_int(start)
+                    timeframe = translate_timeframe(timeframe)
                     end = 0
                     group = 'hour'
-                    start, group2 = split_sting_letters_numbers(db_addon_fct_vars[3])
-                    start = to_int(start)
-                    group2 = translate_timeframe(group2)
-                    mandatory_params = [func, timeframe, start, end, group, group2]
+                    mandatory_params = {
+                        'func': func,
+                        'timeframe': timeframe,
+                        'start': start,
+                        'end': end,
+                        'group': group,
+                    }
 
                 # handle functions of sub_cat 'mittel_h1' in format 'serie_tagesmittelwert_stunde_start_end|group' like 'serie_tagesmittelwert_stunde_30_0d' => Stundenmittelwerte von vor 30 Tagen bis vor 0 Tagen (also heute)
                 elif db_addon_fct_sub_cat == 'mittel_h1':
@@ -392,7 +421,12 @@ class DatabaseAddOn(SmartPlugin):
                     end, timeframe = split_sting_letters_numbers(db_addon_fct_vars[4])
                     end = to_int(end)
                     timeframe = translate_timeframe(timeframe)
-                    mandatory_params = [timeframe, data_con_func, start, end]
+                    mandatory_params = {
+                        'timeframe': timeframe,
+                        'data_con_func': data_con_func,
+                        'start': start,
+                        'end': end,
+                    }
 
                 # handle functions of sub_cat 'mittel_d_h' in format 'serie_tagesmittelwert_tag_stunde_end|group' like 'serie_tagesmittelwert_tag_stunde_30d' => Tagesmittelwert auf Basis des Mittelwerts pro Stunden für die letzten 30 Tage
                 elif db_addon_fct_sub_cat == 'mittel_d_h':
@@ -401,11 +435,16 @@ class DatabaseAddOn(SmartPlugin):
                     start, timeframe = split_sting_letters_numbers(db_addon_fct_vars[4])
                     start = to_int(start)
                     timeframe = translate_timeframe(timeframe)
-                    mandatory_params = [timeframe, data_con_func, start, end]
+                    mandatory_params = {
+                        'timeframe': timeframe,
+                        'data_con_func': data_con_func,
+                        'start': start,
+                        'end': end,
+                    }
 
             # handle functions of cat 'generic'
             elif db_addon_fct_cat == 'gen':
-                mandatory_params = []
+                mandatory_params = {}
 
             if mandatory_params is None:
                 self.logger.warning(
@@ -413,17 +452,10 @@ class DatabaseAddOn(SmartPlugin):
                 )
                 return None
 
-            if None in mandatory_params:
-                missing_params = [
-                    attr
-                    for attr, val in zip(
-                        ['func', 'timeframe', 'timedelta', 'start', 'end', 'group', 'group2', 'data_con_func'],
-                        mandatory_params,
-                    )
-                    if val is None
-                ]
+            missing_params = [name for name, value in mandatory_params.items() if value is None]
+            if missing_params:
                 self.logger.warning(
-                    f"Missing mandatory parameters for {db_addon_fct} at Item '{item.property.path}'. mandatory parameters={', '.join(missing_params)}"
+                    f"Missing mandatory parameters for {db_addon_fct} at Item '{item.property.path}': {', '.join(missing_params)}"
                 )
                 return None
 
@@ -469,7 +501,7 @@ class DatabaseAddOn(SmartPlugin):
                     db_addon_fct_cat == 'wertehistorie' and new_db_addon_params['func'] not in ALLOWED_MINMAX_FUNCS
                 ) or (db_addon_fct_cat == 'complex' and new_db_addon_params['func'] not in ALLOWED_QUERY_FUNCS):
                     self.logger.warning(
-                        f"Parameter 'func'={new_db_addon_params['timeframe']} of item '{item.property.path}' not valid. Item will be ignored."
+                        f"Parameter 'func'={new_db_addon_params['func']} of item '{item.property.path}' not valid. Item will be ignored."
                     )
                     return None
 
@@ -528,6 +560,8 @@ class DatabaseAddOn(SmartPlugin):
             _lookup_item = item
 
             for i in range(3):
+                if not isinstance(_lookup_item, Item):  # above the top level item
+                    break
                 if self.has_iattr(_lookup_item.conf, 'db_addon_database_item'):
                     if self.debug_log.parse:
                         self.logger.debug(
@@ -542,7 +576,7 @@ class DatabaseAddOn(SmartPlugin):
 
             return None, None
 
-        def get_database_item() -> Item:
+        def get_database_item() -> Union[Item, None]:
             """
             Returns item from shNG config which is an item with database attribut valid for current db_addon item
             """
@@ -550,6 +584,8 @@ class DatabaseAddOn(SmartPlugin):
             _lookup_item = item.return_parent()
 
             for i in range(2):
+                if not isinstance(_lookup_item, Item):  # above the top level item
+                    break
                 if self.has_iattr(_lookup_item.conf, self.item_attribute_search_str):
                     if self.debug_log.parse:
                         self.logger.debug(
@@ -559,7 +595,7 @@ class DatabaseAddOn(SmartPlugin):
                 else:
                     _lookup_item = _lookup_item.return_parent()
 
-            return None, None
+            return None
 
         def format_db_addon_ignore_value_list(optimize: bool = self.optimize_value_filter):
             """Check of list of comparison operators is formally valid"""
@@ -593,84 +629,31 @@ class DatabaseAddOn(SmartPlugin):
             if self.debug_log.parse:
                 self.logger.debug(f"Optimizing 'ignore_value_list' for item {item.property.path} active.")
 
-            # find low
-            lower_value_list = max_values['<'] + max_values['<=']
+            # the conditions are AND-ed in the query, so the strictest bound of each side is enough
+            bounds = []
+            # lower bound: the highest value of '>' / '>=', on a tie '>' is stricter
+            lower_value_list = max_values['>'] + max_values['>=']
             if lower_value_list:
-                max_lower_value = max(lower_value_list)
-                lower_op = '<' if max_lower_value in max_values['<'] else '<='
-                lower_end = (lower_op, max_lower_value)
-            else:
-                lower_end = (None, None)
-            # find high
-            upper_value_list = max_values['>'] + max_values['>=']
+                lower_value = max(lower_value_list)
+                bounds.append(('>' if lower_value in max_values['>'] else '>=', lower_value))
+            # upper bound: the lowest value of '<' / '<=', on a tie '<' is stricter
+            upper_value_list = max_values['<'] + max_values['<=']
             if upper_value_list:
-                min_upper_value = min(upper_value_list)
-                upper_op = '>' if min_upper_value in max_values['>'] else '>='
-                upper_end = (upper_op, min_upper_value)
-            else:
-                upper_end = (None, None)
+                upper_value = min(upper_value_list)
+                bounds.append(('<' if upper_value in max_values['<'] else '<=', upper_value))
 
             # generate comp_list
-            db_addon_ignore_value_list_optimized = []
-            if lower_end[0]:
-                db_addon_ignore_value_list_optimized.append(f'{lower_end[0]} {lower_end[1]}')
-            if upper_end[0]:
-                db_addon_ignore_value_list_optimized.append(f'{upper_end[0]} {upper_end[1]}')
-            if max_values['!=']:
-                for v in max_values['!=']:
-                    if (not lower_end[0] or (lower_end[0] and v >= lower_end[1])) or (
-                        not upper_end[0] or (upper_end[0] and v <= upper_end[1])
-                    ):
-                        db_addon_ignore_value_list_optimized.append(f'!= {v}')
+            db_addon_ignore_value_list_optimized = [f'{op} {bound}' for op, bound in bounds]
+            # a '!=' is only needed for values the bounds let through
+            compare = {'>': operator.gt, '>=': operator.ge, '<': operator.lt, '<=': operator.le}
+            for v in sorted(set(max_values['!='])):
+                if all(compare[op](v, bound) for op, bound in bounds):
+                    db_addon_ignore_value_list_optimized.append(f'!= {v}')
 
             if self.debug_log.parse:
                 self.logger.debug(
                     f"Optimized 'ignore_value_list' for item {item.property.path}: {db_addon_ignore_value_list_optimized}"
                 )
-
-            return db_addon_ignore_value_list_optimized
-
-        # ToDo: check new coding
-        def format_db_addon_ignore_value_list_new(
-            _db_addon_ignore_value_list: List[str], debug_log=False
-        ) -> Union[List[str], None]:
-
-            max_values = {'!=': [], '>=': [], '<=': [], '>': [], '<': []}
-            db_addon_ignore_value_list_formatted = []
-
-            for _entry in _db_addon_ignore_value_list:
-                _entry = entry.strip()
-                for _op in max_values.keys():
-                    if _op in _entry:
-                        _, _value = _entry.split(_op, 1)
-                        _value = to_int_float(_value.strip())
-                        if _value is not None:
-                            db_addon_ignore_value_list_formatted.append(f'{_op} {_value}')
-                            max_values[_op].append(_value)
-
-            if debug_log:
-                self.logger.debug(f"Summarized 'ignore_value_list': {db_addon_ignore_value_list_formatted}")
-
-            if not db_addon_ignore_value_list_formatted:
-                return None
-
-            # Optimizing the list
-            lower_values = max(max_values['<'] + max_values['<='], default=None)
-            upper_values = min(max_values['>'] + max_values['>='], default=None)
-
-            db_addon_ignore_value_list_optimized = [
-                f'< {lower_values}' if lower_values is not None else None,
-                f'> {upper_values}' if upper_values is not None else None,
-            ] + [
-                f'!= {v}'
-                for v in max_values['!=']
-                if (not lower_values or v >= lower_values) and (not upper_values or v <= upper_values)
-            ]
-
-            db_addon_ignore_value_list_optimized = list(filter(None, db_addon_ignore_value_list_optimized))
-
-            if debug_log:
-                self.logger.debug(f"Optimized 'ignore_value_list': {db_addon_ignore_value_list_optimized}")
 
             return db_addon_ignore_value_list_optimized
 
@@ -725,11 +708,10 @@ class DatabaseAddOn(SmartPlugin):
                         f'{database_item=}, {db_addon_startup=}, {db_addon_ignore_value_list=}, {db_addon_ignore_value=}'
                     )
 
-            # create list of comparison operators and check it
-            if not db_addon_ignore_value_list:
-                db_addon_ignore_value_list = []
+            # create list of comparison operators and check it; a copy, since the attribute may belong to a parent shared by other items
+            db_addon_ignore_value_list = list(db_addon_ignore_value_list) if db_addon_ignore_value_list else []
 
-            if db_addon_ignore_value:
+            if db_addon_ignore_value is not None:
                 db_addon_ignore_value_list.append(f'!= {db_addon_ignore_value}')
 
             if any(x in str(item.property.path) for x in self.ignore_0):
@@ -919,7 +901,7 @@ class DatabaseAddOn(SmartPlugin):
             n_d = {}
             for item_str in d:
                 item = self.items.return_item(item_str)
-                if item:
+                if item is not None:
                     n_d[item] = d[item_str]
             return n_d
 
@@ -929,7 +911,7 @@ class DatabaseAddOn(SmartPlugin):
                 n_d[timeframe] = {}
                 for item_str in d[timeframe]:
                     item = self.items.return_item(item_str)
-                    if item:
+                    if item is not None:
                         n_d[timeframe][item] = d[timeframe][item_str]
             return n_d
 
@@ -1206,9 +1188,18 @@ class DatabaseAddOn(SmartPlugin):
             elif db_addon_fct_sub_cat == 'zaehler':
                 result = self._handle_zaehlerstand_serie(params)
 
-            # handle items of sub_category 'mittel_h1' and 'mittel_h_d' like 'serie_tagesmittelwert_stunde_30_0d' and 'serie_tagesmittelwert_tag_stunde_30d'
-            elif db_addon_fct_sub_cat in ['mittel_h1', 'mittel_h_d']:
+            # handle items of sub_category 'mittel_h1' and 'mittel_d_h' like 'serie_tagesmittelwert_stunde_30_0d' and 'serie_tagesmittelwert_tag_stunde_30d'
+            elif db_addon_fct_sub_cat in ['mittel_h1', 'mittel_d_h']:
                 result = self._prepare_value_list(**params)
+
+            # handle items of sub_category 'minmax', 'mittel_d' and 'mittel_h' like 'serie_minmax_monat_min_15m',
+            # 'serie_tagesmittelwert_0d' and 'serie_tagesmittelwert_stunde_0d'
+            elif db_addon_fct_sub_cat in ['minmax', 'mittel_d', 'mittel_h']:
+                _result = self._query_item(**params)
+                if _result == [[0, 0]]:  # no data in timeframe
+                    result = []
+                elif _result != [[None, None]]:  # not the error result
+                    result = _result
 
         # handle all items of category 'tagesmittel'
         elif db_addon_fct_cat == 'tagesmittel':
@@ -1599,9 +1590,9 @@ class DatabaseAddOn(SmartPlugin):
         """
 
         item = self.items.return_item(item_path)
-        if item:
+        if item is not None:
             return self._handle_temp_sums(
-                func='gruendlandtempsumme',
+                func='gruenlandtempsumme',
                 database_item=item,
                 year=year,
                 ignore_value_list=ignore_value_list,
@@ -1631,7 +1622,7 @@ class DatabaseAddOn(SmartPlugin):
         """
 
         item = self.items.return_item(item_path)
-        if item:
+        if item is not None:
             return self._handle_temp_sums(
                 func='waermesumme',
                 database_item=item,
@@ -1662,7 +1653,7 @@ class DatabaseAddOn(SmartPlugin):
         """
 
         item = self.items.return_item(item_path)
-        if item:
+        if item is not None:
             return self._handle_temp_sums(
                 func='kaeltesumme',
                 database_item=item,
@@ -1695,7 +1686,7 @@ class DatabaseAddOn(SmartPlugin):
         """
 
         item = self.items.return_item(item_path)
-        if item:
+        if item is not None:
             return self._handle_temp_sums(
                 func='wachstumsgradtage',
                 database_item=item,
@@ -1722,7 +1713,7 @@ class DatabaseAddOn(SmartPlugin):
         """
 
         item = self.items.return_item(item_path)
-        if item:
+        if item is not None:
             return self._handle_temp_sums(
                 func='temperaturserie',
                 database_item=item,
@@ -1795,7 +1786,8 @@ class DatabaseAddOn(SmartPlugin):
         if count:
             start = end + count
 
-        if item and start and end:
+        # start None queries from the oldest entry, end 0 up to today
+        if item is not None:
             return self._query_item(
                 func=func,
                 database_item=item,
@@ -1921,29 +1913,6 @@ class DatabaseAddOn(SmartPlugin):
 
         return series
 
-    # ToDo: Test method
-    def _handle_verbrauch_serie_new(self, query_params: dict) -> list:
-        """Ermittlung einer Serie von Verbräuchen in einem Zeitraum für x Zeiträume"""
-
-        query_params.update({'data_con_func': 'max_day', 'cache': True})
-        raw_data = self._prepare_value_list(**query_params)
-
-        new_dict = {k[0]: k[1:][0] for k in raw_data}
-        consumption_list = []
-        start_ts = min(new_dict)
-        start_val = new_dict[start_ts]
-
-        for i in range(query_params['start']):
-            end_ts = int(start_ts + 24 * 60 * 60)
-            end_val = new_dict.get(end_ts, None)
-            if not end_val:
-                end_val = start_val
-            consumption_list.append([end_ts, round((end_val - start_val), 2)])
-            start_ts = end_ts
-            start_val = end_val
-
-        return consumption_list
-
     def _handle_zaehlerstand(self, query_params: dict) -> Union[float, int, None]:
         """
         Ermittlung des Zählerstandes zu Beginn des Zeitraumes
@@ -1992,29 +1961,6 @@ class DatabaseAddOn(SmartPlugin):
             series.append([ts_start, value])
 
         return series
-
-    # ToDo: Test method
-    def _handle_zaehlerstand_serie_new(self, query_params: dict) -> list:
-        """Ermittlung einer Serie von Zählerständen zum Ende eines Zeitraumes für x Zeiträume"""
-
-        query_params.update({'data_con_func': 'max_day', 'cache': True})
-        raw_data = self._prepare_value_list(**query_params)
-
-        new_dict = {k[0]: k[1:][0] for k in raw_data}
-        zaehler_list = []
-        start_ts = min(new_dict)
-        start_val = new_dict[start_ts]
-
-        for i in range(query_params['start']):
-            end_ts = int(start_ts + 24 * 60 * 60)
-            end_val = new_dict.get(end_ts, None)
-            if not end_val:
-                end_val = start_val
-            zaehler_list.append([end_ts, round(end_val, 2)])
-            start_ts = end_ts
-            start_val = end_val
-
-        return zaehler_list
 
     def _handle_temp_sums(
         self,
@@ -2187,7 +2133,7 @@ class DatabaseAddOn(SmartPlugin):
                 gts_day = max(0, value)
 
                 # degrade values for january and february
-                dt = self._timestamp_to_datetime(timestamp / 1000)
+                dt = self._timestamp_to_datetime(timestamp)
                 if dt.month == 1:
                     gts_day = gts_day * 0.5
                 elif dt.month == 2:
@@ -2246,12 +2192,10 @@ class DatabaseAddOn(SmartPlugin):
                 self.logger.info(
                     f"Calculate 'Wachstumsgradtage' according to 'Berechnung des einfachen Durchschnitts' to {result=}."
                 )
-                min_val_c = 'min_val'
             elif variant == 1:
                 self.logger.info(
                     f"Calculate 'Wachstumsgradtage' according to 'Modifizierte Berechnung des einfachen Durchschnitts' to {result=}."
                 )
-                min_val_c = 'max(threshold, min_val)'
             else:
                 self.logger.warning("Requested variant of 'Wachstumsgradtage' not defined. Aborting...")
                 return
@@ -2261,7 +2205,9 @@ class DatabaseAddOn(SmartPlugin):
                 timestamp, min_val, max_val = entry
 
                 # calc wachstumsgradtage per day
-                wgt_day = ((eval(min_val_c) + min(upper_limit, max_val)) / 2) - threshold
+                if variant == 1:
+                    min_val = max(threshold, min_val)
+                wgt_day = ((min_val + min(upper_limit, max_val)) / 2) - threshold
                 wgt_day = max(0, wgt_day)
 
                 # create total value of wachstumsgradtage
@@ -2520,8 +2466,8 @@ class DatabaseAddOn(SmartPlugin):
         # check data_con_func
         data_con_func_list = data_con_func.split('_')
         if len(data_con_func_list) == 1:
-            _data_con1 = data_con_func_list
-            _block = 'hour'
+            _data_con1 = data_con_func_list[0]
+            _block1 = 'hour'
         elif len(data_con_func_list) == 2:
             _data_con1, _block1 = data_con_func_list
         elif len(data_con_func_list) == 4:
@@ -2564,6 +2510,9 @@ class DatabaseAddOn(SmartPlugin):
             result = _concentrate_values(option=_data_con1)
             if self.debug_log.prepare:
                 self.logger.debug(f'{_data_con1=}, {result=}')
+
+            # a second concentration step works on the result of the first one
+            raw_data = result
 
         if _data_con2 and _block2:
             # create nested dict with values
@@ -3024,7 +2973,7 @@ class DatabaseAddOn(SmartPlugin):
 
         database_item = self.get_item_config(item).get('database_item')
 
-        if database_item:
+        if database_item is not None:
             for timeframe in self.previous_values:
                 for cached_item in self.previous_values[timeframe]:
                     if cached_item == database_item:
@@ -3345,11 +3294,13 @@ class DatabaseAddOn(SmartPlugin):
             return
 
         if item_id:
-            query = f'SELECT {columns} FROM item WHERE id = {item_id}'
+            query = f'SELECT {columns} FROM item WHERE id = :item_id'
+            params = {'item_id': item_id}
         else:
-            query = f"SELECT {columns} FROM item WHERE name = '{item_path}'"
+            query = f'SELECT {columns} FROM item WHERE name = :item_path'
+            params = {'item_path': item_path}
 
-        return self._fetchone(query)
+        return self._fetchone(query, params)
 
     def _get_db_version(self) -> str:
         """
@@ -3476,62 +3427,6 @@ class DatabaseAddOn(SmartPlugin):
 
         return tuples
 
-    # ToDo: Check if still needed.
-    def _query_with_close(self, fetch, query: str, params: dict = None, cur=NO_CURSOR) -> Union[None, list]:
-        """query open and close connection for each query to get latest data from db"""
-
-        if params is None:
-            params = {}
-
-        if self.debug_log.sql:
-            self.logger.debug(f'Called with {query=}, {params=}, {cur=}')
-
-        # recovery connection to database
-        if cur is NO_CURSOR or not self._db.connected:
-            verify_conn = self._db.verify(retry=5)
-            if verify_conn == 0:
-                self.logger.error('Connection to database NOT recovered.')
-                return None
-            else:
-                if self.debug_log.sql:
-                    self.logger.debug('Connection to database recovered.')
-
-        # lock database if required
-        locked_here = cur is NO_CURSOR and self.lock_db_for_query
-        if locked_here:
-            if not self._db.lock(300):
-                self.logger.error("Can't query database due to fail to acquire lock.")
-                return None
-            # explicit cursor once locked: fetch's own cur-omitted path (it's
-            # always self._db.execute/fetchone/fetchall) now locks
-            # internally too - self._db.lock() is a plain non-reentrant
-            # Lock, so calling fetch(...) with cur omitted here while already
-            # holding it would deadlock against itself.
-            cur = self._db.cursor()
-
-        # fetch data
-        query_readable = re.sub(r':([a-z_]+)', r'{\1}', query).format(**params)
-        try:
-            tuples = fetch(query, params, cur=cur)
-        except Exception as e:
-            self.logger.error(f"Error '{e}' for query={query_readable} occurred.")
-            tuples = None
-            pass
-
-        # release database
-        if locked_here:
-            if cur is not NO_CURSOR:
-                cur.close()
-            self._db.release()
-
-        # close connection
-        self._db.close()
-
-        if self.debug_log.sql:
-            self.logger.debug(f'Result of query={query_readable}: {tuples}')
-
-        return tuples
-
 
 @dataclass
 class DebugLogOptions:
@@ -3552,7 +3447,7 @@ class DebugLogOptions:
             self.ondemand = False
             self.onchange = False
             self.prepare = False
-            self.prepare = False
+            self.sql = False
 
 
 #######################
