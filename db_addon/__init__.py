@@ -720,9 +720,8 @@ class DatabaseAddOn(SmartPlugin):
                         f'{database_item=}, {db_addon_startup=}, {db_addon_ignore_value_list=}, {db_addon_ignore_value=}'
                     )
 
-            # create list of comparison operators and check it
-            if not db_addon_ignore_value_list:
-                db_addon_ignore_value_list = []
+            # create list of comparison operators and check it; a copy, since the attribute may belong to a parent shared by other items
+            db_addon_ignore_value_list = list(db_addon_ignore_value_list) if db_addon_ignore_value_list else []
 
             if db_addon_ignore_value is not None:
                 db_addon_ignore_value_list.append(f'!= {db_addon_ignore_value}')

@@ -47,3 +47,11 @@ class TestParseItem(TestDatabaseBase):
     def test_item_without_database_item_is_ignored(self):
         # neither main.nodb nor its parent main has a database attribute
         self.assertEqual({}, self.parsed('main.nodb', 'minmax_heute_max', db_addon_database_item=None))
+
+    def test_value_filter_attribute_is_not_changed(self):
+        given = ['> 0']
+
+        config = self.parsed('main.str', 'minmax_heute_max', db_addon_ignore_value_list=given, db_addon_ignore_value=5)
+
+        self.assertEqual(['> 0'], given)
+        self.assertEqual(['> 0', '!= 5'], config['query_params']['ignore_value_list'])
