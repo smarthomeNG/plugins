@@ -56,8 +56,8 @@ plugin_functions:
                 type: str
                 mandatory: False
                 description:
-                    de: "Zu prüfendes Bundesland. Default, falls Parameter leer gelassen wird: SHNG Einstellungen aus etc/holidays.yaml."
-                    en: "Province to check. Default, if parameter is left empty: SHNG Settings from etc/holidays.yaml"
+                    de: "Kürzel des Bundeslandes: BW, BY, BE, BB, HB, HH, HE, MV, NI, NW, RP, SL, SN, ST, SH oder TH. Ohne Angabe wird die Einstellung aus etc/holidays.yaml verwendet."
+                    en: "Province code: BW, BY, BE, BB, HB, HH, HE, MV, NI, NW, RP, SL, SN, ST, SH or TH. If omitted, the setting from etc/holidays.yaml is used."
                 valid-list:
                     - BW
                     - BY
@@ -92,8 +92,8 @@ plugin_functions:
                 type: str
                 mandatory: False
                 description:
-                    de: "Zu prüfendes Bundesland. Default, falls Parameter leer gelassen wird: SHNG Einstellungen aus etc/holidays.yaml."
-                    en: "Province to check. Default, if parameter is left empty: SHNG Settings from etc/holidays.yaml"
+                    de: "Kürzel des Bundeslandes: BW, BY, BE, BB, HB, HH, HE, MV, NI, NW, RP, SL, SN, ST, SH oder TH. Ohne Angabe wird die Einstellung aus etc/holidays.yaml verwendet."
+                    en: "Province code: BW, BY, BE, BB, HB, HH, HE, MV, NI, NW, RP, SL, SN, ST, SH or TH. If omitted, the setting from etc/holidays.yaml is used."
                 valid-list:
                     - BW
                     - BY
@@ -128,8 +128,8 @@ plugin_functions:
                 type: str
                 mandatory: False
                 description:
-                    de: "Zu prüfendes Bundesland. Default, falls Parameter leer gelassen wird: SHNG Einstellungen aus etc/holidays.yaml."
-                    en: "Province to check. Default, if parameter is left empty: SHNG Settings from etc/holidays.yaml"
+                    de: "Kürzel des Bundeslandes: BW, BY, BE, BB, HB, HH, HE, MV, NI, NW, RP, SL, SN, ST, SH oder TH. Ohne Angabe wird die Einstellung aus etc/holidays.yaml verwendet."
+                    en: "Province code: BW, BY, BE, BB, HB, HH, HE, MV, NI, NW, RP, SL, SN, ST, SH or TH. If omitted, the setting from etc/holidays.yaml is used."
                 valid-list:
                 - BW
                 - BY

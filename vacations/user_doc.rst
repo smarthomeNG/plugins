@@ -31,6 +31,30 @@ pro Zyklus; der Standardzyklus beträgt sechs Stunden.
 mit großem Anfangsbuchstaben. Das Objekt stammt nicht mehr aus dem Python-Paket
 ``ferien-api``; das bisherige Attribut ``state_code`` heißt jetzt ``province_code``.
 
+Bundesländer
+------------
+
+Die API-Funktionen ``get_vacation()``, ``get_vacation_name()`` und ``is_vacation()``
+akzeptieren für ``province`` folgende Kürzel. Ohne Angabe wird ``province`` aus
+``etc/holidays.yaml`` verwendet.
+
+* ``BW``: Baden-Württemberg
+* ``BY``: Bayern
+* ``BE``: Berlin
+* ``BB``: Brandenburg
+* ``HB``: Bremen
+* ``HH``: Hamburg
+* ``HE``: Hessen
+* ``MV``: Mecklenburg-Vorpommern
+* ``NI``: Niedersachsen
+* ``NW``: Nordrhein-Westfalen
+* ``RP``: Rheinland-Pfalz
+* ``SL``: Saarland
+* ``SN``: Sachsen
+* ``ST``: Sachsen-Anhalt
+* ``SH``: Schleswig-Holstein
+* ``TH``: Thüringen
+
 
 Web Interface
 =============
