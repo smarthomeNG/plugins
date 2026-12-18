@@ -31,3 +31,13 @@ class TestParseItem(TestDatabaseBase):
         config = self.parsed('main.str', 'minmax_heute_max', db_addon_ignore_value=0)
 
         self.assertEqual(['!= 0'], config['query_params']['ignore_value_list'])
+
+    def test_optimized_value_filter_keeps_the_strictest_bounds(self):
+        for path, given, optimized in (
+            ('main.str', ['< 100', '< 50', '> 0', '>= 5'], ['>= 5', '< 50']),
+            ('main.bool', ['<= 50', '< 50', '>= 0', '> 0'], ['> 0', '< 50']),
+            ('main.nodb', ['> 0', '!= 0', '!= 10', '!= 10', '!= 60', '< 50'], ['> 0', '< 50', '!= 10']),
+        ):
+            with self.subTest(given=given):
+                config = self.parsed(path, 'minmax_heute_max', db_addon_ignore_value_list=given)
+                self.assertEqual(optimized, config['query_params']['ignore_value_list'])

@@ -593,35 +593,26 @@ class DatabaseAddOn(SmartPlugin):
             if self.debug_log.parse:
                 self.logger.debug(f"Optimizing 'ignore_value_list' for item {item.property.path} active.")
 
-            # find low
-            lower_value_list = max_values['<'] + max_values['<=']
+            # the conditions are AND-ed in the query, so the strictest bound of each side is enough
+            bounds = []
+            # lower bound: the highest value of '>' / '>=', on a tie '>' is stricter
+            lower_value_list = max_values['>'] + max_values['>=']
             if lower_value_list:
-                max_lower_value = max(lower_value_list)
-                lower_op = '<' if max_lower_value in max_values['<'] else '<='
-                lower_end = (lower_op, max_lower_value)
-            else:
-                lower_end = (None, None)
-            # find high
-            upper_value_list = max_values['>'] + max_values['>=']
+                lower_value = max(lower_value_list)
+                bounds.append(('>' if lower_value in max_values['>'] else '>=', lower_value))
+            # upper bound: the lowest value of '<' / '<=', on a tie '<' is stricter
+            upper_value_list = max_values['<'] + max_values['<=']
             if upper_value_list:
-                min_upper_value = min(upper_value_list)
-                upper_op = '>' if min_upper_value in max_values['>'] else '>='
-                upper_end = (upper_op, min_upper_value)
-            else:
-                upper_end = (None, None)
+                upper_value = min(upper_value_list)
+                bounds.append(('<' if upper_value in max_values['<'] else '<=', upper_value))
 
             # generate comp_list
-            db_addon_ignore_value_list_optimized = []
-            if lower_end[0]:
-                db_addon_ignore_value_list_optimized.append(f'{lower_end[0]} {lower_end[1]}')
-            if upper_end[0]:
-                db_addon_ignore_value_list_optimized.append(f'{upper_end[0]} {upper_end[1]}')
-            if max_values['!=']:
-                for v in max_values['!=']:
-                    if (not lower_end[0] or (lower_end[0] and v >= lower_end[1])) or (
-                        not upper_end[0] or (upper_end[0] and v <= upper_end[1])
-                    ):
-                        db_addon_ignore_value_list_optimized.append(f'!= {v}')
+            db_addon_ignore_value_list_optimized = [f'{op} {bound}' for op, bound in bounds]
+            # a '!=' is only needed for values the bounds let through
+            compare = {'>': operator.gt, '>=': operator.ge, '<': operator.lt, '<=': operator.le}
+            for v in sorted(set(max_values['!='])):
+                if all(compare[op](v, bound) for op, bound in bounds):
+                    db_addon_ignore_value_list_optimized.append(f'!= {v}')
 
             if self.debug_log.parse:
                 self.logger.debug(
