@@ -903,7 +903,7 @@ class DatabaseAddOn(SmartPlugin):
             n_d = {}
             for item_str in d:
                 item = self.items.return_item(item_str)
-                if item:
+                if item is not None:
                     n_d[item] = d[item_str]
             return n_d
 
@@ -913,7 +913,7 @@ class DatabaseAddOn(SmartPlugin):
                 n_d[timeframe] = {}
                 for item_str in d[timeframe]:
                     item = self.items.return_item(item_str)
-                    if item:
+                    if item is not None:
                         n_d[timeframe][item] = d[timeframe][item_str]
             return n_d
 
@@ -1592,7 +1592,7 @@ class DatabaseAddOn(SmartPlugin):
         """
 
         item = self.items.return_item(item_path)
-        if item:
+        if item is not None:
             return self._handle_temp_sums(
                 func='gruenlandtempsumme',
                 database_item=item,
@@ -1624,7 +1624,7 @@ class DatabaseAddOn(SmartPlugin):
         """
 
         item = self.items.return_item(item_path)
-        if item:
+        if item is not None:
             return self._handle_temp_sums(
                 func='waermesumme',
                 database_item=item,
@@ -1655,7 +1655,7 @@ class DatabaseAddOn(SmartPlugin):
         """
 
         item = self.items.return_item(item_path)
-        if item:
+        if item is not None:
             return self._handle_temp_sums(
                 func='kaeltesumme',
                 database_item=item,
@@ -1688,7 +1688,7 @@ class DatabaseAddOn(SmartPlugin):
         """
 
         item = self.items.return_item(item_path)
-        if item:
+        if item is not None:
             return self._handle_temp_sums(
                 func='wachstumsgradtage',
                 database_item=item,
@@ -1715,7 +1715,7 @@ class DatabaseAddOn(SmartPlugin):
         """
 
         item = self.items.return_item(item_path)
-        if item:
+        if item is not None:
             return self._handle_temp_sums(
                 func='temperaturserie',
                 database_item=item,
@@ -1789,7 +1789,7 @@ class DatabaseAddOn(SmartPlugin):
             start = end + count
 
         # start None queries from the oldest entry, end 0 up to today
-        if item:
+        if item is not None:
             return self._query_item(
                 func=func,
                 database_item=item,
@@ -2975,7 +2975,7 @@ class DatabaseAddOn(SmartPlugin):
 
         database_item = self.get_item_config(item).get('database_item')
 
-        if database_item:
+        if database_item is not None:
             for timeframe in self.previous_values:
                 for cached_item in self.previous_values[timeframe]:
                     if cached_item == database_item:
