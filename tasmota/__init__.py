@@ -334,6 +334,8 @@ class Tasmota(MqttPlugin):
             tasmota_admin = self.get_iattr_value(item.conf, 'tasmota_admin')
             tasmota_topic = self.get_iattr_value(item.conf, 'tasmota_topic')
             tasmota_attr = self.get_iattr_value(item.conf, 'tasmota_attr')
+            if isinstance(tasmota_attr, str):
+                tasmota_attr = tasmota_attr.lower()  # as in parse_item
             tasmota_relay = self.get_iattr_value(item.conf, 'tasmota_relay')
             tasmota_button = self.get_iattr_value(item.conf, 'tasmota_button')
             tasmota_rf_details = self.get_iattr_value(item.conf, 'tasmota_rf_details')

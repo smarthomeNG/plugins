@@ -83,3 +83,8 @@ class TestClearRetainedMessages(CommandTestBase):
         self.tasmota.clear_retained_messages()
 
         self.assertEqual(topics, [call.kwargs['topic'] for call in self.published.call_args_list])
+
+
+class TestAttributeCase(CommandTestBase):
+    def test_attribute_in_other_case_is_sent(self):
+        self.assertEqual([('cmnd/dev1/Power', True)], self.change('dev1.power', True))

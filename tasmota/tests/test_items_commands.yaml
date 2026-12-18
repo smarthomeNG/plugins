@@ -28,3 +28,7 @@ dev1:
         tasmota_topic: dev1
         tasmota_zb_device: Lamp
         tasmota_zb_attr: dimmer
+    power:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_attr: Relay
