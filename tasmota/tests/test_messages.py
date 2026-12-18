@@ -155,3 +155,16 @@ class TestCapabilities(MessageTestBase):
             (self.tasmota.has_lights(), self.tasmota.has_lights('dev2'), self.tasmota.has_lights('dev1')),
         )
         self.assertEqual((True, False), (self.tasmota.has_other_sensor('dev2'), self.tasmota.has_other_sensor('dev1')))
+
+
+class TestStatus0WithoutLog(MessageTestBase):
+    def test_status_without_log_part_is_handled(self):
+        self.status0({k: v for k, v in STATUS0.items() if k != 'StatusLOG'})
+
+        device = self.tasmota.tasmota_devices['dev1']
+        self.assertEqual(('192.168.2.33', '0T23:18:30'), (device.get('ip'), device.get('uptime')))
+
+    def test_status_with_other_sts_part_is_ignored(self):
+        self.status0({**STATUS0, 'StatusSTS': 'unexpected'})
+
+        self.assertEqual('-', self.tasmota.tasmota_devices['dev1']['uptime'])

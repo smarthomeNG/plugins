@@ -792,9 +792,8 @@ class Tasmota(MqttPlugin):
 
             # handle teleperiod
             status_log = payload.get('StatusLOG')
-            if not status_log and not isinstance(status_log, dict):
-                return
-            self._handle_teleperiod(tasmota_topic, status_log.get('TelePeriod'))
+            if isinstance(status_log, dict):
+                self._handle_teleperiod(tasmota_topic, status_log.get('TelePeriod'))
 
             # get status information, unless known from discovery or an earlier interview
             if status != 'interviewed' and status != 'discovered':
@@ -842,7 +841,7 @@ class Tasmota(MqttPlugin):
             # get detailed status using payload['StatusSTS']
             status_sts = payload.get('StatusSTS')
             # make sure, that dict is not empty
-            if not status_sts and not isinstance(status_sts, dict):
+            if not status_sts or not isinstance(status_sts, dict):
                 return
 
             # Handling Lights and Dimmer
