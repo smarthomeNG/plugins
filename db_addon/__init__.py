@@ -2196,7 +2196,7 @@ class DatabaseAddOn(SmartPlugin):
                 gts_day = max(0, value)
 
                 # degrade values for january and february
-                dt = self._timestamp_to_datetime(timestamp / 1000)
+                dt = self._timestamp_to_datetime(timestamp)
                 if dt.month == 1:
                     gts_day = gts_day * 0.5
                 elif dt.month == 2:
