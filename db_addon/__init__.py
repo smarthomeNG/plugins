@@ -1192,9 +1192,9 @@ class DatabaseAddOn(SmartPlugin):
             elif db_addon_fct_sub_cat in ['mittel_h1', 'mittel_d_h']:
                 result = self._prepare_value_list(**params)
 
-            # handle items of sub_category 'minmax', 'summe', 'mittel_d' and 'mittel_h' like 'serie_minmax_monat_min_15m',
-            # 'serie_waermesumme_monat_24m', 'serie_tagesmittelwert_0d' and 'serie_tagesmittelwert_stunde_0d'
-            elif db_addon_fct_sub_cat in ['minmax', 'summe', 'mittel_d', 'mittel_h']:
+            # handle items of sub_category 'minmax', 'mittel_d' and 'mittel_h' like 'serie_minmax_monat_min_15m',
+            # 'serie_tagesmittelwert_0d' and 'serie_tagesmittelwert_stunde_0d'
+            elif db_addon_fct_sub_cat in ['minmax', 'mittel_d', 'mittel_h']:
                 _result = self._query_item(**params)
                 if _result == [[0, 0]]:  # no data in timeframe
                     result = []

@@ -32,7 +32,6 @@ class TestHandleOndemand(TestDatabaseBase):
     def test_query_series_items_get_the_whole_series(self):
         for fct, sub_cat in (
             ('serie_minmax_monat_min_15m', 'minmax'),
-            ('serie_waermesumme_monat_24m', 'summe'),
             ('serie_tagesmittelwert_0d', 'mittel_d'),
             ('serie_tagesmittelwert_stunde_0d', 'mittel_h'),
         ):
