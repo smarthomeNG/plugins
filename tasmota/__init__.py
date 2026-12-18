@@ -801,8 +801,8 @@ class Tasmota(MqttPlugin):
             if isinstance(status_log, dict):
                 self._handle_teleperiod(tasmota_topic, status_log.get('TelePeriod'))
 
-            # get status information, unless known from discovery or an earlier interview
-            if status != 'interviewed' and status != 'discovered':
+            # get status information, unless supplied by discovery or an earlier interview
+            if status != 'interviewed' and 'discovery_config' not in self.tasmota_devices[tasmota_topic]:
                 # friendly name
                 try:
                     self.tasmota_devices[tasmota_topic]['friendly_name'] = payload['Status']['FriendlyName'][0]
