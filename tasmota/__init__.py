@@ -783,7 +783,7 @@ class Tasmota(MqttPlugin):
             status_log = payload.get('StatusLOG')
             if not status_log and not isinstance(status_log, dict):
                 return
-            self._handle_teleperiod(tasmota_topic, status_log)
+            self._handle_teleperiod(tasmota_topic, status_log.get('TelePeriod'))
 
             # get status information, unless known from discovery or an earlier interview
             if status != 'interviewed' and status != 'discovered':
@@ -1539,7 +1539,9 @@ class Tasmota(MqttPlugin):
                 self.tasmota_devices[device]['zigbee']['status'] = 'set'
                 self.logger.info('_handle_setting: Setting of Tasmota Zigbee Bridge successful.')
 
-    def _handle_teleperiod(self, tasmota_topic: str, teleperiod: dict) -> None:
+    def _handle_teleperiod(self, tasmota_topic: str, teleperiod: int | None) -> None:
+        if teleperiod is None:
+            return
 
         self.tasmota_devices[tasmota_topic]['teleperiod'] = teleperiod
         if teleperiod != self.telemetry_period:

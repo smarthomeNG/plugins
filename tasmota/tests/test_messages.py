@@ -3,6 +3,7 @@ Messages from tasmota devices, as the plugin turns them into device data and ite
 """
 
 import os
+from unittest import mock
 
 from .base import TasmotaTestBase
 
@@ -90,3 +91,16 @@ class TestStatus0(MessageTestBase):
             ),
         )
         self.assertEqual('interviewed', device['status'])
+
+    def test_matching_teleperiod_is_kept(self):
+        with mock.patch.object(self.tasmota, 'publish_topic') as publish:
+            self.status0(STATUS0)
+
+        self.assertEqual(300, self.tasmota.tasmota_devices['dev1']['teleperiod'])
+        self.assertEqual([], [call.args[:2] for call in publish.call_args_list])
+
+    def test_other_teleperiod_is_set_to_the_telemetry_period(self):
+        with mock.patch.object(self.tasmota, 'publish_topic') as publish:
+            self.status0({**STATUS0, 'StatusLOG': {'TelePeriod': 60}})
+
+        self.assertEqual([('cmnd/dev1/teleperiod', 300)], [call.args[:2] for call in publish.call_args_list])
