@@ -1834,7 +1834,7 @@ class Tasmota(MqttPlugin):
             f'{tasmota_topic} is not online any more - online_timeout={self.tasmota_devices[tasmota_topic]["online_timeout"]}, now={datetime.now()}'
         )
 
-        # clean the device state from dict to show correct status; zigbee and sml hold the configuration
+        # reset the device state; zigbee holds the bridge configuration
         for key in ('lights', 'rf', 'sensors', 'relais', 'button'):
             self.tasmota_devices[tasmota_topic][key] = {}
 
@@ -1889,7 +1889,7 @@ class Tasmota(MqttPlugin):
 
     @staticmethod
     def _get_device_dict_2_template():
-        return {'lights': {}, 'rf': {}, 'sensors': {}, 'relais': {}, 'button': {}, 'zigbee': {}, 'sml': {}}
+        return {'lights': {}, 'rf': {}, 'sensors': {}, 'relais': {}, 'button': {}, 'zigbee': {}}
 
     ############################################################
     #   Zigbee
