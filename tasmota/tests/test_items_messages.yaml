@@ -26,3 +26,13 @@ dev1:
         tasmota_topic: dev1
         tasmota_zb_device: Fenster_01
         tasmota_zb_attr: contact
+    rf14_unknown:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_attr: rf_key
+        tasmota_rf_details: '14=sometimes'
+    rf14:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_attr: rf_key
+        tasmota_rf_details: '14=true'

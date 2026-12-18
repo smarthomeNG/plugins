@@ -105,6 +105,11 @@ class TestStatus0(MessageTestBase):
 
         self.assertEqual([('cmnd/dev1/teleperiod', 300)], [call.args[:2] for call in publish.call_args_list])
 
+    def test_rf_key_item_with_unknown_parameter_leaves_the_others_set(self):
+        self.result({'RfReceived': {'Sync': 10120, 'Low': 330, 'High': 980, 'Data': '3602BA', 'RfKey': 14}})
+
+        self.assertEqual((False, True), (self.value('dev1.rf14_unknown'), self.value('dev1.rf14')))
+
 
 class TestLights(MessageTestBase):
     def test_dimmer_and_white_0_are_set(self):

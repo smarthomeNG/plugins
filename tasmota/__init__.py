@@ -1757,7 +1757,7 @@ class Tasmota(MqttPlugin):
                 if len(var) == 2:
                     tasmota_rf_details, tasmota_rf_key_param = var
                 else:
-                    return
+                    continue
 
                 if tasmota_rf_key_param.lower() == 'true':
                     value = True
@@ -1767,7 +1767,7 @@ class Tasmota(MqttPlugin):
                     value = not item()
                 else:
                     self.logger.warning("Parameter of tasmota_rf_key unknown, Need to be 'True', 'False', 'Toggle'")
-                    return
+                    continue
 
             # set item value
             self.logger.info(
