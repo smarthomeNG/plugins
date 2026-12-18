@@ -22,6 +22,7 @@
 #
 #########################################################################
 
+import threading
 import time
 from bisect import bisect_right
 
@@ -357,6 +358,7 @@ class OpenMeteo(SmartPlugin):
 
         self._data = {}
         self.last_fetch_ts = None
+        self._refresh_lock = threading.Lock()
         self._max_day = 0
         self._max_past_day = 0
         self._need_current_fields = set()
@@ -463,10 +465,22 @@ class OpenMeteo(SmartPlugin):
         Polls the Open-Meteo API and updates all registered items.
         Called by the scheduler which is set within run() method.
         """
-        if not self.alive:
-            return
+        self._refresh()
 
-        if self._fetch_data():
+    def _refresh(self) -> None:
+        """
+        Fetches new data and updates the items, one refresh at a time.
+
+        A response is discarded if the plugin has been stopped while it was requested.
+        """
+        with self._refresh_lock:
+            if not self.alive:
+                return
+            data = self._fetch_data()
+            if data is None or not self.alive:
+                return
+            self._data = data
+            self.last_fetch_ts = int(time.time())
             self._update_items()
 
     def _register_field_demand(self, matchstring: str) -> bool:
@@ -598,11 +612,11 @@ class OpenMeteo(SmartPlugin):
 
         return params
 
-    def _fetch_data(self) -> bool:
+    def _fetch_data(self) -> Optional[dict]:
         """
-        Requests the weather information at api.open-meteo.com. The previous data is kept if this fails.
+        Requests the weather information at api.open-meteo.com.
 
-        :return: True if new data has been received
+        :return: the API response, or None if the request failed
         """
         params = self._build_params()
         self.logger.debug(f'Requesting with params: {params}')
@@ -611,20 +625,18 @@ class OpenMeteo(SmartPlugin):
             response = self._session.get(self._base_url, params=params, timeout=30)
             if not response.ok:
                 self.logger.error(f'Open-Meteo API returned status {response.status_code}: {response.text}')
-                return False
+                return None
             data = response.json()
         except Exception as e:
             self.logger.warning(f'Request failed: {e}')
-            return False
+            return None
 
         if not isinstance(data, dict):
             self.logger.warning('Request failed: unexpected response format')
-            return False
+            return None
 
-        self._data = data
-        self.last_fetch_ts = int(time.time())
         self.logger.debug(f'Received data for {self.get_instance_name()}')
-        return True
+        return data
 
     def _get_by_offset(self, section: str, field: str, offset: Optional[int]):
         """
@@ -749,6 +761,4 @@ class OpenMeteo(SmartPlugin):
         """
         Can be called from a script to trigger an immediate data refresh.
         """
-        if self.alive:
-            if self._fetch_data():
-                self._update_items()
+        self._refresh()

@@ -1,6 +1,7 @@
 """Regression tests for the openmeteo plugin. Only the HTTP session is replaced."""
 
 import os
+import threading
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
@@ -31,9 +32,12 @@ class FakeSession:
         self.code = code
         self.failure = None
         self.params = None
+        self.during_request = None
 
     def get(self, url, params: dict, timeout=None):
         self.params = params
+        if self.during_request:
+            self.during_request()
         if self.failure == 'json':
             return SimpleNamespace(ok=True, json=lambda: int('no json'))
         if self.failure == 'status':
@@ -201,6 +205,43 @@ def test_without_items_default_fields_are_requested(make_plugin):
     plugin = make_plugin()
     plugin._update_loop()
     assert set(plugin._session.params['hourly'].split(',')) == OpenMeteo._default_hourly_fields
+
+
+def test_response_is_discarded_if_plugin_stops_during_request(make_plugin):
+    plugin = make_plugin()
+    item = FakeItem('i', 'current/temperature_2m')
+    plugin.parse_item(item)
+    plugin._session.during_request = plugin.stop
+    plugin._update_loop()
+    assert (item(), plugin._data, plugin.last_fetch_ts) == (None, {}, None)
+
+
+def test_forced_refresh_waits_for_running_refresh(make_plugin):
+    plugin = make_plugin()
+    entered, release = threading.Event(), threading.Event()
+    requests_in_progress = []
+    most_in_progress = []
+
+    def block_first_request():
+        requests_in_progress.append(1)
+        most_in_progress.append(len(requests_in_progress))
+        if not entered.is_set():
+            entered.set()
+            release.wait(5)
+        requests_in_progress.pop()
+
+    plugin._session.during_request = block_first_request
+    scheduled = threading.Thread(target=plugin._update_loop)
+    scheduled.start()
+    assert entered.wait(5)
+    forced = threading.Thread(target=plugin.force_update)
+    forced.start()
+    forced.join(0.2)
+    release.set()
+    scheduled.join(5)
+    forced.join(5)
+    assert most_in_progress == [1, 1]
+    assert plugin._data
 
 
 def test_coordinate_zero_is_valid(make_plugin):
