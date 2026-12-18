@@ -781,6 +781,12 @@ class Tasmota(MqttPlugin):
                 return
 
             self.logger.info(f'Received Status0 Message for {tasmota_topic} with value={payload} and retain={retain}')
+
+            # learn an unknown device; its data comes from this message
+            if tasmota_topic not in self.tasmota_devices:
+                self.logger.info(f'New device {tasmota_topic} based on Status0 Message found.')
+                self._add_new_device_to_tasmota_devices(tasmota_topic)
+
             status = self.tasmota_devices[tasmota_topic]['status']
             self.tasmota_devices[tasmota_topic]['status'] = 'interviewed'
 

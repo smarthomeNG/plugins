@@ -128,3 +128,11 @@ class TestZigbee(MessageTestBase):
 
         self.assertEqual(1, self.value('dev1.window'))
         self.assertNotIn('0x0000', self.tasmota.tasmota_zigbee_devices)
+
+
+class TestStatus0OfUnknownDevice(MessageTestBase):
+    def test_unknown_device_is_learned(self):
+        self.status0({**STATUS0, 'Status': {**STATUS0['Status'], 'Topic': 'dev9'}}, topic='dev9')
+
+        device = self.tasmota.tasmota_devices['dev9']
+        self.assertEqual(('interviewed', '192.168.2.33'), (device['status'], device.get('ip')))
