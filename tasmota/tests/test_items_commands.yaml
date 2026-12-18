@@ -11,3 +11,11 @@ dev1:
         type: str
         tasmota_topic: dev1
         tasmota_attr: zb_ping
+    ct:
+        type: num
+        tasmota_topic: dev1
+        tasmota_attr: ct
+    rf_key_send:
+        type: num
+        tasmota_topic: dev1
+        tasmota_attr: rf_key_send

@@ -23,6 +23,7 @@
 
 from __future__ import annotations
 from datetime import datetime, timedelta
+from typing import Any
 
 from lib.model.mqttplugin import MqttPlugin
 from lib.item.item import Item
@@ -352,7 +353,7 @@ class Tasmota(MqttPlugin):
                     f'{item.property.path}, item has been changed in SmartHomeNG outside of this plugin in {caller} with value {item()}'
                 )
 
-                value = item()
+                value: Any = item()
                 link = {
                     # 'attribute':      (detail,         data_type, bool_values,   min_value, max_value)
                     'relay': ('Power', bool, ['OFF', 'ON'], None, None),
@@ -371,6 +372,10 @@ class Tasmota(MqttPlugin):
                     return
 
                 (detail, data_type, bool_values, min_value, max_value) = link[tasmota_attr]
+
+                # num items may hold a float like 300.0
+                if data_type is int and isinstance(value, float):
+                    value = int(round(value))
 
                 # check data type
                 if not isinstance(value, data_type):

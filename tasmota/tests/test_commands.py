@@ -54,3 +54,11 @@ class TestZigbeeDeviceCommands(CommandTestBase):
 
     def test_unknown_device_is_not_sent(self):
         self.assertEqual([], self.change('dev1.zb_forget', 'Fenster_99'))
+
+
+class TestNumbers(CommandTestBase):
+    def test_float_value_is_sent_as_int(self):
+        self.assertEqual([('cmnd/dev1/CT', 300)], self.change('dev1.ct', 300.0))
+
+    def test_float_rf_key_is_sent_as_int(self):
+        self.assertEqual([('cmnd/dev1/RfKey3', 6)], self.change('dev1.rf_key_send', 3.0))
