@@ -67,6 +67,7 @@ class Tasmota(MqttPlugin):
         'zb_forget',
         'zb_ping',
         'rf_key',
+        'button',
     ]
 
     TASMOTA_ZB_ATTR_R_W = ['power', 'hue', 'sat', 'ct', 'dimmer', 'ct_k']
@@ -368,6 +369,7 @@ class Tasmota(MqttPlugin):
                     'zb_permit_join': ('ZbPermitJoin', bool, ['0', '1'], None, None),
                     'zb_forget': ('ZbForget', str, None, None, None),  # value: zigbee device
                     'zb_ping': ('ZbPing', str, None, None, None),  # value: zigbee device
+                    'button': ('Power', object, None, None, None),  # any value: press the button
                 }
 
                 if tasmota_attr not in link:
@@ -400,8 +402,10 @@ class Tasmota(MqttPlugin):
                         detail = f'{detail}{tasmota_relay}'
 
                 elif tasmota_attr == 'button':
+                    # a button press toggles its relay, as on the device
                     if tasmota_button:
                         detail = f'{detail}{tasmota_button}'
+                    value = 'TOGGLE'
 
                 elif tasmota_attr == 'hsb':
                     if not len(value) == 3:

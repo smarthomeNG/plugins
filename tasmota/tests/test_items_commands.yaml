@@ -32,3 +32,8 @@ dev1:
         type: bool
         tasmota_topic: dev1
         tasmota_attr: Relay
+    button2:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_attr: button
+        tasmota_button: 2

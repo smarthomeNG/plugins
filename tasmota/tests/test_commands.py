@@ -88,3 +88,8 @@ class TestClearRetainedMessages(CommandTestBase):
 class TestAttributeCase(CommandTestBase):
     def test_attribute_in_other_case_is_sent(self):
         self.assertEqual([('cmnd/dev1/Power', True)], self.change('dev1.power', True))
+
+
+class TestButton(CommandTestBase):
+    def test_button_change_toggles_its_relay(self):
+        self.assertEqual([('cmnd/dev1/Power2', 'TOGGLE')], self.change('dev1.button2', True))
