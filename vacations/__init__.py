@@ -163,8 +163,8 @@ class Vacations(SmartPlugin):
 
     def _parse_api_vacation(self, entry: dict[str, Any]) -> Vacation:
         """Convert an API vacation entry to the attributes used by this plugin."""
-        start = datetime.datetime.fromisoformat(entry['start']).date()
-        end = datetime.datetime.fromisoformat(entry['end']).date()
+        start = datetime.datetime.fromisoformat(entry['start'].replace('Z', '+00:00')).date()
+        end = datetime.datetime.fromisoformat(entry['end'].replace('Z', '+00:00')).date()
         if end < start:
             raise ValueError('Vacation end date is before its start date')
         timezone = pytz.timezone('Europe/Berlin')
