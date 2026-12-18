@@ -165,7 +165,7 @@
 
 {% block buttons %}
 <div>
-	<button class="btn btn-shng btn-sm" onclick="$('#data_age').text('{{ _('updating...') }}'); $.getJSON('force_update', function() { shngGetUpdatedData('items_info'); })">
+	<button class="btn btn-shng btn-sm" onclick="$('#data_age').text('{{ _('updating...') }}'); $.getJSON('force_update', function() { window.location.reload(); })">
 		<i class="fas fa-sync-alt"></i>&nbsp;{{ _('Jetzt aktualisieren') }}
 	</button>
 </div>
