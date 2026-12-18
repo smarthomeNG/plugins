@@ -382,14 +382,14 @@ class DatabaseAddOn(SmartPlugin):
                         'group2': group2,
                     }
 
-                # handle functions of sub_cat 'mittel_d' in format 'serie_tagesmittelwert_count|group' like 'serie_tagesmittelwert_0d' => Tagesmittelwert der letzten 0 Tage (also heute)
+                # handle functions of sub_cat 'mittel_d' in format 'serie_tagesmittelwert_count|timeframe' like 'serie_tagesmittelwert_0d' => Tagesmittelwert der letzten 0 Tage (also heute)
                 elif db_addon_fct_sub_cat == 'mittel_d':
-                    func = 'max'
-                    timeframe = 'year'
-                    start, group = split_sting_letters_numbers(db_addon_fct_vars[2])
+                    func = 'avg'
+                    start, timeframe = split_sting_letters_numbers(db_addon_fct_vars[2])
                     start = to_int(start)
-                    group = translate_timeframe(group)
+                    timeframe = translate_timeframe(timeframe)
                     end = 0
+                    group = 'day'
                     mandatory_params = {
                         'func': func,
                         'timeframe': timeframe,
@@ -398,22 +398,20 @@ class DatabaseAddOn(SmartPlugin):
                         'group': group,
                     }
 
-                # handle functions of sub_cat 'mittel_h' in format 'serie_tagesmittelwert_group2_count|group' like 'serie_tagesmittelwert_stunde_0d' => Stundenmittelwerte der letzten 0 Tage (also heute)
+                # handle functions of sub_cat 'mittel_h' in format 'serie_tagesmittelwert_stunde_count|timeframe' like 'serie_tagesmittelwert_stunde_0d' => Stundenmittelwerte der letzten 0 Tage (also heute)
                 elif db_addon_fct_sub_cat == 'mittel_h':
-                    func = 'avg1'
-                    timeframe = 'day'
+                    func = 'avg'
+                    start, timeframe = split_sting_letters_numbers(db_addon_fct_vars[3])
+                    start = to_int(start)
+                    timeframe = translate_timeframe(timeframe)
                     end = 0
                     group = 'hour'
-                    start, group2 = split_sting_letters_numbers(db_addon_fct_vars[3])
-                    start = to_int(start)
-                    group2 = translate_timeframe(group2)
                     mandatory_params = {
                         'func': func,
                         'timeframe': timeframe,
                         'start': start,
                         'end': end,
                         'group': group,
-                        'group2': group2,
                     }
 
                 # handle functions of sub_cat 'mittel_h1' in format 'serie_tagesmittelwert_stunde_start_end|group' like 'serie_tagesmittelwert_stunde_30_0d' => Stundenmittelwerte von vor 30 Tagen bis vor 0 Tagen (also heute)
