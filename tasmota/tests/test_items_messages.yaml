@@ -21,3 +21,8 @@ dev1:
         type: num
         tasmota_topic: dev1
         tasmota_attr: white
+    window:
+        type: num
+        tasmota_topic: dev1
+        tasmota_zb_device: Fenster_01
+        tasmota_zb_attr: contact

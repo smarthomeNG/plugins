@@ -1142,7 +1142,11 @@ class Tasmota(MqttPlugin):
         # self.logger.debug(f"_handle_sensor_zigbee: {device=}, {function=}, {payload=}")
 
         for zigbee_device in payload:
-            if zigbee_device != '0x0000' and zigbee_device not in self.tasmota_zigbee_devices:
+            # the coordinator (the bridge itself) is no zigbee device
+            if zigbee_device == '0x0000':
+                continue
+
+            if zigbee_device not in self.tasmota_zigbee_devices:
                 self.logger.info(
                     f"New Zigbee Device '{zigbee_device}'based on {function}-Message from {device} discovered"
                 )

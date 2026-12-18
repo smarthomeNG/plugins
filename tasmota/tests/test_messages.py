@@ -115,3 +115,16 @@ class TestLights(MessageTestBase):
         self.result({'Dimmer': 0, 'White': 0})
 
         self.assertEqual((0, 0), (self.value('dev1.dimmer'), self.value('dev1.white')))
+
+
+class TestZigbee(MessageTestBase):
+    def test_message_with_the_coordinator_sets_the_devices(self):
+        self.tasmota.on_mqtt_message(
+            'tele/dev1/SENSOR',
+            {'ZbReceived': {'0x0000': {'Device': '0x0000', 'LinkQuality': 80}, 'Fenster_01': {'Contact': 1}}},
+            0,
+            False,
+        )
+
+        self.assertEqual(1, self.value('dev1.window'))
+        self.assertNotIn('0x0000', self.tasmota.tasmota_zigbee_devices)
