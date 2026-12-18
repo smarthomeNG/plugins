@@ -24,6 +24,11 @@ class TestPrepareValueList(TestDatabaseBase):
                 database_item=self.item, timeframe='day', start=1, end=0, data_con_func=data_con_func
             )
 
+    def test_concentration_without_block_works_per_hour(self):
+        raw = [[self.ts(0, 0) * 1000, 2], [self.ts(0, 30) * 1000, 7], [self.ts(1, 0) * 1000, 4]]
+
+        self.assertEqual([[self.ts(0), 7], [self.ts(1), 4]], self.value_list(raw, 'max'))
+
     def test_two_step_concentration_works_on_the_result_of_the_first_step(self):
         raw = [[self.ts(0, 0) * 1000, 0], [self.ts(0, 30) * 1000, 30], [self.ts(1, 0) * 1000, 6]]
 

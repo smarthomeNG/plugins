@@ -2529,8 +2529,8 @@ class DatabaseAddOn(SmartPlugin):
         # check data_con_func
         data_con_func_list = data_con_func.split('_')
         if len(data_con_func_list) == 1:
-            _data_con1 = data_con_func_list
-            _block = 'hour'
+            _data_con1 = data_con_func_list[0]
+            _block1 = 'hour'
         elif len(data_con_func_list) == 2:
             _data_con1, _block1 = data_con_func_list
         elif len(data_con_func_list) == 4:
