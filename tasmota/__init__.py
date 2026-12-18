@@ -2031,8 +2031,8 @@ class Tasmota(MqttPlugin):
             True if any Tasmota device has Zigbee capabilities, False otherwise.
         """
 
-        if tasmota_topic and self.tasmota_devices.get(tasmota_topic, {}).get(func, False):
-            return True
+        if tasmota_topic:
+            return bool(self.tasmota_devices.get(tasmota_topic, {}).get(func, False))
 
         return any(device.get(func, False) for device in self.tasmota_devices.values())
 
@@ -2112,9 +2112,9 @@ class Tasmota(MqttPlugin):
         """
 
         if tasmota_topic:
-            for sensor in self.tasmota_devices.get(tasmota_topic, {}).get('sensors', []):
-                if sensor not in self.SENSORS:
-                    return True
+            return any(
+                sensor not in self.SENSORS for sensor in self.tasmota_devices.get(tasmota_topic, {}).get('sensors', [])
+            )
 
         return any(
             any(sensor not in self.SENSORS for sensor in device.get('sensors', []))

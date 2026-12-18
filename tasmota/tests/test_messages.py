@@ -141,3 +141,17 @@ class TestStatus0OfUnknownDevice(MessageTestBase):
 
         device = self.tasmota.tasmota_devices['dev9']
         self.assertEqual(('interviewed', '192.168.2.33'), (device['status'], device.get('ip')))
+
+
+class TestCapabilities(MessageTestBase):
+    def test_capability_of_a_device_is_its_own(self):
+        self.result({'Dimmer': 40}, topic='dev1')
+        self.tasmota.on_mqtt_message(
+            'tele/dev2/SENSOR', {'Time': '2026-12-18T08:00:00', 'SML': {'Total': 1.5}}, 0, False
+        )
+
+        self.assertEqual(
+            (True, False, True),
+            (self.tasmota.has_lights(), self.tasmota.has_lights('dev2'), self.tasmota.has_lights('dev1')),
+        )
+        self.assertEqual((True, False), (self.tasmota.has_other_sensor('dev2'), self.tasmota.has_other_sensor('dev1')))
