@@ -327,8 +327,8 @@ class DatabaseAddOn(SmartPlugin):
 
             # handle all functions of cat 'serie'
             elif db_addon_fct_cat == 'serie':
-                # handle functions of sub_cat 'wertehistorie' in format 'serie_minmax_timeframe_func_start|group' like 'serie_minmax_monat_min_15m'
-                if db_addon_fct_sub_cat == 'wertehistorie':
+                # handle functions of sub_cat 'minmax' in format 'serie_minmax_timeframe_func_start|group' like 'serie_minmax_monat_min_15m'
+                if db_addon_fct_sub_cat == 'minmax':
                     func = db_addon_fct_vars[3]
                     timeframe = translate_timeframe(db_addon_fct_vars[2])
                     start, group = split_sting_letters_numbers(db_addon_fct_vars[4])

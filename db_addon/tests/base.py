@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """A db_addon instance on a real database plugin, for tests."""
 
+from lib.item.item import Item
 from plugins.db_addon import DatabaseAddOn
 
 ADDON_DEFAULTS = {
@@ -27,3 +28,12 @@ def addon_for(test, database):
     addon.last_connect_time = 0  # run() reaches the first query only after startup_run_delay, past the reconnect limit
     test.addCleanup(addon._db.close)
     return addon
+
+
+def get_item(test, path) -> Item:
+    """The item at *path* of the test's MockSmartHome."""
+    items = test.sh.items
+    assert items is not None
+    item = items.return_item(path)
+    assert item is not None, path
+    return item
