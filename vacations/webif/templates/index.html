@@ -61,7 +61,7 @@
                 {% elif p.shtime.config.get('location', None).get('province') not in p.get_province_codes() and loop.index == 1 %}
                 active
                 {% endif %}"
-                id="{{ province }}-tab" data-bs-toggle="tab" data-bs-target="#{{ province }}" role="tab"
+                id="{{ province }}-tab" href="#{{ province }}" data-bs-toggle="tab" data-bs-target="#{{ province }}" role="tab"
                 aria-controls="{{ province }}" aria-selected="true">{{ _(province) }}</a>
             </li>
             {% endfor %}
