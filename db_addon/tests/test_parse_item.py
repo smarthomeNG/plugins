@@ -26,3 +26,8 @@ class TestParseItem(TestDatabaseBase):
         self.assertEqual(
             {'func': 'min', 'timeframe': 'month', 'start': 15, 'end': 0, 'group': 'month'}, config['query_params']
         )
+
+    def test_ignore_value_0_is_filtered(self):
+        config = self.parsed('main.str', 'minmax_heute_max', db_addon_ignore_value=0)
+
+        self.assertEqual(['!= 0'], config['query_params']['ignore_value_list'])

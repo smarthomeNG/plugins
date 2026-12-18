@@ -729,7 +729,7 @@ class DatabaseAddOn(SmartPlugin):
             if not db_addon_ignore_value_list:
                 db_addon_ignore_value_list = []
 
-            if db_addon_ignore_value:
+            if db_addon_ignore_value is not None:
                 db_addon_ignore_value_list.append(f'!= {db_addon_ignore_value}')
 
             if any(x in str(item.property.path) for x in self.ignore_0):
