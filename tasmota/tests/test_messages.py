@@ -176,3 +176,19 @@ class TestStatus0WithoutLog(MessageTestBase):
         self.status0({**STATUS0, 'StatusSTS': 'unexpected'})
 
         self.assertEqual('-', self.tasmota.tasmota_devices['dev1']['uptime'])
+
+
+class TestInfoMessages(MessageTestBase):
+    def test_info_messages_are_subscribed(self):
+        with mock.patch.object(self.tasmota, 'add_subscription') as subscribe:
+            self.tasmota.add_tasmota_subscriptions()
+
+        topics = {call.args[0] for call in subscribe.call_args_list}
+        self.assertLessEqual({'tele/+/INFO1', 'tele/+/INFO2', 'tele/+/INFO3'}, topics)
+
+    def test_info2_sets_the_ip_address(self):
+        self.tasmota.on_mqtt_info_message(
+            'tele/dev1/INFO2', {'Info2': {'WebServerMode': 'Admin', 'IPAddress': '192.168.2.25'}}, 0, False
+        )
+
+        self.assertEqual('192.168.2.25', self.tasmota.tasmota_devices['dev1']['ip'])

@@ -1585,7 +1585,8 @@ class Tasmota(MqttPlugin):
         for detail in ('STATE', 'SENSOR', 'RESULT'):
             self.add_tasmota_subscription('tele', '+', detail, 'dict', callback=self.on_mqtt_message)
 
-        self.add_tasmota_subscription('tele', '+', 'INFO3', 'dict', callback=self.on_mqtt_info_message)
+        for detail in ('INFO1', 'INFO2', 'INFO3'):
+            self.add_tasmota_subscription('tele', '+', detail, 'dict', callback=self.on_mqtt_info_message)
 
         for detail in ('POWER', 'POWER1', 'POWER2', 'POWER3', 'POWER4'):
             self.add_tasmota_subscription(
