@@ -3561,7 +3561,7 @@ class DebugLogOptions:
             self.ondemand = False
             self.onchange = False
             self.prepare = False
-            self.prepare = False
+            self.sql = False
 
 
 #######################
