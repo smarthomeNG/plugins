@@ -2,8 +2,8 @@
 Device adapters: behaviour of a device beyond plain register reads and writes.
 
 The plugin parameter ``adapter`` selects one adapter per plugin instance; ``''`` (the default)
-selects ``NoAdapter``. An adapter gets a ``Bus`` for its own requests over the plugin's
-connection.
+selects ``NoAdapter``. An adapter serves the device at the plugin's ``slaveUnit`` and gets a
+``Bus`` for its own requests over the plugin's connection.
 """
 
 from __future__ import annotations
@@ -45,17 +45,20 @@ class DeviceAdapter(Protocol):
 class NoAdapter:
     """Plain register access, no device logic."""
 
+    def __init__(self, unit: int) -> None:
+        """Takes the unit as every adapter factory does."""
+
     async def write(self, bus: Bus, spec: RegisterSpec, value: Value) -> bool:
         """Never writes itself."""
         return False
 
 
-ADAPTERS: dict[str, Callable[[], DeviceAdapter]] = {'': NoAdapter, 'pluggit': PluggitAdapter}
-"""Adapter name (plugin parameter ``adapter``) -> factory."""
+ADAPTERS: dict[str, Callable[[int], DeviceAdapter]] = {'': NoAdapter, 'pluggit': PluggitAdapter}
+"""Adapter name (plugin parameter ``adapter``) -> factory, called with the unit of the device."""
 
 
-def create(name: str) -> DeviceAdapter:
-    """Adapter selected by the plugin parameter ``adapter``; ValueError for unknown names."""
+def create(name: str, unit: int) -> DeviceAdapter:
+    """Adapter ``name`` for the device at ``unit``; ValueError for unknown names."""
     if name not in ADAPTERS:
         raise ValueError(f'unknown adapter {name!r}, known: {", ".join(sorted(n for n in ADAPTERS if n))}')
-    return ADAPTERS[name]()
+    return ADAPTERS[name](unit)

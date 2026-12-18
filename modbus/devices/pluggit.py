@@ -34,13 +34,14 @@ class PluggitAdapter:
       applies there; the unit needs ``settle`` seconds before it accepts the speed level
     """
 
-    def __init__(self, settle: float = 0.5) -> None:
+    def __init__(self, unit: int, settle: float = 0.5) -> None:
+        self._unit = unit
         self._settle = settle
 
     async def write(self, bus: Bus, spec: RegisterSpec, value: Value) -> bool:
         """Write unit mode switches; prepare speed level writes."""
         key = spec.key
-        if key.table is not Table.HOLDING_REGISTER:
+        if key.unit != self._unit or key.table is not Table.HOLDING_REGISTER:
             return False
         if key.address == UNIT_MODE and spec.bit is not None:
             await bus.write(key.unit, key.table, UNIT_MODE, [mode_command(spec.bit, bool(value))])

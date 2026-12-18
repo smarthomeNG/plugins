@@ -377,10 +377,64 @@ Geräte-Logik über reine Register hinaus liefert ein Adapter (Parameter ``adapt
   andere Betriebsart beenden); vor dem Schreiben der Lüfterstufe (Register 324) wird auf
   Handbetrieb geschaltet.
 
+  Der Adapter wirkt nur auf die Unit ``slaveUnit``.
+
 Bei mehreren Geräten wird pro Gerät ein Abschnitt angelegt (Multiinstanz). Items geben den
 Abschnitt mit ``instance: <abschnitt>`` an oder hängen ``@<abschnitt>`` an die Attributnamen.
 
 Bitte die Dokumentation lesen, die aus den Metadaten der plugin.yaml erzeugt wurde.
+
+
+Mehrere Geräte an einem Gateway
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Hängen mehrere Geräte an einem Gateway (z.B. Wärmepumpe und Lüftung), genügt **eine** Instanz:
+``slaveUnit`` nennt die Unit-ID des einen Geräts, die Items des anderen tragen ``modBusUnit``.
+Alle Requests laufen nacheinander über eine Verbindung. Soll ein Adapter verwendet werden, muss
+``slaveUnit`` die Unit-ID seines Geräts sein.
+
+Werden getrennte Instanzen gebraucht (z.B. wegen verschiedener Zyklen), kann jede ihre eigene
+Verbindung behalten und sich trotzdem mit den anderen abwechseln:
+
+.. code-block:: yaml
+
+    waermepumpe:
+        plugin_name: modbus
+        host: 192.168.0.60
+        slaveUnit: 1
+        shared_bus: true
+
+    lueftung:
+        plugin_name: modbus
+        host: 192.168.0.60
+        slaveUnit: 2
+        cycle: 60
+        shared_bus: true
+
+* Es wechseln sich nur Instanzen mit ``shared_bus: true`` und gleichem ``host`` (gleiche
+  Schreibweise, Name und IP-Adresse gelten als verschieden) und ``port`` ab.
+* Solange ein Gerät nicht antwortet, warten die anderen bis zu ``timeout * (retries + 1)``
+  Sekunden je Request.
+* Das Gateway muss mehrere TCP-Verbindungen annehmen.
+* Eine serielle Schnittstelle (``transport: rtu``) kann nur eine Instanz öffnen, dort die
+  Variante mit einer Instanz verwenden.
+
+
+Zeitverhalten und Fehler
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+* ``timeout`` (Standard 3 s) und ``retries`` (Standard 3): ein Request ohne Antwort wird
+  ``retries`` mal erneut gesendet, ein stummes Gerät kostet also ``timeout * (retries + 1)``
+  Sekunden.
+* Antwortet eine Unit nicht, oder meldet das Gateway, dass es sie nicht erreicht (Code 10, 11),
+  wird sie für diesen Lesedurchlauf übersprungen, die anderen werden weiter gelesen. Die
+  Verbindung wird neu aufgebaut, wenn von keiner Seite eine Antwort kommt.
+* Schreibzugriffe, die das Gerät oder Gateway mit "beschäftigt" (Code 6) oder einem
+  Gateway-Fehler (Code 10, 11) beantwortet, werden bis zu zweimal im Abstand von 0,15 s
+  wiederholt. Andere Fehler werden sofort gemeldet.
+* Wiederholt sich ein Fehler, werden die ersten 10 Meldungen geschrieben, die weiteren gezählt
+  und nach einer Stunde (oder beim Stoppen des Plugins) zusammengefasst. Im Log-Level DEBUG wird
+  jede Meldung geschrieben.
 
 
 items.yaml
@@ -495,7 +549,9 @@ V0.1.0  Nachfolger von modbus_tcp 2.0.0: Datentyp-Codecs, Register-Spezifikation
         Pluggit-Profil, optionales TROVIS-557x-Profil, abgelehnte Register werden bis zur nächsten
         Verbindung nicht mehr gelesen, SunSpec-Reiter im Web Interface, Export eines
         SunSpec-Geräts als Item-Struct, ``remark`` an
-        schreibbaren Profil-Registern, Profil-Export nur lesbar außer mit ``--writable``.
+        schreibbaren Profil-Registern, Profil-Export nur lesbar außer mit ``--writable``,
+        ``timeout``, ``retries``, ``shared_bus``, Wiederholung abgewiesener Schreibzugriffe,
+        zusammengefasste Fehlermeldungen.
         Ältere Änderungen siehe Dokumentation von modbus_tcp.
 
 
