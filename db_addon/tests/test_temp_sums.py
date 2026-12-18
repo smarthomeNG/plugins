@@ -28,6 +28,15 @@ class TestTempSums(TestDatabaseBase):
         # 4 * 0.5 + 4 * 0.75 + 4
         self.assertEqual(9, self.temp_sum('gruenlandtempsumme', daily))
 
+    def test_wachstumsgradtage_variants(self):
+        daily = [[self.ts(2025, 5, 1), 5, 25], [self.ts(2025, 5, 2), 8, 40]]
+
+        # variant 0: (min + max capped at 30) / 2 - threshold; variant 1 raises min to the threshold first
+        for variant, expected in ((0, [5.0, 9.0]), (1, [7.5, 10.0])):
+            with self.subTest(variant=variant):
+                series = self.temp_sum('wachstumsgradtage', daily, threshold=10, variant=variant, result='day')
+                self.assertEqual(expected, [value for _, value in series])
+
     def test_public_gruenlandtemperatursumme_calculates(self):
         daily = [[self.ts(2025, 3, 10), 4], [self.ts(2025, 3, 11), 5]]
         self.item(1, 'test')

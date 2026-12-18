@@ -2250,12 +2250,10 @@ class DatabaseAddOn(SmartPlugin):
                 self.logger.info(
                     f"Calculate 'Wachstumsgradtage' according to 'Berechnung des einfachen Durchschnitts' to {result=}."
                 )
-                min_val_c = 'min_val'
             elif variant == 1:
                 self.logger.info(
                     f"Calculate 'Wachstumsgradtage' according to 'Modifizierte Berechnung des einfachen Durchschnitts' to {result=}."
                 )
-                min_val_c = 'max(threshold, min_val)'
             else:
                 self.logger.warning("Requested variant of 'Wachstumsgradtage' not defined. Aborting...")
                 return
@@ -2265,7 +2263,9 @@ class DatabaseAddOn(SmartPlugin):
                 timestamp, min_val, max_val = entry
 
                 # calc wachstumsgradtage per day
-                wgt_day = ((eval(min_val_c) + min(upper_limit, max_val)) / 2) - threshold
+                if variant == 1:
+                    min_val = max(threshold, min_val)
+                wgt_day = ((min_val + min(upper_limit, max_val)) / 2) - threshold
                 wgt_day = max(0, wgt_day)
 
                 # create total value of wachstumsgradtage
