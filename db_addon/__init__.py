@@ -1610,7 +1610,7 @@ class DatabaseAddOn(SmartPlugin):
         item = self.items.return_item(item_path)
         if item:
             return self._handle_temp_sums(
-                func='gruendlandtempsumme',
+                func='gruenlandtempsumme',
                 database_item=item,
                 year=year,
                 ignore_value_list=ignore_value_list,
