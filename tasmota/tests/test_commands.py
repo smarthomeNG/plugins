@@ -42,3 +42,15 @@ class TestRfSend(CommandTestBase):
 
     def test_incomplete_rf_data_is_not_sent(self):
         self.assertEqual([], self.change('dev1.rf_send', {'RfSync': 12220}))
+
+
+class TestZigbeeDeviceCommands(CommandTestBase):
+    def test_forget_and_ping_are_sent_for_the_device_of_the_item_value(self):
+        self.tasmota.tasmota_zigbee_devices['Fenster_01'] = {}
+        for attr, command in (('zb_forget', 'ZbForget'), ('zb_ping', 'ZbPing')):
+            with self.subTest(attr=attr):
+                self.published.reset_mock()
+                self.assertEqual([(f'cmnd/dev1/{command}', 'Fenster_01')], self.change(f'dev1.{attr}', 'Fenster_01'))
+
+    def test_unknown_device_is_not_sent(self):
+        self.assertEqual([], self.change('dev1.zb_forget', 'Fenster_99'))

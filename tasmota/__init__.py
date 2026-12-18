@@ -363,8 +363,8 @@ class Tasmota(MqttPlugin):
                     'rf_key_send': ('RfKey', int, None, 1, 16),
                     'rf_key': ('RfKey', bool, None, None, None),
                     'zb_permit_join': ('ZbPermitJoin', bool, ['0', '1'], None, None),
-                    'zb_forget': ('ZbForget', bool, ['0', '1'], None, None),
-                    'zb_ping': ('ZbPing', bool, ['0', '1'], None, None),
+                    'zb_forget': ('ZbForget', str, None, None, None),  # value: zigbee device
+                    'zb_ping': ('ZbPing', str, None, None, None),  # value: zigbee device
                 }
 
                 if tasmota_attr not in link:

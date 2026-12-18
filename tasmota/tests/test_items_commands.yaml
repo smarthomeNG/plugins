@@ -3,3 +3,11 @@ dev1:
         type: dict
         tasmota_topic: dev1
         tasmota_attr: rf_send
+    zb_forget:
+        type: str
+        tasmota_topic: dev1
+        tasmota_attr: zb_forget
+    zb_ping:
+        type: str
+        tasmota_topic: dev1
+        tasmota_attr: zb_ping
