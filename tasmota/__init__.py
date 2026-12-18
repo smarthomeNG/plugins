@@ -1692,7 +1692,8 @@ class Tasmota(MqttPlugin):
         if retained_msg:
             retained_msg_list = [retained_msg]
         else:
-            retained_msg_list = self.topics_of_retained_messages
+            # a copy: the message callbacks remove the cleared topics from the list meanwhile
+            retained_msg_list = list(self.topics_of_retained_messages)
 
         for topic in retained_msg_list:
             self.logger.info(f'Clearing retained message for topic={topic}')

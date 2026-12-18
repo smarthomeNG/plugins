@@ -70,3 +70,16 @@ class TestNumbers(CommandTestBase):
         self.assertEqual(
             [('cmnd/dev1/ZbSend', {'Device': 'Lamp', 'Send': {'Dimmer': 0}})], self.change('dev1.lamp_dimmer', -5)
         )
+
+
+class TestClearRetainedMessages(CommandTestBase):
+    def test_all_retained_messages_are_cleared(self):
+        topics = ['tele/dev1/LWT', 'tele/dev2/LWT', 'tele/dev3/LWT']
+        for topic in topics:
+            self.tasmota._handle_retained_message(topic, True)
+        # the cleared message comes back without retain flag, as from the broker
+        self.published.side_effect = lambda topic, **_: self.tasmota._handle_retained_message(topic, False)
+
+        self.tasmota.clear_retained_messages()
+
+        self.assertEqual(topics, [call.kwargs['topic'] for call in self.published.call_args_list])
