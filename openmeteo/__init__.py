@@ -237,6 +237,9 @@ class OpenMeteo(SmartPlugin):
         }
     )
 
+    # the API returns the hourly timestamps only together with a variable
+    _hourly_time_field = 'temperature_2m'
+
     _default_daily_fields = frozenset(
         {
             'apparent_temperature_max',
@@ -358,6 +361,7 @@ class OpenMeteo(SmartPlugin):
         self._max_past_day = 0
         self._need_current_fields = set()
         self._need_hourly_fields = set()
+        self._need_hourly_time = False
         self._need_daily_fields = set()
         self._wmo_code_matchstrings = set()
 
@@ -507,6 +511,8 @@ class OpenMeteo(SmartPlugin):
 
         if field != 'time':
             needed.add(field)
+        elif section.startswith('hourly'):
+            self._need_hourly_time = True
         if field == 'weather_code':
             self._wmo_code_matchstrings.add(matchstring)
         return True
@@ -564,14 +570,22 @@ class OpenMeteo(SmartPlugin):
         if current_fields:
             params['current'] = ','.join(sorted(current_fields))
 
-        hourly_fields_raw = self._need_hourly_fields if self._need_hourly_fields else self._default_hourly_fields
+        if self._need_hourly_fields:
+            hourly_fields_raw = self._need_hourly_fields
+        elif self._need_hourly_time:
+            hourly_fields_raw = {self._hourly_time_field}
+        elif not self.get_mappings():
+            hourly_fields_raw = self._default_hourly_fields
+        else:
+            hourly_fields_raw = set()
 
         hourly_fields = hourly_fields_raw & self._valid_hourly_fields
         dropped_h = hourly_fields_raw - self._valid_hourly_fields
 
         if dropped_h:
             self.logger.warning(f'hourly: drop invalid fields {sorted(dropped_h)}')
-        params['hourly'] = ','.join(sorted(hourly_fields))
+        if hourly_fields:
+            params['hourly'] = ','.join(sorted(hourly_fields))
 
         daily_fields_raw = self._need_daily_fields if self._need_daily_fields else self._default_daily_fields
 

@@ -45,9 +45,10 @@ class FakeSession:
         data = {
             'elevation': 38.0,
             'current': {'time': NOW.strftime('%Y-%m-%dT%H:%M'), 'weather_code': self.code, 'temperature_2m': 8.0},
-            'hourly': {'time': hours, **{f: hours for f in params['hourly'].split(',')}},
             'daily': {'time': dates, **{f: dates for f in params['daily'].split(',')}},
         }
+        if 'hourly' in params:
+            data['hourly'] = {'time': hours, **{f: hours for f in params['hourly'].split(',')}}
         if 'moonset' in data['daily']:
             data['daily']['moonset'] = [None] * days
         return SimpleNamespace(ok=True, json=lambda: data)
@@ -182,6 +183,24 @@ def test_failed_request_keeps_data(make_plugin, failure):
     plugin._session.failure = failure
     plugin._update_loop()
     assert plugin._data is data
+
+
+def test_hourly_data_is_requested_only_for_hourly_items(make_plugin):
+    plugin = make_plugin()
+    assert poll(plugin, 'daily/-92/temperature_2m_max') == ['2026-09-16']
+    assert 'hourly' not in plugin._session.params
+
+
+def test_hourly_time_alone_requests_one_hourly_field(make_plugin):
+    plugin = make_plugin()
+    assert poll(plugin, 'hourly_time/1') == ['2026-12-17T21:00']
+    assert plugin._session.params['hourly'] == OpenMeteo._hourly_time_field
+
+
+def test_without_items_default_fields_are_requested(make_plugin):
+    plugin = make_plugin()
+    plugin._update_loop()
+    assert set(plugin._session.params['hourly'].split(',')) == OpenMeteo._default_hourly_fields
 
 
 def test_coordinate_zero_is_valid(make_plugin):
