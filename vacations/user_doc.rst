@@ -14,9 +14,7 @@ Datenquelle
 -----------
 
 Das Plugin ruft die verfügbaren Jahre von der `Deutsche Schulferien API
-<https://github.com/maxleistner/deutsche-schulferien-api>`_ ab. Der bisherige Parameter
-``api_url`` für einen eigenen Ferien-API-Server wird nicht mehr verwendet und kann aus
-der Plugin-Konfiguration entfernt werden. Die Daten stehen unter der Lizenz
+<https://github.com/maxleistner/deutsche-schulferien-api>`_ ab. Die Daten stehen unter der Lizenz
 `CC BY-SA 4.0 <https://creativecommons.org/licenses/by-sa/4.0/>`_.
 
 Bei jedem Abruf lädt das Plugin die verfügbaren Jahre und fragt für jedes Jahr die Ferien
