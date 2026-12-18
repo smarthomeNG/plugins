@@ -528,6 +528,8 @@ class DatabaseAddOn(SmartPlugin):
             _lookup_item = item
 
             for i in range(3):
+                if not isinstance(_lookup_item, Item):  # above the top level item
+                    break
                 if self.has_iattr(_lookup_item.conf, 'db_addon_database_item'):
                     if self.debug_log.parse:
                         self.logger.debug(
@@ -542,7 +544,7 @@ class DatabaseAddOn(SmartPlugin):
 
             return None, None
 
-        def get_database_item() -> Item:
+        def get_database_item() -> Union[Item, None]:
             """
             Returns item from shNG config which is an item with database attribut valid for current db_addon item
             """
@@ -550,6 +552,8 @@ class DatabaseAddOn(SmartPlugin):
             _lookup_item = item.return_parent()
 
             for i in range(2):
+                if not isinstance(_lookup_item, Item):  # above the top level item
+                    break
                 if self.has_iattr(_lookup_item.conf, self.item_attribute_search_str):
                     if self.debug_log.parse:
                         self.logger.debug(
@@ -559,7 +563,7 @@ class DatabaseAddOn(SmartPlugin):
                 else:
                     _lookup_item = _lookup_item.return_parent()
 
-            return None, None
+            return None
 
         def format_db_addon_ignore_value_list(optimize: bool = self.optimize_value_filter):
             """Check of list of comparison operators is formally valid"""

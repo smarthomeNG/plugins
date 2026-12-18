@@ -13,6 +13,8 @@ class TestParseItem(TestDatabaseBase):
         """Item config after parse_item of *path* with db_addon_fct *fct* on main.num, empty if ignored."""
         item = get_item(self, path)
         item.conf.update({'db_addon_fct': fct, 'db_addon_database_item': 'main.num', **conf})
+        if item.conf['db_addon_database_item'] is None:
+            del item.conf['db_addon_database_item']
         self.addon.parse_item(item)
         try:
             return self.addon.get_item_config(item)
@@ -41,3 +43,7 @@ class TestParseItem(TestDatabaseBase):
             with self.subTest(given=given):
                 config = self.parsed(path, 'minmax_heute_max', db_addon_ignore_value_list=given)
                 self.assertEqual(optimized, config['query_params']['ignore_value_list'])
+
+    def test_item_without_database_item_is_ignored(self):
+        # neither main.nodb nor its parent main has a database attribute
+        self.assertEqual({}, self.parsed('main.nodb', 'minmax_heute_max', db_addon_database_item=None))
