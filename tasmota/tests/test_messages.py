@@ -17,6 +17,13 @@ class MessageTestBase(TasmotaTestBase):
         """Pass ``payload`` as tele/<topic>/STATE message."""
         self.tasmota.on_mqtt_message(f'tele/{topic}/STATE', payload, 0, False)
 
+    def result(self, payload: dict, topic: str = 'dev1') -> None:
+        """Pass ``payload`` as tele/<topic>/RESULT message."""
+        self.tasmota.on_mqtt_message(f'tele/{topic}/RESULT', payload, 0, False)
+
+    def value(self, path: str):
+        return self.item_at(path)()
+
 
 class TestWifi(MessageTestBase):
     def test_device_of_the_items_is_known(self):
@@ -37,3 +44,10 @@ class TestWifi(MessageTestBase):
         self.state({'Wifi': {'RSSI': 50}})
 
         self.assertNotIn('wifi_signal', self.tasmota.tasmota_devices['dev1'])
+
+
+class TestRf(MessageTestBase):
+    def test_received_rf_key_sets_its_item(self):
+        self.result({'RfReceived': {'Sync': 10120, 'Low': 330, 'High': 980, 'Data': '3602B8', 'RfKey': 16}})
+
+        self.assertIs(True, self.value('dev1.rf16'))

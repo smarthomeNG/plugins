@@ -1399,7 +1399,7 @@ class Tasmota(MqttPlugin):
 
         rf_key = 0 if payload['RfKey'] == 'None' else int(payload['RfKey'])
         self._set_item_value(device, 'rf_key_recv', rf_key, function)
-        self._set_item_value(device, f'rf_key{rf_key}', True, function)
+        self._set_item_value(device, f'rf_key.{rf_key}', True, function)
 
     def _handle_zbconfig(self, device: str, payload: dict) -> None:
         """

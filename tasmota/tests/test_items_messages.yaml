@@ -3,3 +3,8 @@ dev1:
         type: bool
         tasmota_topic: dev1
         tasmota_attr: relay
+    rf16:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_attr: rf_key
+        tasmota_rf_details: '16=true'
