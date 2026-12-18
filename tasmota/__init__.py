@@ -776,6 +776,7 @@ class Tasmota(MqttPlugin):
                 return
 
             self.logger.info(f'Received Status0 Message for {tasmota_topic} with value={payload} and retain={retain}')
+            status = self.tasmota_devices[tasmota_topic]['status']
             self.tasmota_devices[tasmota_topic]['status'] = 'interviewed'
 
             # handle teleperiod
@@ -784,8 +785,7 @@ class Tasmota(MqttPlugin):
                 return
             self._handle_teleperiod(tasmota_topic, status_log)
 
-            # get status information
-            status = self.tasmota_devices[tasmota_topic]['status']
+            # get status information, unless known from discovery or an earlier interview
             if status != 'interviewed' and status != 'discovered':
                 # friendly name
                 try:

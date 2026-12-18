@@ -17,6 +17,10 @@ class MessageTestBase(TasmotaTestBase):
         """Pass ``payload`` as tele/<topic>/STATE message."""
         self.tasmota.on_mqtt_message(f'tele/{topic}/STATE', payload, 0, False)
 
+    def status0(self, payload: dict, topic: str = 'dev1') -> None:
+        """Pass ``payload`` as stat/<topic>/STATUS0 message."""
+        self.tasmota.on_mqtt_status0_message(f'stat/{topic}/STATUS0', payload, 0, False)
+
     def result(self, payload: dict, topic: str = 'dev1') -> None:
         """Pass ``payload`` as tele/<topic>/RESULT message."""
         self.tasmota.on_mqtt_message(f'tele/{topic}/RESULT', payload, 0, False)
@@ -59,3 +63,30 @@ class TestRf(MessageTestBase):
         self.result({'RfReceived': {'Sync': 10120, 'Low': 330, 'High': 980, 'Data': '3602B9', 'RfKey': 15}})
 
         self.assertIs(False, self.value('dev1.rf15'))
+
+
+STATUS0 = {
+    'Status': {'Module': 75, 'DeviceName': 'Plug', 'FriendlyName': ['Plug 1'], 'Topic': 'dev1'},
+    'StatusFWR': {'Version': '14.4.1(tasmota)'},
+    'StatusLOG': {'TelePeriod': 300},
+    'StatusNET': {'Hostname': 'plug-1', 'IPAddress': '192.168.2.33', 'Mac': '84:CC:A8:AA:1B:0E'},
+    'StatusSTS': {'Uptime': '0T23:18:30', 'UptimeSec': 83910},
+}
+
+
+class TestStatus0(MessageTestBase):
+    def test_device_data_is_taken_from_the_interview(self):
+        self.status0(STATUS0)
+
+        device = self.tasmota.tasmota_devices['dev1']
+        self.assertEqual(
+            ('Plug 1', '192.168.2.33', '14.4.1', '84:CC:A8:AA:1B:0E', 75),
+            (
+                device.get('friendly_name'),
+                device.get('ip'),
+                device.get('fw_ver'),
+                device.get('mac'),
+                device.get('template'),
+            ),
+        )
+        self.assertEqual('interviewed', device['status'])
