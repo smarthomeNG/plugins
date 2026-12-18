@@ -40,7 +40,7 @@ class Shelly(MqttPlugin):
     the update functions for the items
     """
 
-    PLUGIN_VERSION = '2.1.0'
+    PLUGIN_VERSION = '2.1.1'
 
     def __init__(self, sh):
         """
@@ -1557,17 +1557,14 @@ class Shelly(MqttPlugin):
             self.handle_gen1_status(shelly_id, property, topic, payload, group='input_event')
         elif property in ['color', 'white', 'light']:  # for SHRGBW2
             # shellies/shellyrgbw2-2CCBCD/color/0/status
-            if len(topic_parts) >= 4:
-                if property == 'color':
-                    group = 'color:' + str(topic_parts[3])
-                elif property == 'white':
-                    group = 'white:' + str(topic_parts[3])
-                else:
-                    group = 'light:' + str(topic_parts[3])
-                if len(topic_parts) == 5:
-                    property = topic_parts[4]
-                else:
-                    property = 'on'
+            if len(topic_parts) < 4 or not topic_parts[3]:
+                self.logger.warning(f'Ignoring Gen1 topic without a channel: {topic}')
+                return
+            group = property + ':' + topic_parts[3]
+            if len(topic_parts) == 5:
+                property = topic_parts[4]
+            else:
+                property = 'on'
             if debug_this_msg:
                 self.logger.info(
                     f'gen1debug (in property): {shelly_id} group={group} property={property} topic_parts={topic_parts}'
