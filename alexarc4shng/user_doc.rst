@@ -54,13 +54,41 @@ Login-Transaktionen nacheinander ausgeführt. Die Sperre umfasst auch das
 Erstellen der OAuth-Sitzung, Validierung, Speichern und Zurücksetzen bei
 Fehlern. Das Schließen der OAuth-Sitzung wartet auf eine laufende Anmeldung.
 
-Erste Möglichkeit - ohne Anmeldedaten:
+Jeder Anmeldeversuch verwendet eine separate OAuth-Sitzung. Erst nach
+erfolgreicher Validierung und Speicherung der Cookies ersetzt sie die bisherige
+Sitzung. Bei einem Fehler wird nur der neue Versuch geschlossen; die bisherige
+OAuth-Sitzung und ihre weiterhin gültigen Cookies bleiben erhalten.
 
-Es gibt Plugins für die meisten gängigen Browser. Nach der Installation des Plugins müssen Sie sich in Ihrer alexa.amazon-Webkonsole anmelden.
-Exportieren Sie nun das Cookie mithilfe des Plugins. Öffnen Sie die Cookie-Datei mit einem Texteditor,
-markieren Sie alles und kopieren Sie es in die Zwischenablage. Gehen Sie zur Web-Benutzeroberfläche des Plugins
-und fügen Sie den Inhalt der Cookie-Datei in das Textfeld auf dem Tab "Cookie-Handling" ein. Speichern Sie das Cookie.
-Wenn das Cookie erfolgreich gespeichert wurde, finden Sie Ihre Echo-Geräte im Tab mit den Alexa-Geräten.
+Erste Möglichkeit - ohne im Plugin gespeicherte Anmeldedaten:
+
+Für viele gängige Browser gibt es Erweiterungen zum Exportieren von Cookies.
+Bei erfolgreicher automatischer Anmeldung über AlexaPy ist dieser manuelle
+Export nicht erforderlich.
+
+Beispiel für Google Chrome:
+
+1. Die Erweiterung
+   `Cookie-Editor <https://chromewebstore.google.com/detail/cookie-editor/hlkenndednhfkekhgcdicdfddnkalmdm>`_
+   aus dem Chrome Web Store installieren.
+2. Für die deutsche Alexa-Region ``https://alexa.amazon.de/`` öffnen und bei
+   Amazon anmelden.
+3. Im angemeldeten Tab Cookie-Editor öffnen und die Cookies im Format
+   **Netscape** exportieren. JSON und Header-String sind für den Import in
+   dieses SmartHomeNG-Plugin nicht geeignet.
+4. Den exportierten Text aus der Zwischenablage im Webinterface des
+   SmartHomeNG-Plugins auf dem Tab **Cookie-Handling** in das Cookie-Textfeld
+   einfügen und speichern.
+5. Nach erfolgreicher Prüfung erscheinen die Echo-Geräte auf dem Geräte-Tab.
+
+Falls Amazon die Alexa-Webseite für das Konto nicht mehr anbietet, stattdessen
+die automatische Anmeldung über AlexaPy verwenden. Für Alexa-Listen und
+``LastAlexa`` reicht ein Cookie-Import allein nicht aus; diese Funktionen
+benötigen eine über das Plugin aufgebaute OAuth-Sitzung.
+
+.. warning::
+
+   Exportierte Cookies können Zugriff auf das Amazon-Konto ermöglichen.
+   Nicht weitergeben oder in Git, öffentliche Tickets oder Screenshots aufnehmen.
 
 Zweite Möglichkeit - mit Anmeldedaten:
 

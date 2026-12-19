@@ -555,6 +555,99 @@ def test_scheduled_check_keeps_current_oauth_session(startup_plugin, oauth_sessi
     assert instances[-1].calls == 1
 
 
+@pytest.mark.parametrize('outcome', ['validation-rejected', 'validation-error', 'persistence-failed', 'success'])
+def test_login_stages_oauth_session_until_cookie_commit(startup_plugin, oauth_session, monkeypatch, outcome):
+    plugin = startup_plugin
+    previous_session, instances = oauth_session
+    previous_login = instances[0]
+    previous_directory = previous_session._directory
+    assert previous_directory is not None
+    previous_path = Path(previous_directory.name)
+    plugin._alexa_session = previous_session
+    plugin.cookie = {'csrf': 'dummy-csrf'}
+    plugin.csrf = 'dummy-csrf'
+    plugin.login_state = True
+    previous_cookie = plugin.cookie
+    previous_file = Path(plugin.cookiefile).read_text(encoding='utf-8')
+    original_login = alexa_login.AlexaLogin
+    original_replace = os.replace
+    snapshots = []
+    candidate_paths = []
+
+    def login_factory(*args, **kwargs):
+        login = original_login(*args, **kwargs)
+        candidate_paths.append(Path(args[3]('cookies')).parent)
+        login_session = login.session
+        assert login_session is not None
+        monkeypatch.setattr(
+            login_session.cookie_jar, 'filter_cookies', lambda _url: {'csrf': SimpleNamespace(value='candidate-csrf')}
+        )
+        return login
+
+    def record_previous_session():
+        snapshots.append(
+            plugin._alexa_session is previous_session
+            and not previous_login.closed
+            and previous_path.is_dir()
+            and previous_session.is_authenticated()
+        )
+
+    def validate():
+        record_previous_session()
+        if outcome == 'validation-error':
+            raise RuntimeError('Synthetic bootstrap failure.')
+        return outcome != 'validation-rejected' or plugin.cookie is previous_cookie
+
+    def replace(source, destination):
+        record_previous_session()
+        if outcome == 'persistence-failed':
+            raise OSError('Synthetic cookie persistence failure.')
+        return original_replace(source, destination)
+
+    monkeypatch.setattr(alexa_login, 'AlexaLogin', login_factory)
+    monkeypatch.setattr(plugin, 'check_login_state', validate)
+    monkeypatch.setattr(alexarc4shng.os, 'replace', replace)
+    lists_request = AsyncMock(return_value=[])
+    monkeypatch.setattr(alexa_login.AlexaAPI, 'get_lists', lists_request, raising=False)
+    monkeypatch.setattr(alexa_login.AlexaAPI, 'get_list_items', AsyncMock(), raising=False)
+
+    if outcome == 'validation-error':
+        with pytest.raises(RuntimeError, match='Synthetic bootstrap failure'):
+            plugin._login_with_alexapy()
+        result = None
+    else:
+        result = plugin._login_with_alexapy()
+
+    assert snapshots and all(snapshots), 'The previous OAuth session was replaced before cookie commit.'
+    assert len(instances) == 2
+    candidate_login = instances[1]
+    if outcome == 'success':
+        assert result == ['login state : True']
+        assert plugin._alexa_session is not previous_session
+        assert previous_login.closed
+        assert not previous_path.exists()
+        assert not candidate_login.closed
+        assert candidate_paths[0].is_dir()
+        assert plugin.cookie == {'csrf': 'candidate-csrf'}
+        assert plugin.csrf == 'candidate-csrf'
+        assert 'candidate-csrf' in Path(plugin.cookiefile).read_text(encoding='utf-8')
+        active_login = candidate_login
+    else:
+        assert result != ['login state : True']
+        assert plugin._alexa_session is previous_session
+        assert not previous_login.closed
+        assert previous_path.is_dir()
+        assert candidate_login.closed
+        assert not candidate_paths[0].exists()
+        assert plugin.cookie is previous_cookie
+        assert plugin.csrf == 'dummy-csrf'
+        assert plugin.login_state is True
+        assert Path(plugin.cookiefile).read_text(encoding='utf-8') == previous_file
+        active_login = previous_login
+    assert plugin._alexa_session.get_lists() == []
+    lists_request.assert_awaited_once_with(active_login)
+
+
 @pytest.mark.parametrize(
     'phase', ['validation', 'persistence', 'timestamp', 'validation-rollback', 'persistence-rollback']
 )

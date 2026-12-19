@@ -1125,68 +1125,84 @@ class AlexaRc4shNG(SmartPlugin):
             preserve_existing_session()
             self.logger.warning('Alexa credentials are missing or invalid')
             return ['Alexa credentials are missing or invalid.']
+        previous_session = getattr(self, '_alexa_session', None)
+        previous_cookie: dict[str, str] = self.cookie
+        candidate_session = AlexaSession()
+        committed = False
         try:
-            if getattr(self, '_alexa_session', None) is None:
-                self._alexa_session = AlexaSession()
-            cookies = authenticate(self.host, username, password, self.mfa_Secret or '', self._alexa_session)
-        except AlexaLoginError as err:
-            self.logger.warning('Alexa login failed: %s', err)
-            preserve_existing_session()
-            return [str(err)]
-        except (AlexapyError, aiohttp.ClientError, TimeoutError, OSError, ValueError) as err:
-            self.logger.error('Alexa login failed: %s', type(err).__name__)
-            preserve_existing_session()
-            return ['Alexa login failed. Check the plugin log for the error type.']
+            try:
+                cookies = authenticate(self.host, username, password, self.mfa_Secret or '', candidate_session)
+            except AlexaLoginError as err:
+                self.logger.warning('Alexa login failed: %s', err)
+                preserve_existing_session()
+                return [str(err)]
+            except (AlexapyError, aiohttp.ClientError, TimeoutError, OSError, ValueError) as err:
+                self.logger.error('Alexa login failed: %s', type(err).__name__)
+                preserve_existing_session()
+                return ['Alexa login failed. Check the plugin log for the error type.']
 
-        previous_cookie = self.cookie
-        self.cookie = cookies
-        if not self.check_login_state():
-            self.cookie = previous_cookie
-            preserve_existing_session()
-            return ['Amazon did not validate the Alexa session.']
+            self.cookie = cookies
+            if not self.check_login_state():
+                self.cookie = previous_cookie
+                preserve_existing_session()
+                return ['Amazon did not validate the Alexa session.']
 
-        temporary_path = None
-        try:
-            directory = os.path.dirname(os.path.abspath(self.cookiefile))
-            with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=directory, delete=False) as cookie_file:
-                temporary_path = cookie_file.name
-                cookie_file.write('# AlexaRc4shNG HTTP Cookie File\n')
-                for name, value in cookies.items():
-                    if any(char in name or char in value for char in '\t\r\n'):
-                        raise ValueError('Invalid characters in Alexa cookie')
-                    cookie_file.write(f'{self.host}\tFALSE\t/\tTRUE\t0\t{name}\t{value}\n')
-            os.replace(temporary_path, self.cookiefile)
             temporary_path = None
-        except (OSError, ValueError) as err:
-            self.cookie = previous_cookie
-            preserve_existing_session()
-            self.logger.error('Could not save Alexa cookies: %s', type(err).__name__)
-            return ['Could not save Alexa cookies. Check the plugin log.']
-        finally:
-            if temporary_path is not None:
-                try:
-                    os.unlink(temporary_path)
-                except OSError as err:
-                    self.logger.warning('Could not remove temporary Alexa cookie file: %s', err)
+            try:
+                directory = os.path.dirname(os.path.abspath(self.cookiefile))
+                with tempfile.NamedTemporaryFile(
+                    mode='w', encoding='utf-8', dir=directory, delete=False
+                ) as cookie_file:
+                    temporary_path = cookie_file.name
+                    cookie_file.write('# AlexaRc4shNG HTTP Cookie File\n')
+                    for name, value in cookies.items():
+                        if any(char in name or char in value for char in '\t\r\n'):
+                            raise ValueError('Invalid characters in Alexa cookie')
+                        cookie_file.write(f'{self.host}\tFALSE\t/\tTRUE\t0\t{name}\t{value}\n')
+                os.replace(temporary_path, self.cookiefile)
+                temporary_path = None
+            except (OSError, ValueError) as err:
+                self.cookie = previous_cookie
+                preserve_existing_session()
+                self.logger.error('Could not save Alexa cookies: %s', type(err).__name__)
+                return ['Could not save Alexa cookies. Check the plugin log.']
+            finally:
+                if temporary_path is not None:
+                    try:
+                        os.unlink(temporary_path)
+                    except OSError as err:
+                        self.logger.warning('Could not remove temporary Alexa cookie file: %s', err)
 
-        self.csrf = cookies['csrf']
-        self.login_state = True
+            self.csrf = cookies['csrf']
+            self.login_state = True
+            self._alexa_session = candidate_session
+            committed = True
+            try:
+                with open(self.update_file, 'w', encoding='utf-8') as update_file:
+                    update_file.write(f'{time.time()}\n')
+            except OSError as err:
+                self.logger.error('Could not write Alexa login update file: %s', err)
+            self.logger.info('Alexa login succeeded')
+            return ['login state : True']
+        finally:
+            if not committed:
+                self.cookie = previous_cookie
+                self._close_oauth_session(candidate_session)
+            elif previous_session is not None:
+                self._close_oauth_session(previous_session)
+
+    def _close_oauth_session(self, session: AlexaSession) -> None:
         try:
-            with open(self.update_file, 'w', encoding='utf-8') as update_file:
-                update_file.write(f'{time.time()}\n')
-        except OSError as err:
-            self.logger.error('Could not write Alexa login update file: %s', err)
-        self.logger.info('Alexa login succeeded')
-        return ['login state : True']
+            session.close()
+        except (TimeoutError, OSError, RuntimeError) as error:
+            self.logger.error('Could not close Alexa OAuth session: %s', type(error).__name__)
 
     def _close_alexa_session(self) -> None:
         with self._login_lock:
             session = getattr(self, '_alexa_session', None)
             if session is not None:
                 try:
-                    session.close()
-                except (TimeoutError, OSError, RuntimeError) as error:
-                    self.logger.error('Could not close Alexa OAuth session: %s', type(error).__name__)
+                    self._close_oauth_session(session)
                 finally:
                     self._alexa_session = None
 
