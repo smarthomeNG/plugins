@@ -636,12 +636,16 @@ function BtnTest(result)
         return;
     }
 
+    const valuePlaceholder = /<(?:m|n)Value>/;
+    const requiresValue = valuePlaceholder.test(myPayload) ||
+        valuePlaceholder.test(document.getElementById("txtApiUrl").value);
+
     if (!lastAlexaQuery && selectedDevice == "no Device selected")
 	{
  	  alert ("No Device selected for Test, first select one");
 	  return;
 	}
-    if (!lastAlexaQuery && txtValue == "")
+    if (!lastAlexaQuery && requiresValue && txtValue == "")
 	{
  	  alert ("No Value set to send, please enter value");
 	  return;

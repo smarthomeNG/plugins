@@ -466,6 +466,9 @@ Bestehende Commandlets
 - VolumeSet (Setzt die Lautstärke auf einen Wert zwischen 0 und 100 Prozent)
 
 Sie können Testwerte im Feld für die Werte eingeben. Drücken Sie "Test", und der Befehl wird an das Gerät gesendet.
+Ein Testwert ist nur erforderlich, wenn die Payload oder API-URL ``<mValue>``
+oder ``<nValue>`` enthält. Für ``Next``, ``Previous`` und ``Stop`` das Zielgerät
+auswählen und das Wertefeld leer lassen.
 Sie erhalten den HTTP-Status der Anfrage zurück.
 Nur HTTP 2xx gilt als erfolgreicher Test. Fehler wie HTTP 400 werden als Fehler
 angezeigt; Details stehen im Kommunikationsprotokoll. Netzwerk-Anfragen haben
