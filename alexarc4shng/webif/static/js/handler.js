@@ -1,4 +1,162 @@
 var selectedDevice;
+var alexaListsLoaded = false;
+
+function RenderAlexaList(container, entries)
+{
+    var labels = document.getElementById("alexaListsStatus").dataset;
+    container.replaceChildren();
+    if (!entries.length) {
+        var empty = document.createElement("p");
+        empty.className = "text-muted mb-0";
+        empty.textContent = labels.empty;
+        container.appendChild(empty);
+        return;
+    }
+    var table = document.createElement("table");
+    table.className = "table table-striped mb-0";
+    var body = document.createElement("tbody");
+    entries.forEach(function (entry) {
+        var row = document.createElement("tr");
+        var value = document.createElement("td");
+        value.style.overflowWrap = "anywhere";
+        value.textContent = entry.itemName;
+        var state = document.createElement("td");
+        state.className = "text-end";
+        var badge = document.createElement("span");
+        if (entry.itemStatus === "COMPLETE") {
+            badge.className = "badge bg-success";
+            badge.textContent = labels.completed;
+        } else if (entry.itemStatus === "ACTIVE") {
+            badge.className = "badge bg-secondary";
+            badge.textContent = labels.open;
+        } else {
+            badge.className = "badge bg-warning text-dark";
+            badge.textContent = entry.itemStatus || labels.unknown;
+        }
+        state.appendChild(badge);
+        row.append(value, state);
+        body.appendChild(row);
+    });
+    table.appendChild(body);
+    container.appendChild(table);
+}
+
+function RenderAlexaLists(lists)
+{
+    var fragment = document.createDocumentFragment();
+    var labels = document.getElementById("alexaListsStatus").dataset;
+    if (!lists.length) {
+        var empty = document.createElement("p");
+        empty.className = "text-muted";
+        empty.textContent = document.getElementById("alexaListsStatus").dataset.noLists;
+        fragment.appendChild(empty);
+    }
+    lists.forEach(function (list) {
+        var column = document.createElement("div");
+        column.className = "col-12 col-lg-6 mb-3";
+        var card = document.createElement("div");
+        card.className = "card";
+        var header = document.createElement("div");
+        header.className = "card-header fw-bold";
+        var name = list.metadata.listName;
+        if (typeof name !== "string" || !name.trim()) {
+            if (list.metadata.listType === "SHOP")
+                name = labels.shopping;
+            else if (list.metadata.listType === "TODO" || list.metadata.listType === "TO_DO")
+                name = labels.todo;
+            else
+                name = labels.unnamed + (list.metadata.listType ? " (" + list.metadata.listType + ")" : "");
+        }
+        header.textContent = name;
+        header.title = list.metadata.listId;
+        var body = document.createElement("div");
+        body.className = "card-body table-responsive";
+        RenderAlexaList(body, list.items);
+        card.append(header, body);
+        column.appendChild(card);
+        fragment.appendChild(column);
+    });
+    document.getElementById("alexaLists").replaceChildren(fragment);
+}
+
+function LoadAlexaLists()
+{
+    var button = document.getElementById("refreshAlexaLists");
+    var status = document.getElementById("alexaListsStatus");
+    if (button.disabled)
+        return;
+    button.disabled = true;
+    status.classList.remove("text-danger");
+    status.textContent = status.dataset.loading;
+    $.ajax({
+        url: "get_lists_html",
+        dataType: "json",
+        timeout: 130000,
+        success: function (response) {
+            if (!response.success) {
+                status.classList.add("text-danger");
+                status.textContent = status.dataset.failed + " " + response.error;
+                return;
+            }
+            RenderAlexaLists(response.lists);
+            alexaListsLoaded = true;
+            status.textContent = status.dataset.loaded + " " + new Date().toLocaleTimeString();
+        },
+        error: function (xhr, result) {
+            status.classList.add("text-danger");
+            status.textContent = status.dataset.failed + " (HTTP " + xhr.status + ", " + result + ")";
+        },
+        complete: function () {
+            button.disabled = false;
+        }
+    });
+}
+
+function SelectAlexaDevice(deviceName)
+{
+    var selector = document.getElementById("selectedDevice");
+    selector.value = deviceName;
+    if (!selector.value)
+        selector.value = "no Device selected";
+    selectedDevice = selector.value;
+    document.getElementById("actDevice").textContent = selector.selectedOptions[0].textContent;
+    document.querySelectorAll("#AlexaDevices tbody tr[data-device-name]").forEach(function (row) {
+        var isSelected = row.dataset.deviceName === selectedDevice;
+        row.classList.toggle("table-primary", isSelected);
+        row.querySelector('input[type="radio"]').checked = isSelected;
+    });
+    try {
+        sessionStorage.setItem("alexarc4shng.device:" + location.pathname, selectedDevice);
+    } catch (error) {
+        console.warn("Could not remember the selected Alexa device", error.name);
+    }
+}
+
+$(function () {
+    $('#refreshAlexaLists').on('click', LoadAlexaLists);
+    $(document).on('shown.bs.tab', '#tab_6 [data-bs-toggle="tab"]', function () {
+        if (!alexaListsLoaded)
+            LoadAlexaLists();
+    });
+    var selector = document.getElementById("selectedDevice");
+    if (!selector)
+        return;
+    $('#AlexaDevices').on('click', 'tbody tr[data-device-name]', function (event) {
+        if (event.target.matches('input[type="radio"]'))
+            return;
+        SelectAlexaDevice(this.dataset.deviceName);
+    });
+    $('#AlexaDevices').on('change', 'input[name="alexa-selected-device"]', function () {
+        SelectAlexaDevice(this.value);
+    });
+    var deviceName = selector.value;
+    try {
+        deviceName = sessionStorage.getItem("alexarc4shng.device:" + location.pathname) || deviceName;
+    } catch (error) {
+        console.warn("Could not restore the selected Alexa device", error.name);
+    }
+    SelectAlexaDevice(deviceName);
+});
 
 
 //***************************************************
@@ -19,19 +177,19 @@ function BtnStoreCookie()
 			if (myResult.data.Result == true)
 				{
 				document.getElementById('reloadPage').style.visibility='visible'
-				document.getElementById('txt_Result').textContent='You did it\nLogin was successfull\nCookie was stored\nPlease reload Page'
+				document.getElementById('txt_Result').value='You did it\nLogin was successfull\nCookie was stored\nPlease reload Page'
 				document.getElementById('txt_Result').style.backgroundColor="Lightgreen"
 				document.getElementById('txt_Result').style.color='black'
 				}
 			else
 				{
-				document.getElementById('txt_Result').textContent='Sorry, login was not successfull\nCookie was not stored\nPlease try again'
+				document.getElementById('txt_Result').value='Sorry, login was not successfull\nCookie was not stored\nPlease try again'
 				document.getElementById('txt_Result').style.backgroundColor="Red"
 				document.getElementById('txt_Result').style.color='black'
 				}
 		},
 		error: function (xhr, status, error) {
-			document.getElementById("txt_Result").innerHTML = "Error while Communication !";
+			document.getElementById("txt_Result").value = "Error while Communication !";
             $("#reload-element").removeClass("fa-spin");
             $("#MFAcardOverlay").hide();
 		}
@@ -206,6 +364,8 @@ function ValidateMFAResponse(response)
 				 document.getElementById('btnMfaReload').style.visibility="hidden"
 				 myToolTip = "<div>"
 			     myToolTip +=  "<strong>Please try again</strong><br>"
+			     if (myData.data && myData.data.Message)
+			       myToolTip += "<br>" + myData.data.Message
 			     myToolTip += "<br>Press the reset button to continue"
 			     myToolTip += "</div>"
 			     document.getElementById("Tooltip").innerHTML= myToolTip
@@ -213,7 +373,6 @@ function ValidateMFAResponse(response)
 		    	 }
 	    	 }
 		}
-	console.log(response)
 	$("#reload-element").removeClass("fa-spin")
     $("#MFAcardOverlay").hide();
 }
@@ -334,7 +493,7 @@ function BtnEncode(result)
 				ValidateEncodeResponse(response);
 		},
 		error: function () {
-			document.getElementById("txt_Result").innerHTML = "Error while Communication !";
+			document.getElementById("txt_Result").value = "Error while Communication !";
 		}
 	});
   return
@@ -345,16 +504,26 @@ function BtnEncode(result)
 
 function BtnLogIn(result)
 {
+    var target = document.getElementById(result || "txt_Result");
+    var buttons = Array.from(document.querySelectorAll("#btn-login, #mfaLoginButton"));
+    if (buttons.some(function (button) { return button.disabled; }))
+        return;
+    buttons.forEach(function (button) { button.disabled = true; });
+    if (result)
+        target.value = target.dataset.loading;
 	$.ajax({
 		url: "log_in.html",
 		type: "GET",
 		data: {} ,
 		contentType: "application/json; charset=utf-8",
 		success: function (response) {
-			ValidateLoginResponse(response);
+			ValidateLoginResponse(response, result);
 		},
 		error: function () {
-			document.getElementById("txt_Result").innerHTML = "Error while Communication !";
+			target.value = target.dataset.error || "Error while Communication !";
+		},
+		complete: function () {
+			buttons.forEach(function (button) { button.disabled = false; });
 		}
 	});
   return
@@ -372,10 +541,10 @@ function BtnLogOff(result)
 		data: {} ,
 		contentType: "application/json; charset=utf-8",
 		success: function (response) {
-			document.getElementById("txt_Result").innerHTML = response;
+			document.getElementById("txt_Result").value = response;
 		},
 		error: function () {
-			document.getElementById("txt_Result").innerHTML = "Error while Communication !";
+			document.getElementById("txt_Result").value = "Error while Communication !";
 		}
 	});
   return
@@ -453,21 +622,32 @@ function BtnCheck(result)
 function BtnTest(result)
 {
    selectedDevice = document.getElementById("selectedDevice").value;
+    txtValue = document.getElementById("txtValue").value;
+    myPayload = myCodeMirrorPayload.getValue();
+    let lastAlexaQuery;
+    try {
+        const payload = JSON.parse(myPayload);
+        lastAlexaQuery = payload !== null && typeof payload === "object" && !Array.isArray(payload) &&
+            (payload.query === "LastAlexa" ||
+             (Object.keys(payload).length === 0 &&
+              document.getElementById("txtApiUrl").value.split("?")[0] === "/api/activities"));
+    } catch (error) {
+        alert("Invalid JSON payload: " + error.message);
+        return;
+    }
 
-    if (selectedDevice == "no Device selected")
+    if (!lastAlexaQuery && selectedDevice == "no Device selected")
 	{
  	  alert ("No Device selected for Test, first select one");
 	  return;
 	}
-    txtValue = document.getElementById("txtValue").value;
-    if (txtValue == "")
+    if (!lastAlexaQuery && txtValue == "")
 	{
  	  alert ("No Value set to send, please enter value");
 	  return;
 	}
 
     document.getElementById("txtButton").value ="BtnTest";
-    myPayload = myCodeMirrorPayload.getValue();
 
     TestCMD
 	(
@@ -513,7 +693,7 @@ function BtnDelete(result)
 // ValidateLoginResponse -checks the login-button
 //*************************************************************
 
-function ValidateLoginResponse(response)
+function ValidateLoginResponse(response, result)
 {
 var myResult = ""
 var temp = ""
@@ -523,7 +703,7 @@ for (x in objResponse)
      temp = temp + objResponse[x]+"\n";
     }
 
-document.getElementById("txt_Result").innerHTML = temp;
+document.getElementById(result || "txt_Result").value = temp;
 }
 
 //*************************************************************
@@ -697,24 +877,31 @@ function build_cmd_list(result)
 {
 
     var temp ="";
-    temp = "<div class='table-responsive' id='tableCommands' href='#' onclick='SelectCmd()'  style=min-width: 30px;><table class='table table-striped table-hover'>";
+    temp = "<div class='table-responsive'><table id='tableCommands' class='table table-sm table-striped table-hover'>";
     temp = temp + "<thead><tr class='shng_heading'><th class='py-1'>Command-Name</th></tr></thead>";
     temp = temp + "<tbody>";
 	
     $.each(result, function(index, element) {
-        temp = temp + "<a href='SelectListItem'><tr><td class='py-1'>"+ element.Name + "</td></tr>";
+        temp = temp + "<tr class='command-row' tabindex='0' role='button'><td class='py-1'>"+ element.Name + "</td></tr>";
     	        
     })
     temp = temp + "</tbody></table></div>";
     $('#Cmds').html(temp);
 
-    $('#tableCommands').on("click", "tr",function()
+    $('#tableCommands').on("click", "tbody tr",function()
      {
        var value = $(this).closest("tr").find("td").first().text();
        if (value != "") {
        LoadCommand(value);
      }
     });
+    $('#tableCommands').on("keydown", "tbody tr",function(event)
+     {
+       if (event.key === "Enter" || event.key === " ") {
+         event.preventDefault();
+         $(this).trigger("click");
+       }
+     });
 
 
 

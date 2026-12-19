@@ -37,3 +37,50 @@ plugin_translations:
     'Command-Name'              : {'de': 'Kommando-Name', 'en': '=', 'fr': 'Nom de la commande'}
     'Step'                      : {'de': 'Schritt', 'en': '=', 'fr': 'Étape'}
     'Reload Page'               : {'de': 'Seite neu laden', 'en': '=', 'fr': 'Recharger page'}
+    'Shopping list'             : {'de': 'Einkaufsliste', 'en': '=', 'fr': 'Liste de courses'}
+    'To-do list'                : {'de': 'To-do-Liste', 'en': '=', 'fr': 'Liste de tâches'}
+    'Unnamed list'              : {'de': 'Unbenannte Liste', 'en': '=', 'fr': 'Liste sans nom'}
+    'Already logged in with AlexaPy (OAuth).':
+        de: 'Bereits mit AlexaPy (OAuth) eingeloggt.'
+        en: '='
+        fr: 'Déjà connecté avec AlexaPy (OAuth).'
+    'Already logged in with cookies.':
+        de: 'Bereits mit Cookies eingeloggt.'
+        en: '='
+        fr: 'Déjà connecté avec des cookies.'
+    'For Alexa lists, use the Login button to establish an OAuth session.':
+        de: 'Für Alexa-Listen bitte mit dem Login-Button eine OAuth-Sitzung aufbauen.'
+        en: '='
+        fr: 'Pour les listes Alexa, utilisez le bouton de connexion pour établir une session OAuth.'
+    'Not logged in.':
+        de: 'Nicht eingeloggt.'
+        en: '='
+        fr: 'Non connecté.'
+    'Use the Login button after configuring your credentials.':
+        de: 'Nach dem Konfigurieren der Zugangsdaten bitte den Login-Button verwenden.'
+        en: '='
+        fr: 'Utilisez le bouton de connexion après avoir configuré vos identifiants.'
+    'An MFA authenticator secret is configured. You do not need to repeat the setup.':
+        de: 'Ein MFA-Authentifikatorschlüssel ist konfiguriert. Die Einrichtung muss nicht wiederholt werden.'
+        en: '='
+        fr: "Une clé secrète d'authentification MFA est configurée. Il n'est pas nécessaire de refaire la configuration."
+    'No MFA secret is configured. MFA is only needed if Amazon requires it for your account.':
+        de: 'Kein MFA-Schlüssel konfiguriert. MFA wird nur benötigt, wenn Amazon es für das Konto verlangt.'
+        en: '='
+        fr: "Aucune clé secrète MFA n'est configurée. La MFA est nécessaire uniquement si Amazon l'exige pour votre compte."
+    'Status at page load. Reload after login or logout.':
+        de: 'Status beim Laden der Seite. Nach dem Ein- oder Ausloggen bitte neu laden.'
+        en: '='
+        fr: 'État au chargement de la page. Rechargez-la après la connexion ou la déconnexion.'
+    'Login result':
+        de: 'Login-Ergebnis'
+        en: '='
+        fr: 'Résultat de la connexion'
+    'Logging in...':
+        de: 'Einloggen...'
+        en: '='
+        fr: 'Connexion en cours...'
+    'Login request failed. Check the plugin log.':
+        de: 'Login-Anfrage fehlgeschlagen. Bitte das Plugin-Log prüfen.'
+        en: '='
+        fr: 'La demande de connexion a échoué. Consultez le journal du plugin.'
