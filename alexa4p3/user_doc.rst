@@ -33,6 +33,20 @@ Hier ist eine ausführliche Dokumentation als PDF :download:`Alexa_V3_plugin </p
    Es wird dann nicht geladen.
 
 
+Unbekannte Alexa-Geräte
+-----------------------
+
+Meldet das Plugin ``unknown endpoint``, fordert Alexa ein Gerät an, dessen ``endpointId``
+nicht in der Geräteliste des Plugins vorhanden ist. Vergleiche die ID mit der Spalte
+``Device-ID`` im Web-Interface und mit dem Item-Attribut ``alexa_device``. Ohne explizites
+``alexa_device`` erzeugt das Plugin die ID aus dem Gerätenamen.
+
+Prüfe beim Start die Meldungen zu ungültigen Geräten oder ``alexa_actions``. Ist das Gerät
+nicht mehr konfiguriert, lösche den veralteten Eintrag in der Alexa-App und starte bei Bedarf
+die Gerätesuche erneut. Das Plugin beantwortet solche Anfragen mit
+``Alexa.ErrorResponse`` und ``NO_SUCH_ENDPOINT``; es legt keine Ersatzgeräte an.
+
+
 Alexa-Interfaces
 ================
 
@@ -230,7 +244,8 @@ Kameras zeigen (nur Show / Spot / FireTV-Geräte)
 Webinterface-Funktionen
 ------------------------
 
-Auf der ersten Seite werden alle Alexa-Geräte, die definierten Actions sowie die jeweiligen Aliase angezeigt. Actions in Payload-Version 3 werden grün angezeigt. Actions in Payload-Version 2 werden in rot angezeigt.
+Auf der ersten Seite werden alle Alexa-Geräte, ihre ``alexa_icon``-Kategorien, die definierten Actions sowie die jeweiligen Aliase angezeigt. Actions in Payload-Version 3 werden grün angezeigt. Actions in Payload-Version 2 werden in rot angezeigt.
+Ein Häkchen in der Spalte „Status abrufbar“ kennzeichnet Geräte mit aktiviertem ``alexa_retrievable``.
 Eine Zusammenfassung wird oben rechts dargestellt. Durch anklicken eine Zeile kann ein Alexa-Geräte für die Testfunktionen auf Seite 3 des Web-Interfaces auswewählt werden
 
 .. image:: assets/Alexa4P3_Seite1.jpg
@@ -241,7 +256,8 @@ Auf der Zweiten Seite wird ein Kommunikationsprotokoll zur Alexa-Cloud angezeigt
 .. image:: assets/Alexa4P3_Seite2.jpg
    :class: screenshot
 
-Auf Seite drei können “Directiven” ähnlich wie in der Lambda-Test-Funktion der Amazon-Cloud ausgeführt werden. Der jeweilige Endpunkt ist auf Seite 1 duch anklicken zu wählen. Die Kommunikation wird auf Seite 2 protokolliert.
+Auf Seite drei können “Directiven” ähnlich wie in der Lambda-Test-Funktion der Amazon-Cloud ausgeführt werden. Der Endpunkt kann direkt auf der Testseite oder durch Anklicken auf Seite 1 ausgewählt werden. Die Kommunikation wird auf Seite 2 protokolliert.
+Bestehende Direktiven können links ausgewählt und anschließend geprüft, bearbeitet oder getestet werden.
 So könnne einzelne Geräte und “Actions” getestet werden.
 
 .. image:: assets/Alexa4P3_Seite3.jpg

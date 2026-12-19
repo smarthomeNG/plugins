@@ -698,6 +698,32 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
             device_id = 'unknown'
         self.logger.debug("Alexa: control-directive '{}' received".format(directive))
 
+        if not self.devices.exists(device_id):
+            msg = (
+                "Alexa P3: unknown endpoint '{}' for directive '{}'; "
+                'check item configuration or remove the obsolete device in Alexa'
+            ).format(device_id, directive)
+            self.logger.warning(msg)
+            self._proto.addEntry('WARNING', msg)
+            error_header = {
+                'namespace': 'Alexa',
+                'name': 'ErrorResponse',
+                'messageId': uuid.uuid4().hex,
+                'payloadVersion': '3',
+            }
+            if 'correlationToken' in header:
+                error_header['correlationToken'] = header['correlationToken']
+            self.respond(
+                {
+                    'event': {
+                        'header': error_header,
+                        'endpoint': {'endpointId': device_id},
+                        'payload': {'type': 'NO_SUCH_ENDPOINT', 'message': msg},
+                    }
+                }
+            )
+            return
+
         if header['name'] == 'ReportState':
             directive = header['namespace'] + header['name']
             try:

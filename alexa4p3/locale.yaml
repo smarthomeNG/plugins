@@ -1,48 +1,65 @@
 plugin_translations:
     # Translations for the plugin specially for the web interface
-    'allowed IP':                    {'de': 'erlaubte IP', 'en': '=', 'fr': ''}
-    'last Session':                  {'de': 'letzte Sitzung', 'en': '=', 'fr': ''}
-    'Stream-Modifiers':              {'de': 'Stream-Modikatoren', 'en': '=', 'fr': ''}
-    'last Session duration':         {'de': 'letzte Sitzungs- dauer', 'en': '=', 'fr': ''}
-    'Sessions total':                {'de': 'Sitzungen gesamt', 'en': '=', 'fr': ''}
-    'Settings':                      {'de': 'Einstellungen', 'en': '=', 'fr': ''}
-    'Credentials:':                  {'de': 'Zugangsdaten:', 'en': '=', 'fr': ''}
-    'delete Protocol':               {'de': 'Protokoll löschen:', 'en': '=', 'fr': ''}
-    'Real-URL':                      {'de': 'tatsächliche URL', 'en': '=', 'fr': ''}
-    'Commit Changes':                {'de': 'Änderungen speichern', 'en': '=', 'fr': ''}
-    'Store to Config':               {'de': 'in Konfiguration speichern', 'en': '=', 'fr': ''}
-    'Settings / Cam-Info':           {'de': 'Einstellungen / Kamera-Infos', 'en': '=', 'fr': ''}
-    'Communication-Log':             {'de': 'Kommunikations-Log', 'en': '=', 'fr': ''}
-    'active Camera Threads':         {'de': 'aktive Kamera-Threads', 'en': '=', 'fr': ''}
-    'SSL Certificate Info':          {'de': 'SSL Zertifikas Info', 'en': '=', 'fr': ''}
-    'Proxy-Credentials':             {'de': 'Proxy-Zugangsdaten', 'en': '=', 'fr': ''}
-    'Proxy-Authorization':           {'de': 'Proxy-Authorisierungs-Typ', 'en': '=', 'fr': ''}
-    'Video-Buffer-Size :':           {'de': 'Video-Puffer-Grösse', 'en': '=', 'fr': ''}
-    'Authorization :':               {'de': 'Authorisierungs-Typ', 'en': '=', 'fr': ''}
-    'Encode':                        {'de': 'enkodieren', 'en': '=', 'fr': ''}
-    'encoded Cred.:':                {'de': 'enkodierte Zugangsdaten', 'en': '=', 'fr': ''}
-    'Result :':                      {'de': 'Ergebnis', 'en': '=', 'fr': ''}
-    'Value':                         {'de': 'Wert', 'en': '=', 'fr': ''}
-    'Property':                      {'de': 'Eigenschaft', 'en': '=', 'fr': ''}
-    'Threads existing ...':          {'de': 'existierende Threads', 'en': '=', 'fr': ''}
-    'Auto Update ( 2 sec.)':         {'de': 'Auto Update ( 2 Sek.)', 'en': '=', 'fr': ''}
-    'last/next Auto-Login' :         {'de': 'letztes/nächstes Auto-Login', 'en': '=', 'fr': ''}
-    'selected Device'      :         {'de': 'gwähltes Gerät', 'en': '=', 'fr': ''}
-    'No. of Alexa-Devices':          {'de': 'Anzahl Alexa-Geräte', 'en': '=', 'fr': ''}
-    'LogOff':                        {'de': 'Ausloggen', 'en': '=', 'fr': ''}
-    'LogIn':                         {'de': 'Einloggen', 'en': '=', 'fr': ''}
-    'Store Cookie':                  {'de': 'Cookie speichern', 'en': '=', 'fr': ''}
-    'Paste the Cookie-File here':    {'de': 'Cookie File hier einfügen', 'en': '=', 'fr': ''}
-    'existing Commands':             {'de': 'existierende Kommandos', 'en': '=', 'fr': ''}
-    'Command-Name':                  {'de': 'Kommando-Name', 'en': '=', 'fr': ''}
-
-
-#    '':      {'de': 'Proxy-Authorisierungs-Typ', 'en': '=', 'fr': ''}
-
-
-
-
-
-
-
+    'delete Protocol':               {'de': 'Protokoll löschen:', 'en': '=', 'fr': 'Effacer le journal'}
+    'Auto Update ( 2 sec.)':         {'de': 'Auto Update ( 2 Sek.)', 'en': '=', 'fr': 'Actualisation automatique (2 s)'}
+    'Alexa-Devices':                 {'de': 'Alexa-Geräte', 'en': '=', 'fr': 'Appareils Alexa'}
+    'Device-Name':                   {'de': 'Gerätename', 'en': '=', 'fr': "Nom de l'appareil"}
+    'Device-ID':                     {'de': 'Geräte-ID', 'en': '=', 'fr': "ID de l'appareil"}
+    'alias for Device':              {'de': 'Alias für Gerät', 'en': '=', 'fr': "Alias de l'appareil"}
+    'Alexa-Device of the Camera :':  {'de': 'Alexa-Gerät der Kamera :', 'en': '=', 'fr': 'Appareil Alexa de la caméra :'}
+    'Alexa icon':                    {'de': 'Alexa-Icon', 'en': '=', 'fr': 'alexa-icon'}
+    'Retrievable':                   {'de': 'Status abrufbar', 'en': '=', 'fr': 'État consultable'}
+    'Selected Device':               {'de': 'Ausgewähltes Gerät', 'en': '=', 'fr': 'Appareil sélectionné'}
+    'no Device selected':            {'de': 'kein Gerät ausgewählt', 'en': '=', 'fr': 'Aucun appareil sélectionné'}
+    'No device selected for test. Select a device first.': {'de': 'Kein Gerät für den Test ausgewählt. Bitte zuerst ein Gerät auswählen.', 'en': '=', 'fr': "Aucun appareil sélectionné pour le test. Sélectionnez d'abord un appareil."}
+    'Directive actions':             {'de': 'Direktiven-Aktionen', 'en': '=', 'fr': 'Actions de directive'}
+    'Payload for API call (JSON)':   {'de': 'Inhalt des API-Aufrufs (JSON)', 'en': '=', 'fr': "Données de l'appel API (JSON)"}
+    'existing Directives':           {'de': 'vorhandene Direktiven', 'en': '=', 'fr': 'Directives existantes'}
+    'Neu Laden':                     {'de': 'Neu laden', 'en': 'Reload', 'fr': 'Actualiser'}
+    'Save':                          {'de': 'Speichern', 'en': '=', 'fr': 'Enregistrer'}
+    'Check Json':                    {'de': 'JSON prüfen', 'en': '=', 'fr': 'Vérifier le JSON'}
+    'Test':                          {'de': 'Testen', 'en': '=', 'fr': 'Tester'}
+    'Delete':                        {'de': 'Löschen', 'en': '=', 'fr': 'Supprimer'}
+    'Success':                       {'de': 'Erfolg', 'en': '=', 'fr': 'Réussite'}
+    'Error':                         {'de': 'Fehler', 'en': '=', 'fr': 'Erreur'}
+    'Result':                        {'de': 'Ergebnis', 'en': '=', 'fr': 'Résultat'}
+    'Description':                   {'de': 'Beschreibung', 'en': '=', 'fr': 'Description'}
+    'Description...':                {'de': 'Beschreibung...', 'en': '=', 'fr': 'Description...'}
+    'Command-Name...':               {'de': 'Kommando-Name...', 'en': '=', 'fr': 'Nom de commande...'}
+    'value':                         {'de': 'Wert', 'en': '=', 'fr': 'Valeur'}
+    'Command-Name':                  {'de': 'Kommando-Name', 'en': '=', 'fr': 'Nom de commande'}
+    'Protocol':                      {'de': 'Protokoll', 'en': '=', 'fr': 'Journal'}
+    'Test-functions':                {'de': 'Testfunktionen', 'en': '=', 'fr': 'Fonctions de test'}
+    'Service Port':                  {'de': 'Service-Port', 'en': '=', 'fr': 'Port du service'}
+    'used Actions':                  {'de': 'Verwendete Aktionen', 'en': '=', 'fr': 'Actions utilisées'}
+    'implemented Actions':           {'de': 'Implementierte Aktionen', 'en': '=', 'fr': 'Actions implémentées'}
+    'linked to Item':                {'de': 'Verknüpftes Item', 'en': '=', 'fr': "Lié à l'item"}
+    'no data available':             {'de': 'Keine Daten verfügbar', 'en': '=', 'fr': 'Aucune donnée disponible'}
+    'Create CamProxy Settings':      {'de': 'CamProxy-Einstellungen erstellen', 'en': '=', 'fr': 'Créer la configuration CamProxy'}
+    'Camera Properties':             {'de': 'Kameraeigenschaften', 'en': '=', 'fr': 'Propriétés de la caméra'}
+    'Item-Name :':                   {'de': 'Item-Name :', 'en': '=', 'fr': "Nom de l'item :"}
+    'Alexa-Name of the Camera :':    {'de': 'Alexa-Name der Kamera :', 'en': '=', 'fr': 'Nom Alexa de la caméra :'}
+    'Alexa-Description :':          {'de': 'Alexa-Beschreibung :', 'en': '=', 'fr': 'Description Alexa :'}
+    'Image-URL :':                   {'de': 'Bild-URL :', 'en': '=', 'fr': "URL de l'image :"}
+    'Credentials for the AlexaCamProxy4P3:': {'de': 'Zugangsdaten für AlexaCamProxy4P3:', 'en': '=', 'fr': "Identifiants pour AlexaCamProxy4P3 :"}
+    'Credentials for the Cam himself:': {'de': 'Zugangsdaten für die Kamera:', 'en': '=', 'fr': 'Identifiants pour la caméra :'}
+    'User :':                        {'de': 'Benutzer :', 'en': '=', 'fr': 'Utilisateur :'}
+    'Password :':                    {'de': 'Passwort :', 'en': '=', 'fr': 'Mot de passe :'}
+    'Stream -Properties':            {'de': 'Stream-Eigenschaften', 'en': '=', 'fr': 'Propriétés du flux'}
+    'Resolution of the Stream :':    {'de': 'Auflösung des Streams :', 'en': '=', 'fr': 'Résolution du flux :'}
+    'Stream URL in  your LAN :':     {'de': 'Stream-URL im lokalen Netzwerk :', 'en': '=', 'fr': 'URL du flux sur votre réseau local :'}
+    'Stream-Protocol :':             {'de': 'Stream-Protokoll :', 'en': '=', 'fr': 'Protocole du flux :'}
+    'Authorization Type :':          {'de': 'Authentifizierungstyp :', 'en': '=', 'fr': "Type d'authentification :"}
+    'Create YAML-Entry for shNG':    {'de': 'YAML-Eintrag für shNG erstellen', 'en': '=', 'fr': "Créer l'entrée YAML pour shNG"}
+    'user to access the cam':        {'de': 'Benutzer für den Kamerazugriff', 'en': '=', 'fr': "Utilisateur pour accéder à la caméra"}
+    'password to acces the cam':     {'de': 'Passwort für den Kamerazugriff', 'en': '=', 'fr': "Mot de passe pour accéder à la caméra"}
+    'width':                         {'de': '=', 'en': '=', 'fr': '='}
+    'height':                        {'de': '=', 'en': '=', 'fr': '='}
+    'No Name given for CommandLet, please enter one': {'de': 'Bitte einen Namen für das Kommando eingeben.', 'en': '=', 'fr': 'Veuillez saisir un nom de commande.'}
+    'No Value set to send, please enter value': {'de': 'Bitte einen Wert zum Senden eingeben.', 'en': '=', 'fr': 'Veuillez saisir une valeur à envoyer.'}
+    'JSON-Structure is OK':          {'de': 'JSON-Struktur ist gültig', 'en': '=', 'fr': 'La structure JSON est valide'}
+    'JSON-Structure is not OK':      {'de': 'JSON-Struktur ist ungültig', 'en': '=', 'fr': "La structure JSON n'est pas valide"}
+    'Error while Communication !':  {'de': 'Fehler bei der Kommunikation!', 'en': '=', 'fr': 'Erreur de communication !'}
+    'You have to activate minimum one stream': {'de': 'Mindestens ein Stream muss aktiviert sein.', 'en': '=', 'fr': 'Vous devez activer au moins un flux.'}
+    'Some Values are missing. See red Fields': {'de': 'Einige Werte fehlen. Siehe rot markierte Felder.', 'en': '=', 'fr': 'Certaines valeurs manquent. Consultez les champs en rouge.'}
 

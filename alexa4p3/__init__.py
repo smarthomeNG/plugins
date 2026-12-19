@@ -66,7 +66,7 @@ class protocoll(object):
 
 
 class Alexa4P3(SmartPlugin):
-    PLUGIN_VERSION = '2.0.0'
+    PLUGIN_VERSION = '2.1.0'
     ALLOW_MULTIINSTANCE = False
 
     def __init__(self, sh, *args, **kwargs):
@@ -606,6 +606,8 @@ class WebInterface(SmartPluginWebIf):
             supported_actions = device.supported_actions()
             newEntry['AlexaName'] = device.name
             newEntry['Alias_for'] = device.alias_for
+            newEntry['Icon'] = device.icon
+            newEntry['Retrievable'] = device.retrievable
             newEntry['Actions'] = ''
             for myAction in supported_actions:
                 # ==================

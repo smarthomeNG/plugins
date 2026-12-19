@@ -11,7 +11,7 @@ function BtnSave(result)
 
     if (document.getElementById("txtCmdName").value == "")
 	{
- 	  alert ("No Name given for CommandLet, please enter one");
+        alert (document.getElementById("myForm").dataset.missingName);
 	  return;
 	}
 /*
@@ -53,14 +53,14 @@ function BtnCheck(result)
 	myCodeMirrorConf.setValue(myTest);
 	myCodeMirrorConf.focus;
 	myCodeMirrorConf.setCursor(myCodeMirrorConf.lineCount(),0);
-	document.getElementById("txtresult").value = "JSON-Structure is OK";
+	document.getElementById("txtresult").value = document.getElementById("myForm").dataset.jsonValid;
 	document.getElementById("resultOK").style.visibility="visible";
 	document.getElementById("resultNOK").style.visibility="hidden";
 	
         }
     catch(err) {
          // Block of code to handle errors
-	document.getElementById("txtresult").value = "JSON-Structure is not OK\n"+err;
+	document.getElementById("txtresult").value = document.getElementById("myForm").dataset.jsonInvalid+"\n"+err;
 	document.getElementById("resultOK").style.visibility="hidden";
 	document.getElementById("resultNOK").style.visibility="visible";
 	} 
@@ -76,13 +76,13 @@ function BtnTest(result)
 
     if (selectedDevice == "no Device selected")
 	{
- 	  alert ("No Device selected for Test, first select one");
+        alert(document.getElementById("selectedDevice").dataset.noSelection);
 	  return;
 	}
     txtValue = document.getElementById("txtValue").value;
     if (txtValue == "" && myCodeMirrorConf.getValue().search("nValue") > 0)
 	{
- 	  alert ("No Value set to send, please enter value");
+        alert (document.getElementById("myForm").dataset.missingValue);
 	  return;
 	}
 
@@ -228,7 +228,7 @@ function TestCMD(txtValue,selectedDevice,txt_payload,txtCmdName,txtApiUrl,txtDes
 				ValidateResponse(response)
 		},
 		error: function () {
-			document.getElementById("txtresult").value = "Error while Communication !";
+			document.getElementById("txtresult").value = document.getElementById("myForm").dataset.communicationError;
 			document.getElementById("resultOK").style.visibility="hidden";
 			document.getElementById("resultNOK").style.visibility="visible";
 		}
@@ -256,7 +256,7 @@ function StoreCMD(txtValue,selectedDevice,txt_payload,txtCmdName,txtApiUrl,txtDe
 				ValidateResponse(response)
 		},
 		error: function () {
-			document.getElementById("txtresult").value = "Error while Communication !";
+			document.getElementById("txtresult").value = document.getElementById("myForm").dataset.communicationError;
 			document.getElementById("resultOK").style.visibility="hidden";
 			document.getElementById("resultNOK").style.visibility="visible";
 		}
@@ -284,7 +284,7 @@ function DeleteCMD(txtValue,selectedDevice,txt_payload,txtCmdName,txtApiUrl,txtD
 				ValidateResponse(response)
 		},
 		error: function () {
-			document.getElementById("txtresult").value = "Error while Communication !";
+			document.getElementById("txtresult").value = document.getElementById("myForm").dataset.communicationError;
 			document.getElementById("resultOK").style.visibility="hidden";
 			document.getElementById("resultNOK").style.visibility="visible";
 		}
@@ -320,7 +320,7 @@ function build_cmd_list(result)
 
     var temp ="";
     temp = "<div class='table-responsive' id='tableCommands' href='#' onclick='SelectCmd()'  style=min-width: 30px;><table class='table table-striped table-hover'>";
-    temp = temp + "<thead><tr class='shng_heading'><th class='py-1'>Command-Name</th></tr></thead>";
+    temp = temp + "<thead><tr class='shng_heading'><th class='py-1'></th></tr></thead>";
     temp = temp + "<tbody>";
 	
     $.each(result, function(index, element) {
@@ -329,6 +329,7 @@ function build_cmd_list(result)
     })
     temp = temp + "</tbody></table></div>";
     $('#Cmds').html(temp);
+    $('#tableCommands thead th').text(document.getElementById("Cmds").dataset.commandName);
 
     $('#tableCommands').on("click", "tr",function()
      {
@@ -386,7 +387,7 @@ function LoadCommand(txtCmdName)
 				ShowCommand(response,txtCmdName);
 		},
 		error: function () {
-			document.getElementById("txtresult").value = "Error while Communication !";
+			document.getElementById("txtresult").value = document.getElementById("myForm").dataset.communicationError;
 			document.getElementById("resultOK").style.visibility="hidden";
 			document.getElementById("resultNOK").style.visibility="visible";
 		}
