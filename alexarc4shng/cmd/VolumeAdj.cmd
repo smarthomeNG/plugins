@@ -1,3 +1,3 @@
 apiurl|/api/np/command?deviceSerialNumber=<serialNumber>&deviceType=<deviceType>
-description|The volume will be set +xx / -xx percent from the actual volume
-json|{"type": "VolumeLevelCommand", "volumeLevel": "<nValue>"}
+description|Adjust the current volume by whole percentage points, e.g. +5 or -5; requires a successful volume lookup
+json|{"type":"VolumeLevelCommand","volumeDelta":"<mValue>"}
