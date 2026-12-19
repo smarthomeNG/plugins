@@ -95,6 +95,7 @@ def test_alexapy_mfa_challenge_is_continued(monkeypatch):
 def test_alexapy_failed_login_preserves_existing_cookie(tmp_path, monkeypatch):
     plugin = object.__new__(AlexaRc4shNG)
     plugin._login_lock = RLock()
+    plugin._credentials_lock = RLock()
     plugin.credentials = 'test@example.com:test-password'
     plugin.host = 'alexa.amazon.de'
     plugin.mfa_Secret = 'TESTSECRET'
@@ -121,6 +122,7 @@ def test_alexapy_failed_login_preserves_existing_cookie(tmp_path, monkeypatch):
 def test_failed_login_keeps_devices_accessible_with_valid_existing_session(tmp_path, monkeypatch):
     plugin = object.__new__(AlexaRc4shNG)
     plugin._login_lock = RLock()
+    plugin._credentials_lock = RLock()
     plugin.credentials = 'test@example.com:password'
     plugin.host = 'alexa.amazon.de'
     plugin.mfa_Secret = 'TESTSECRET'
@@ -158,6 +160,7 @@ def test_failed_login_keeps_devices_accessible_with_valid_existing_session(tmp_p
 def test_alexapy_success_saves_validated_session(tmp_path, monkeypatch):
     plugin = object.__new__(AlexaRc4shNG)
     plugin._login_lock = RLock()
+    plugin._credentials_lock = RLock()
     plugin.credentials = 'test@example.com:test:password'
     plugin.host = 'alexa.amazon.de'
     plugin.mfa_Secret = 'TESTSECRET'
@@ -168,6 +171,7 @@ def test_alexapy_success_saves_validated_session(tmp_path, monkeypatch):
     plugin.login_state = False
     plugin.logger = Mock()
     plugin.check_login_state = Mock(return_value=True)
+    plugin._check_cookie_login_state = Mock(return_value=True)
     authenticate = Mock(return_value={'csrf': 'new-csrf', 'session': 'new-session'})
     monkeypatch.setattr(alexarc4shng, 'authenticate', authenticate)
 
@@ -186,6 +190,7 @@ def test_alexapy_success_saves_validated_session(tmp_path, monkeypatch):
 def test_alexapy_rejected_session_does_not_replace_cookie_file(tmp_path, monkeypatch):
     plugin = object.__new__(AlexaRc4shNG)
     plugin._login_lock = RLock()
+    plugin._credentials_lock = RLock()
     plugin.credentials = 'test@example.com:password'
     plugin.host = 'alexa.amazon.de'
     plugin.mfa_Secret = 'TESTSECRET'
@@ -193,6 +198,7 @@ def test_alexapy_rejected_session_does_not_replace_cookie_file(tmp_path, monkeyp
     plugin.cookiefile = str(tmp_path / 'cookies.txt')
     plugin.login_state = False
     plugin.check_login_state = Mock(return_value=False)
+    plugin._check_cookie_login_state = Mock(return_value=False)
     (tmp_path / 'cookies.txt').write_text('existing cookie', encoding='utf-8')
     monkeypatch.setattr(alexarc4shng, 'authenticate', Mock(return_value={'csrf': 'new'}))
 
@@ -206,6 +212,7 @@ def test_alexapy_rejected_session_does_not_replace_cookie_file(tmp_path, monkeyp
 
 def test_auto_login_stops_on_failed_signin_without_overwriting_cookie(tmp_path):
     plugin = object.__new__(AlexaRc4shNG)
+    plugin._credentials_lock = RLock()
     plugin.credentials = 'test@example.com:test-password'
     plugin.host = 'alexa.amazon.de'
     plugin.cookie = {'session': 'existing'}
@@ -243,6 +250,7 @@ def test_successful_mfa_login_does_not_log_otp(tmp_path, monkeypatch):
 
     monkeypatch.setattr(alexarc4shng, 'pyotp', SimpleNamespace(TOTP=lambda _secret: FakeTotp()), raising=False)
     plugin = object.__new__(AlexaRc4shNG)
+    plugin._credentials_lock = RLock()
     plugin.credentials = 'test@example.com:test-password'
     plugin.host = 'alexa.amazon.de'
     plugin.cookie = {}
@@ -267,6 +275,7 @@ def test_successful_mfa_login_does_not_log_otp(tmp_path, monkeypatch):
     )
     plugin.send_post_request = Mock(return_value=(200, {}, {}, ''))
     plugin.check_login_state = Mock(return_value=True)
+    plugin._check_cookie_login_state = Mock(return_value=True)
 
     result = plugin.auto_login_by_request()
 
@@ -383,12 +392,16 @@ def test_stop_and_logout_close_oauth_session(oauth_session, monkeypatch, action)
     session, instances = oauth_session
     plugin = object.__new__(AlexaRc4shNG)
     plugin._login_lock = RLock()
+    plugin._credentials_lock = RLock()
+    plugin.csrf = 'N/A'
     plugin._alexa_session = session
     plugin.logger = Mock()
     plugin.scheduler_remove = Mock()
     plugin.host = 'alexa.amazon.de'
     plugin.cookie = {'session': 'dummy'}
-    plugin.send_get_request = Mock(return_value=(200, {}, {}, '', ''))
+    monkeypatch.setattr(
+        alexarc4shng.requests.Session, 'get', lambda _session, _url, **_kwargs: SimpleNamespace(status_code=200)
+    )
     plugin._insert_protocoll_entry = Mock()
     monkeypatch.setattr(plugin, 'shtime', SimpleNamespace(now=datetime.now))
     getattr(plugin, action)()
@@ -419,6 +432,90 @@ def test_lists_endpoint_encodes_json_for_cherrypy(oauth_session, monkeypatch, au
     assert responses[0][1]['Content-Type'].startswith('application/json')
     assert responses[0][1]['Cache-Control'] == 'no-store'
     assert json.loads(body)['success'] is authenticated
+
+
+@pytest.mark.parametrize('outcome', ['success', 'http-error', 'timeout', 'exception'])
+def test_logout_always_closes_local_session(startup_plugin, oauth_session, monkeypatch, outcome):
+    plugin = startup_plugin
+    session, instances = oauth_session
+    plugin._alexa_session = session
+    plugin.login_state = True
+    requests = []
+
+    def remote(request, url, **kwargs):
+        requests.append((dict(request.cookies), kwargs))
+        if outcome == 'timeout':
+            raise alexarc4shng.requests.Timeout('Synthetic logout timeout.')
+        if outcome == 'exception':
+            raise RuntimeError('Synthetic logout failure.')
+        return SimpleNamespace(
+            status_code=200 if outcome == 'success' else 503, headers={}, cookies={}, content=b'', url=url
+        )
+
+    monkeypatch.setattr(alexarc4shng.requests.Session, 'get', remote)
+    if outcome in ('timeout', 'exception'):
+        error = alexarc4shng.requests.Timeout if outcome == 'timeout' else RuntimeError
+        with pytest.raises(error, match='Synthetic logout'):
+            plugin.log_off()
+    else:
+        result = plugin.log_off()
+        assert result == (
+            'HTTP - 200 successfully logged off' if outcome == 'success' else 'HTTP - 503 Error while logging off'
+        )
+
+    assert instances[0].closed
+    assert plugin._alexa_session is None
+    assert plugin.login_state is False
+    assert requests[0][0] == {'csrf': 'existing-csrf'}
+    assert requests[0][1]['timeout'] == 30
+
+
+def test_logout_serializes_remote_request_and_cleanup_with_login(startup_plugin, oauth_session, monkeypatch):
+    plugin = startup_plugin
+    session, instances = oauth_session
+    plugin._alexa_session = session
+    plugin.login_state = True
+    remote_started = Event()
+    release_remote = Event()
+    login_requested = Event()
+    login_entered = Event()
+    original_session = alexarc4shng.AlexaSession
+
+    def remote(request, url, **_kwargs):
+        assert dict(request.cookies) == {'csrf': 'existing-csrf'}
+        remote_started.set()
+        assert release_remote.wait(5)
+        return SimpleNamespace(status_code=200, headers={}, cookies={}, content=b'', url=url)
+
+    def candidate():
+        login_entered.set()
+        return original_session()
+
+    def login():
+        login_requested.set()
+        return plugin._login_with_alexapy()
+
+    monkeypatch.setattr(alexarc4shng.requests.Session, 'get', remote)
+    monkeypatch.setattr(alexarc4shng, 'AlexaSession', candidate)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        logout = executor.submit(plugin.log_off)
+        try:
+            assert remote_started.wait(5)
+            refresh = executor.submit(login)
+            assert login_requested.wait(5)
+            overlapped = login_entered.wait(0.3)
+            if overlapped:
+                assert refresh.result(timeout=5) == ['login state : True']
+        finally:
+            release_remote.set()
+        assert logout.result(timeout=5) == 'HTTP - 200 successfully logged off'
+        assert refresh.result(timeout=5) == ['login state : True']
+
+    assert not overlapped, 'Login started while the remote logout transaction was still running.'
+    assert instances[0].closed
+    assert not instances[-1].closed
+    assert plugin._alexa_session is not None
+    assert plugin.login_state is True
 
 
 @pytest.mark.parametrize(
@@ -489,6 +586,7 @@ def test_mfa_page_shows_real_session_and_configuration_status(
 def startup_plugin(tmp_path, monkeypatch):
     plugin = object.__new__(AlexaRc4shNG)
     plugin._login_lock = RLock()
+    plugin._credentials_lock = RLock()
     plugin.cookiefile = str(tmp_path / 'cookies.txt')
     plugin.update_file = str(tmp_path / 'lastlogin.txt')
     Path(plugin.cookiefile).write_text('existing cookie', encoding='utf-8')
@@ -496,6 +594,7 @@ def startup_plugin(tmp_path, monkeypatch):
     plugin.host = 'alexa.amazon.de'
     plugin.credentials = 'test@example.com:password'
     plugin.cookie = {'csrf': 'existing-csrf'}
+    plugin.csrf = 'existing-csrf'
     plugin.login_state = False
     plugin._alexa_session = None
     plugin.mfa_Secret = ''
@@ -506,6 +605,7 @@ def startup_plugin(tmp_path, monkeypatch):
     plugin.get_fullname = Mock(return_value='alexarc4shng')
     plugin.parse_cookie_file = Mock(return_value='existing-csrf')
     plugin.check_login_state = Mock(return_value=True)
+    plugin._check_cookie_login_state = Mock(return_value=True)
     plugin.get_devices_by_request = Mock(return_value=SimpleNamespace(devices={}))
     plugin.scheduler_add = Mock()
     monkeypatch.setattr(plugin, 'shtime', SimpleNamespace(now=datetime.now))
@@ -513,6 +613,63 @@ def startup_plugin(tmp_path, monkeypatch):
         yield plugin
     finally:
         plugin._close_alexa_session()
+
+
+@pytest.mark.parametrize('outcome', ['success', 'validation-rejected', 'persistence-rejected'])
+def test_manual_cookie_import_keeps_candidates_private(startup_plugin, tmp_path, monkeypatch, outcome):
+    plugin = startup_plugin
+    plugin.cookie = {'csrf': 'existing-csrf', 'session': 'old'}
+    plugin.csrf = 'existing-csrf'
+    old = dict(plugin.cookie)
+    candidate = {'csrf': 'candidate-csrf', 'session': 'candidate'}
+    cookie_text = '\n'.join(f'.amazon.de\tTRUE\t/\tTRUE\t0\t{name}\t{value}' for name, value in candidate.items())
+    Path(plugin.cookiefile).write_text('old cookie file', encoding='utf-8')
+    original_open = open
+
+    def cookie_open(path, *args, **kwargs):
+        if str(path) == '/tmp/cookie.txt':
+            path = tmp_path / 'candidate.txt'
+        elif str(path) == plugin.cookiefile and args and args[0] == 'w':
+            assert plugin.cookie == old
+            assert plugin.csrf == 'existing-csrf'
+            if outcome == 'persistence-rejected':
+                raise OSError('Synthetic persistence failure.')
+        return original_open(path, *args, **kwargs)
+
+    def bootstrap(_url, **_kwargs):
+        headers, cookies = plugin._get_request_credentials()
+        assert cookies == old
+        assert headers['csrf'] == 'existing-csrf'
+        assert transport.cookies == candidate
+        return SimpleNamespace(
+            status_code=200,
+            headers={},
+            content=json.dumps({'authentication': {'authenticated': outcome != 'validation-rejected'}}).encode(),
+        )
+
+    transport = SimpleNamespace(cookies={}, get=bootstrap, close=Mock())
+    monkeypatch.setattr(alexarc4shng, 'open', cookie_open, raising=False)
+    monkeypatch.setattr(alexarc4shng.requests, 'Session', lambda: transport)
+    monkeypatch.setattr(plugin, '_check_cookie_login_state', AlexaRc4shNG._check_cookie_login_state.__get__(plugin))
+    webif = object.__new__(WebInterface)
+    webif.plugin = plugin
+    webif.set_cookie_pic = Mock()
+
+    if outcome == 'persistence-rejected':
+        with pytest.raises(OSError, match='Synthetic persistence failure'):
+            webif.storecookie_html(cookie_text)
+    else:
+        result = json.loads(webif.storecookie_html(cookie_text))
+        assert result['data']['Result'] is (outcome == 'success')
+
+    transport.close.assert_called_once_with()
+    headers, cookies = plugin._get_request_credentials()
+    assert cookies == (candidate if outcome == 'success' else old)
+    assert headers['csrf'] == cookies['csrf']
+    if outcome == 'success':
+        assert 'candidate-csrf' in Path(plugin.cookiefile).read_text(encoding='utf-8')
+    else:
+        assert Path(plugin.cookiefile).read_text(encoding='utf-8') == 'old cookie file'
 
 
 @pytest.mark.parametrize('credentials', ['test@example.com:password', '', ':password', 'test@example.com:'])
@@ -592,11 +749,11 @@ def test_login_stages_oauth_session_until_cookie_commit(startup_plugin, oauth_se
             and previous_session.is_authenticated()
         )
 
-    def validate():
+    def validate(cookies):
         record_previous_session()
         if outcome == 'validation-error':
             raise RuntimeError('Synthetic bootstrap failure.')
-        return outcome != 'validation-rejected' or plugin.cookie is previous_cookie
+        return outcome != 'validation-rejected' or cookies is previous_cookie
 
     def replace(source, destination):
         record_previous_session()
@@ -605,7 +762,7 @@ def test_login_stages_oauth_session_until_cookie_commit(startup_plugin, oauth_se
         return original_replace(source, destination)
 
     monkeypatch.setattr(alexa_login, 'AlexaLogin', login_factory)
-    monkeypatch.setattr(plugin, 'check_login_state', validate)
+    monkeypatch.setattr(plugin, '_check_cookie_login_state', validate)
     monkeypatch.setattr(alexarc4shng.os, 'replace', replace)
     lists_request = AsyncMock(return_value=[])
     monkeypatch.setattr(alexa_login.AlexaAPI, 'get_lists', lists_request, raising=False)
@@ -666,6 +823,7 @@ def test_scheduled_and_web_logins_serialize_the_entire_transaction(startup_plugi
     original_replace = os.replace
     original_open = open
     monkeypatch.setattr(plugin, 'check_login_state', AlexaRc4shNG.check_login_state.__get__(plugin))
+    monkeypatch.setattr(plugin, '_check_cookie_login_state', AlexaRc4shNG._check_cookie_login_state.__get__(plugin))
 
     def pause_first():
         first_paused.set()

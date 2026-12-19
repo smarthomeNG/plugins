@@ -153,6 +153,7 @@ class AlexaRc4shNG(SmartPlugin):
         self.postfields = ''
         self.login_state = False
         self._login_lock = RLock()
+        self._credentials_lock = RLock()
         self._volume_locks_lock = RLock()
         self._volume_locks: dict[str, RLock] = {}
         self._alexa_session: AlexaSession | None = None
@@ -191,7 +192,7 @@ class AlexaRc4shNG(SmartPlugin):
         """
         self.logger.info("Plugin '{}': start method called".format(self.get_fullname()))
         # get additional parameters from files
-        self.csrf = self.parse_cookie_file(self.cookiefile)
+        self.parse_cookie_file(self.cookiefile)
 
         # Check login-state - if logged off and credentials are availabel login in
         if os.path.isfile(self.cookiefile):
@@ -427,6 +428,11 @@ class AlexaRc4shNG(SmartPlugin):
     ##############################################
 
     def check_login_state(self):
+        """Return whether the committed cookies authenticate with Amazon."""
+        _headers, cookies = self._get_request_credentials()
+        return self._check_cookie_login_state(cookies)
+
+    def _check_cookie_login_state(self, cookies: dict[str, str]) -> bool:
         try:
             myHeader = {
                 'DNT': '1',
@@ -434,7 +440,7 @@ class AlexaRc4shNG(SmartPlugin):
                 'Connection': 'keep-alive',
             }
             mySession = requests.Session()
-            mySession.cookies.update(self.cookie)
+            mySession.cookies.update(cookies)
             response = mySession.get(
                 'https://' + self.host + '/api/bootstrap?version=0', headers=myHeader, allow_redirects=True
             )
@@ -495,8 +501,9 @@ class AlexaRc4shNG(SmartPlugin):
             'Origin': 'https://alexa.amazon.de',
             'DNT': '1',
         }
+        _headers, cookies = self._get_request_credentials()
         mySession = requests.Session()
-        mySession.cookies.update(self.cookie)
+        mySession.cookies.update(cookies)
         response = mySession.get('https://' + self.host + '/api/namedLists?_=1', headers=myHeader, allow_redirects=True)
         myContent = response.content.decode()
         self.logger.warning('Lists loaded - content : {}'.format(myContent))
@@ -552,9 +559,10 @@ class AlexaRc4shNG(SmartPlugin):
             actEcho.deviceType,
             actEcho.deviceOwnerCustomerId,
         )
+        headers, cookies = self._get_request_credentials()
         with requests.Session() as session:
-            session.cookies.update(self.cookie)
-            response = session.get(myUrl, headers=self.create_request_header(), allow_redirects=False, timeout=30)
+            session.cookies.update(cookies)
+            response = session.get(myUrl, headers=headers, allow_redirects=False, timeout=30)
             if not 200 <= response.status_code < 300:
                 raise RuntimeError(f'Amazon player information request returned HTTP {response.status_code}.')
             try:
@@ -706,14 +714,14 @@ class AlexaRc4shNG(SmartPlugin):
         )
 
         # replace the placeholders in Payload
-        myHeaders = self.create_request_header()
+        myHeaders, cookies = self._get_request_credentials()
 
         logline = str(self.shtime.now())[0:19] + ' sending command to "{}" payload {}'.format(dvName, postfields)
         self._insert_protocoll_entry(logline)
 
         try:
             myStatus, myRespHeader, myRespCookie, myContent = self.send_post_request(
-                myUrl, myHeaders, self.cookie, postfields
+                myUrl, myHeaders, cookies, postfields
             )
         except requests.RequestException as err:
             self.logger.warning('Could not send command %s: %s', cmdName, err)
@@ -747,8 +755,9 @@ class AlexaRc4shNG(SmartPlugin):
                 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.13; rv:60.0) Gecko/20100101 Firefox/60.0',
                 'Connection': 'keep-alive',
             }
+            _headers, cookies = self._get_request_credentials()
             mySession = requests.Session()
-            mySession.cookies.update(self.cookie)
+            mySession.cookies.update(cookies)
             response = mySession.get(
                 'https://alexa.amazon.de/api/devices-v2/device?cached=false', headers=myHeader, allow_redirects=True
             )
@@ -797,7 +806,17 @@ class AlexaRc4shNG(SmartPlugin):
         return CookieFile
 
     def parse_cookie_file(self, cookiefile):
-        self.cookie = {}
+        """Load cookiefile and publish its cookies and CSRF token atomically.
+
+        :param cookiefile: Path to the Netscape cookie file.
+        :return: The loaded CSRF token.
+        """
+        cookies, csrf = self._read_cookie_file(cookiefile)
+        self._publish_credentials(cookies, csrf)
+        return csrf
+
+    def _read_cookie_file(self, cookiefile: str) -> tuple[dict[str, str], str]:
+        cookies: dict[str, str] = {}
         csrf = 'N/A'
         try:
             with open(cookiefile, 'r') as fp:
@@ -807,9 +826,8 @@ class AlexaRc4shNG(SmartPlugin):
 
                     lineFields = line.strip().split('\t')
                     if len(lineFields) >= 7:
-                        # add Line to self.cookie
                         if lineFields[2] == '/':
-                            self.cookie[lineFields[5]] = lineFields[6]
+                            cookies[lineFields[5]] = lineFields[6]
 
                         if lineFields[5] == 'csrf':
                             csrf = lineFields[6]
@@ -817,7 +835,7 @@ class AlexaRc4shNG(SmartPlugin):
         except Exception:
             self.logger.debug('Cookiefile could not be opened %s' % cookiefile)
 
-        return csrf
+        return cookies, csrf
 
     def parse_url(
         self, myDummy: str, mValue: Any, serialNumber: str, familiy: str, deviceType: str, deviceOwnerCustomerId: str
@@ -898,6 +916,8 @@ class AlexaRc4shNG(SmartPlugin):
         return json.dumps(payload, sort_keys=True, allow_nan=False)
 
     def create_request_header(self):
+        with self._credentials_lock:
+            csrf = self.csrf
         myheaders = {
             'Host': self.host,
             'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.13; rv:60.0) Gecko/20100101 Firefox/60.0',
@@ -908,10 +928,19 @@ class AlexaRc4shNG(SmartPlugin):
             'Accept-Language': 'de,nl-BE;q=0.8,en-US;q=0.5,en;q=0.3',
             'Referer': 'https://' + self.host + '/spa/index.html',
             'Origin': 'https://' + self.host,
-            'csrf': self.csrf,
+            'csrf': csrf,
             'Cache-Control': 'no-cache',
         }
         return myheaders
+
+    def _get_request_credentials(self) -> tuple[dict[str, str], dict[str, str]]:
+        with self._credentials_lock:
+            return self.create_request_header(), dict(self.cookie)
+
+    def _publish_credentials(self, cookies: dict[str, str], csrf: str) -> None:
+        with self._credentials_lock:
+            self.cookie = dict(cookies)
+            self.csrf = csrf
 
     def load_command_let(self, cmdName, path=None):
         if path is None:
@@ -1111,7 +1140,9 @@ class AlexaRc4shNG(SmartPlugin):
 
     def _login_with_alexapy_locked(self) -> list[str]:
         def preserve_existing_session() -> None:
-            self.login_state = bool(self.cookie) and self.check_login_state()
+            with self._credentials_lock:
+                has_cookie = bool(self.cookie)
+            self.login_state = has_cookie and self.check_login_state()
             if self.login_state:
                 self.logger.warning('Alexa login refresh failed; retaining the validated existing session')
 
@@ -1126,7 +1157,6 @@ class AlexaRc4shNG(SmartPlugin):
             self.logger.warning('Alexa credentials are missing or invalid')
             return ['Alexa credentials are missing or invalid.']
         previous_session = getattr(self, '_alexa_session', None)
-        previous_cookie: dict[str, str] = self.cookie
         candidate_session = AlexaSession()
         committed = False
         try:
@@ -1141,9 +1171,7 @@ class AlexaRc4shNG(SmartPlugin):
                 preserve_existing_session()
                 return ['Alexa login failed. Check the plugin log for the error type.']
 
-            self.cookie = cookies
-            if not self.check_login_state():
-                self.cookie = previous_cookie
+            if not self._check_cookie_login_state(cookies):
                 preserve_existing_session()
                 return ['Amazon did not validate the Alexa session.']
 
@@ -1162,7 +1190,6 @@ class AlexaRc4shNG(SmartPlugin):
                 os.replace(temporary_path, self.cookiefile)
                 temporary_path = None
             except (OSError, ValueError) as err:
-                self.cookie = previous_cookie
                 preserve_existing_session()
                 self.logger.error('Could not save Alexa cookies: %s', type(err).__name__)
                 return ['Could not save Alexa cookies. Check the plugin log.']
@@ -1173,10 +1200,11 @@ class AlexaRc4shNG(SmartPlugin):
                     except OSError as err:
                         self.logger.warning('Could not remove temporary Alexa cookie file: %s', err)
 
-            self.csrf = cookies['csrf']
-            self.login_state = True
-            self._alexa_session = candidate_session
-            committed = True
+            with self._credentials_lock:
+                self._publish_credentials(cookies, cookies['csrf'])
+                self.login_state = True
+                self._alexa_session = candidate_session
+                committed = True
             try:
                 with open(self.update_file, 'w', encoding='utf-8') as update_file:
                     update_file.write(f'{time.time()}\n')
@@ -1186,7 +1214,6 @@ class AlexaRc4shNG(SmartPlugin):
             return ['login state : True']
         finally:
             if not committed:
-                self.cookie = previous_cookie
                 self._close_oauth_session(candidate_session)
             elif previous_session is not None:
                 self._close_oauth_session(previous_session)
@@ -1366,11 +1393,8 @@ class AlexaRc4shNG(SmartPlugin):
         ####################################################
         # validate the new cookie before replacing the current cookie file
         ####################################################
-        previous_cookie = self.cookie
-        self.cookie = myCollectionCookie
-        self.login_state = self.check_login_state()
+        self.login_state = self._check_cookie_login_state(myCollectionCookie)
         if not self.login_state:
-            self.cookie = previous_cookie
             myResults.append('login state : False')
             self.logger.error('Auto-login session validation failed')
             return finish_login_attempt()
@@ -1384,7 +1408,6 @@ class AlexaRc4shNG(SmartPlugin):
                 for line in myCollectionTxtCookie.splitlines():
                     myFile.write(line + '\r\n')
         except OSError as err:
-            self.cookie = previous_cookie
             self.login_state = False
             self.logger.error('Could not write Alexa cookie file %s: %s', self.cookiefile, err)
             myResults.append('cookieFile- Step 6 - error while writing new cookie-File')
@@ -1392,8 +1415,7 @@ class AlexaRc4shNG(SmartPlugin):
             return finish_login_attempt()
 
         myResults.append('cookieFile- Step 6 - creation done')
-        if myCsrf is not None:
-            self.csrf = myCsrf
+        self._publish_credentials(myCollectionCookie, myCsrf or 'N/A')
 
         mytime = time.time()
         try:
@@ -1406,27 +1428,31 @@ class AlexaRc4shNG(SmartPlugin):
         return finish_login_attempt()
 
     def log_off(self):
-        myUrl = 'https://' + self.host + '/logout'
-        myHeaders = {
-            'DNT': '1',
-            'Connection': 'keep-alive',
-            'User-Agent': 'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:65.0) Gecko/20100101 Firefox/65.0',
-        }
+        """Log out remotely and always close the local OAuth session."""
+        with self._login_lock:
+            try:
+                myUrl = 'https://' + self.host + '/logout'
+                myHeaders = {
+                    'DNT': '1',
+                    'Connection': 'keep-alive',
+                    'User-Agent': 'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:65.0) Gecko/20100101 Firefox/65.0',
+                }
+                _headers, cookies = self._get_request_credentials()
+                with requests.Session() as session:
+                    session.cookies.update(cookies)
+                    response = session.get(myUrl, headers=myHeaders, allow_redirects=True, timeout=30)
+                    myStatus = response.status_code
 
-        myStatus, myRespHeader, myRespCookie, myContent, myLocation = self.send_get_request(
-            myUrl, myHeaders, self.cookie
-        )
-
-        self.logger.info('Status of log_off: {}'.format(myStatus))
-
-        if myStatus == 200:
-            self._close_alexa_session()
-            logline = str(self.shtime.now())[0:19] + ' successfully logged off'
-            self._insert_protocoll_entry(logline)
-            return 'HTTP - ' + str(myStatus) + ' successfully logged off'
-        else:
-            logline = str(self.shtime.now())[0:19] + ' Error while logging off'
-            return 'HTTP - ' + str(myStatus) + ' Error while logging off'
+                self.logger.info('Status of log_off: {}'.format(myStatus))
+                if myStatus == 200:
+                    logline = str(self.shtime.now())[0:19] + ' successfully logged off'
+                    self._insert_protocoll_entry(logline)
+                    return 'HTTP - ' + str(myStatus) + ' successfully logged off'
+                self.logger.warning('Alexa logout returned HTTP %s', myStatus)
+                return 'HTTP - ' + str(myStatus) + ' Error while logging off'
+            finally:
+                self.login_state = False
+                self._close_alexa_session()
 
     ##############################################
     # Web-Interface
@@ -1766,15 +1792,15 @@ class WebInterface(SmartPluginWebIf):
             if line != '':
                 file.write(line + '\r\n')
         file.close()
-        value1 = self.plugin.parse_cookie_file('/tmp/cookie.txt')
-        self.plugin.login_state = self.plugin.check_login_state()
+        cookies, value1 = self.plugin._read_cookie_file('/tmp/cookie.txt')
+        login_state = self.plugin._check_cookie_login_state(cookies)
 
-        if self.plugin.login_state:
+        if login_state:
             self.set_cookie_pic(True)
         else:
             self.set_cookie_pic(False)
 
-        if not self.plugin.login_state:
+        if not login_state:
             # Cookies not found give back an error
 
             """
@@ -1794,7 +1820,8 @@ class WebInterface(SmartPluginWebIf):
             file.write(line + '\r\n')
         file.close()
 
-        self.plugin.csrf = value1
+        self.plugin._publish_credentials(cookies, value1)
+        self.plugin.login_state = True
 
         """
         tmpl = self.tplenv.get_template('index.html')

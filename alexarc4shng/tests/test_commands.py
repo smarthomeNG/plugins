@@ -135,6 +135,7 @@ def command_plugin(monkeypatch):
     plugin.host = 'alexa.amazon.de'
     plugin.csrf = 'test-csrf'
     plugin.cookie = {'csrf': plugin.csrf}
+    plugin._credentials_lock = RLock()
     plugin._volume_locks_lock = RLock()
     plugin._volume_locks = {}
     plugin.logger = Mock()
@@ -158,6 +159,174 @@ def command_plugin(monkeypatch):
     session.post.return_value = SimpleNamespace(status_code=200, headers={}, content=b'')
     monkeypatch.setattr(alexarc4shng.requests, 'Session', Mock(return_value=session))
     return plugin, session
+
+
+@pytest.fixture
+def login_command_state(command_plugin, oauth_session, tmp_path, monkeypatch):
+    plugin, _transport = command_plugin
+    session, _instances = oauth_session
+    plugin._login_lock = RLock()
+    plugin._alexa_session = session
+    plugin.credentials = 'test@example.com:password'
+    plugin.mfa_Secret = ''
+    plugin.cookie = {'csrf': 'old-csrf', 'session': 'old'}
+    plugin.csrf = 'old-csrf'
+    plugin.login_state = True
+    plugin.cookiefile = str(tmp_path / 'cookies.txt')
+    plugin.update_file = str(tmp_path / 'lastlogin.txt')
+    Path(plugin.cookiefile).write_text('old cookie file', encoding='utf-8')
+    original_login = alexa_login.AlexaLogin
+    hooks = {}
+    observed = []
+    request_session = alexarc4shng.requests.sessions.Session
+
+    def login_factory(*args, **kwargs):
+        login = original_login(*args, **kwargs)
+        login_session = login.session
+        assert login_session is not None
+        monkeypatch.setattr(
+            login_session.cookie_jar,
+            'filter_cookies',
+            lambda _url: {
+                'csrf': SimpleNamespace(value='candidate-csrf'),
+                'session': SimpleNamespace(value='candidate'),
+            },
+        )
+        return login
+
+    def record(request, headers):
+        observed.append((dict(request.cookies), headers['csrf']))
+
+    def get(request, url, *, headers, **_kwargs):
+        if '/api/bootstrap?' in url:
+            validate = hooks.get('validate')
+            authenticated = validate(dict(request.cookies)) if validate else True
+            return SimpleNamespace(
+                status_code=200,
+                headers={},
+                content=json.dumps({'authentication': {'authenticated': authenticated}}).encode(),
+            )
+        record(request, headers)
+        return SimpleNamespace(status_code=200, json=lambda: {'playerInfo': {'volume': {'volume': 40}}})
+
+    def post(request, _url, *, headers, **_kwargs):
+        record(request, headers)
+        return SimpleNamespace(status_code=200, headers={}, content=b'')
+
+    monkeypatch.setattr(alexa_login, 'AlexaLogin', login_factory)
+    monkeypatch.setattr(alexarc4shng.requests, 'Session', request_session)
+    monkeypatch.setattr(request_session, 'get', get)
+    monkeypatch.setattr(request_session, 'post', post)
+    try:
+        yield plugin, observed, hooks
+    finally:
+        plugin._close_alexa_session()
+
+
+@pytest.mark.parametrize('route', ['post', 'get'])
+@pytest.mark.parametrize('outcome', ['validation-success', 'validation-rejected', 'persistence-rejected'])
+def test_commands_use_committed_credentials_while_login_is_pending(login_command_state, monkeypatch, route, outcome):
+    plugin, observed, hooks = login_command_state
+    paused = Event()
+    release = Event()
+    original_replace = alexarc4shng.os.replace
+    old = ({'csrf': 'old-csrf', 'session': 'old'}, 'old-csrf')
+
+    def validate(cookies):
+        if cookies.get('session') == 'candidate' and outcome.startswith('validation'):
+            paused.set()
+            assert release.wait(5)
+            return outcome != 'validation-rejected'
+        return True
+
+    def replace(source, destination):
+        if str(destination) == plugin.cookiefile and outcome == 'persistence-rejected':
+            paused.set()
+            assert release.wait(5)
+            raise OSError('Synthetic persistence failure.')
+        return original_replace(source, destination)
+
+    def command():
+        if route == 'post':
+            return plugin.send_cmd('Kitchen', 'Next', '')
+        return plugin.receive_info_by_request('Kitchen', 'LoadPlayerInfo', '')[0]
+
+    hooks['validate'] = validate
+    monkeypatch.setattr(alexarc4shng.os, 'replace', replace)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        login = executor.submit(plugin._login_with_alexapy)
+        try:
+            assert paused.wait(5)
+            assert executor.submit(command).result(timeout=3) == 200
+            before_commit = list(observed)
+        finally:
+            release.set()
+        result = login.result(timeout=5)
+
+    assert before_commit == [old]
+    expected = ({'csrf': 'candidate-csrf', 'session': 'candidate'}, 'candidate-csrf')
+    if outcome != 'validation-success':
+        expected = old
+        assert result != ['login state : True']
+    else:
+        assert result == ['login state : True']
+    assert command() == 200
+    assert observed[-1] == expected
+
+
+@pytest.mark.parametrize('route', ['post', 'get'])
+def test_command_credential_snapshot_cannot_mix_with_login_commit(login_command_state, monkeypatch, route):
+    plugin, observed, _hooks = login_command_state
+    header_ready = Event()
+    release_reader = Event()
+    persisted = Event()
+    login_finished = Event()
+    original_header = plugin.create_request_header
+    original_replace = alexarc4shng.os.replace
+
+    def header():
+        if route == 'get':
+            header_ready.set()
+            assert release_reader.wait(5)
+            return original_header()
+        result = original_header()
+        header_ready.set()
+        assert release_reader.wait(5)
+        return result
+
+    def replace(source, destination):
+        result = original_replace(source, destination)
+        if str(destination) == plugin.cookiefile:
+            persisted.set()
+        return result
+
+    def command():
+        if route == 'post':
+            return plugin.send_cmd('Kitchen', 'Next', '')
+        return plugin.receive_info_by_request('Kitchen', 'LoadPlayerInfo', '')[0]
+
+    def refresh():
+        try:
+            return plugin._login_with_alexapy()
+        finally:
+            login_finished.set()
+
+    monkeypatch.setattr(plugin, 'create_request_header', header)
+    monkeypatch.setattr(alexarc4shng.os, 'replace', replace)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        reader = executor.submit(command)
+        try:
+            assert header_ready.wait(5)
+            login = executor.submit(refresh)
+            assert persisted.wait(5)
+            if login_finished.wait(0.3):
+                assert login.result(timeout=5) == ['login state : True']
+        finally:
+            release_reader.set()
+        assert reader.result(timeout=5) == 200
+        assert login.result(timeout=5) == ['login state : True']
+
+    assert observed == [({'csrf': 'old-csrf', 'session': 'old'}, 'old-csrf')]
 
 
 @pytest.mark.parametrize('command', ['Text2Speech', 'SSML'])

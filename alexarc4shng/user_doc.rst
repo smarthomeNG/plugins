@@ -53,11 +53,20 @@ Automatische Aktualisierung und Webanmeldung werden als vollständige
 Login-Transaktionen nacheinander ausgeführt. Die Sperre umfasst auch das
 Erstellen der OAuth-Sitzung, Validierung, Speichern und Zurücksetzen bei
 Fehlern. Das Schließen der OAuth-Sitzung wartet auf eine laufende Anmeldung.
+Auch die Abmeldung ist vollständig gegen gleichzeitige Anmeldungen gesperrt.
+Die Anfrage an Amazon hat ein Zeitlimit von 30 Sekunden. Unabhängig von
+HTTP-Fehlern oder Ausnahmen wird die lokale OAuth-Sitzung geschlossen und der
+Anmeldestatus zurückgesetzt.
 
 Jeder Anmeldeversuch verwendet eine separate OAuth-Sitzung. Erst nach
 erfolgreicher Validierung und Speicherung der Cookies ersetzt sie die bisherige
 Sitzung. Bei einem Fehler wird nur der neue Versuch geschlossen; die bisherige
 OAuth-Sitzung und ihre weiterhin gültigen Cookies bleiben erhalten.
+
+Kandidaten-Cookies werden geprüft, ohne die aktiven Zugangsdaten zu ersetzen.
+Erst nach erfolgreichem Speichern werden Cookies und CSRF-Token gemeinsam
+veröffentlicht. Geräteanfragen verwenden eine synchronisierte Kopie dieses
+Paars und können während einer Anmeldung die bisherige Sitzung weiter nutzen.
 
 Erste Möglichkeit - ohne im Plugin gespeicherte Anmeldedaten:
 
