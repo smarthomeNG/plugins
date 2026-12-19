@@ -1619,7 +1619,7 @@ class WebInterface(SmartPluginWebIf):
             if myCommand['data']['command'] == 'login':
                 myResult = self.plugin._login_with_alexapy()
                 txt_Result['Step'] = myOrder
-                if self.plugin.login_state:
+                if myResult == ['login state : True']:
                     txt_Result['Status'] = 'OK'
                     txt_Result['data'] = {'Result': {'LoginState': True}}
                 else:
