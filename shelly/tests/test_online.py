@@ -2,6 +2,8 @@
 The online topic of a device sets the item with shelly_attr online.
 """
 
+from unittest import mock
+
 from tests import common
 
 from .base import ShellyTestBase
@@ -41,3 +43,42 @@ class TestOnlineBeforeAnnounce(ShellyTestBase):
         plugin.on_mqtt_announce(f'shellies/{TRV_ID}/announce', TRV_ANNOUNCE)
 
         self.assertFalse(self.sh.items.return_item('trv.online')())
+
+
+class TestStartupUpdates(ShellyTestBase):
+    def test_startup_updates_only_confirmed_gen1_devices(self) -> None:
+        plugin = self.plugin()
+        plugin.shelly_devices = {
+            TRV_ID: {'gen': '1'},
+            'shellyplussmoke-9454c510614c': {'gen': '2'},
+            'shelly1g3-aabbccddeeff': {'gen': '3'},
+        }
+
+        with mock.patch.object(plugin, 'start_subscriptions'), mock.patch.object(plugin, 'publish_topic') as publish:
+            plugin.run()
+
+        self.assertEqual(
+            publish.call_args_list,
+            [mock.call('shellies/command', 'announce'), mock.call(f'shellies/{TRV_ID}/command', 'update')],
+        )
+
+    def test_retained_gen2_online_before_announce_does_not_trigger_gen1_update(self) -> None:
+        for online in (False, True):
+            with self.subTest(online=online):
+                plugin = self.plugin()
+                shelly_id = 'shellyplussmoke-9454c510614c'
+                with (
+                    mock.patch.object(
+                        plugin,
+                        'start_subscriptions',
+                        side_effect=lambda: plugin.on_mqtt_online(f'shellies/gen2/{shelly_id}/online', online, 0, True),
+                    ),
+                    mock.patch.object(plugin, 'publish_topic') as publish,
+                ):
+                    plugin.run()
+
+                self.assertEqual(plugin.shelly_devices[shelly_id], {'online': online})
+                self.assertEqual(
+                    publish.call_args_list,
+                    [mock.call('shellies/command', 'announce'), mock.call('shellies/command', 'announce')],
+                )
