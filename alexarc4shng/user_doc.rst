@@ -539,6 +539,11 @@ HTTP 429, fehlender Lautstärke oder ungültiger JSON-Daten, wird keine
 Lautstärkeänderung gesendet. Es gibt keinen Ersatzwert 50 und keinen
 automatischen Wiederholungsversuch.
 
+Lautstärkebefehle für denselben Echo werden nacheinander ausgeführt. Die
+Sperre umfasst die Abfrage, den Versand und die Aktualisierung des lokalen
+Lautstärkewerts. So gehen gleichzeitige Schritte aus Items und Webtests nicht
+verloren; Befehle für andere Echos werden dadurch nicht blockiert.
+
 Die Vorlage ``VolumeAdj`` verwendet ``volumeDelta`` als Plugin-Anweisung.
 Das Plugin ersetzt dieses Feld vor dem Versand durch den berechneten absoluten
 ``volumeLevel``; Amazon erhält kein ``volumeDelta``. Nach einer Änderung der

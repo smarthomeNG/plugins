@@ -153,6 +153,8 @@ class AlexaRc4shNG(SmartPlugin):
         self.postfields = ''
         self.login_state = False
         self._login_lock = RLock()
+        self._volume_locks_lock = RLock()
+        self._volume_locks: dict[str, RLock] = {}
         self._alexa_session: AlexaSession | None = None
         self.last_update_time = ''
         self.next_update_time = ''
@@ -637,13 +639,29 @@ class AlexaRc4shNG(SmartPlugin):
             self._insert_protocoll_entry('found no Echo with Name : {}'.format(dvName))
             return
 
-        myUrl = 'https://' + self.host
+        try:
+            _description, myUrl, myDict = self.load_command_let(cmdName, path)
+        except (OSError, ValueError, RuntimeError, requests.RequestException) as err:
+            self.logger.warning('Could not prepare command %s: %s', cmdName, err)
+            self._insert_protocoll_entry(f'Could not prepare command {cmdName}: {err}')
+            return
 
-        myDict = {}
+        if myDict.get('type') == 'VolumeLevelCommand':
+            with self._volume_locks_lock:
+                lock = self._volume_locks.get(actEcho.serialNumber)
+                if lock is None:
+                    lock = RLock()
+                    self._volume_locks[actEcho.serialNumber] = lock
+            with lock:
+                return self._send_command_payload(actEcho, dvName, cmdName, mValue, myUrl, myDict)
+        return self._send_command_payload(actEcho, dvName, cmdName, mValue, myUrl, myDict)
+
+    def _send_command_payload(
+        self, actEcho: Echo, dvName: str, cmdName: str, mValue: Any, myUrl: str, myDict: dict[str, Any]
+    ) -> int | None:
         volume_level = None
 
         try:
-            myDescription, myUrl, myDict = self.load_command_let(cmdName, path)
             if self._is_last_alexa_query(myDict, myUrl):
                 raise ValueError('LastAlexa is a read-only query. Use get_last_alexa() or the web Test button.')
             sequence = myDict.get('sequenceJson')
@@ -672,6 +690,7 @@ class AlexaRc4shNG(SmartPlugin):
                 if relative_volume:
                     delta = fields.pop('volumeDelta', fields.get('volumeLevel'))
                     fields['volumeLevel'] = self._get_adjusted_volume(dvName, delta)
+
                 volume_level = fields.get('volumeLevel')
                 postfields = json.dumps(fields, allow_nan=False)
         except (OSError, ValueError, RuntimeError, requests.RequestException) as err:

@@ -1,8 +1,10 @@
 import asyncio
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
+from threading import Event, RLock
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, Mock
 from urllib.parse import parse_qs, urlsplit
@@ -133,6 +135,8 @@ def command_plugin(monkeypatch):
     plugin.host = 'alexa.amazon.de'
     plugin.csrf = 'test-csrf'
     plugin.cookie = {'csrf': plugin.csrf}
+    plugin._volume_locks_lock = RLock()
+    plugin._volume_locks = {}
     plugin.logger = Mock()
     plugin.shtime = Mock(spec=alexarc4shng.Shtime)
     plugin.shtime.now.return_value = datetime.now()
@@ -441,6 +445,96 @@ def test_relative_volume_web_test_applies_each_increment_once(volume_state):
 
     assert state['volume'] == 50
     assert session.get.call_count == session.post.call_count == 2
+
+
+@pytest.mark.parametrize('pause_at', ['lookup', 'post', 'cache'])
+def test_overlapping_relative_volume_commands_keep_both_increments(volume_state, pause_at):
+    plugin, session, state = volume_state
+    first_paused = Event()
+    release_first = Event()
+    second_started = Event()
+    second_lookup = Event()
+    response = session.post.return_value
+    description, url, payload = plugin.load_command_let('VolumeAdj')
+
+    def pause_first():
+        first_paused.set()
+        assert release_first.wait(5)
+
+    def get_volume(_url, **_kwargs):
+        current = state['volume']
+        if session.get.call_count == 1 and pause_at == 'lookup':
+            pause_first()
+        elif session.get.call_count == 2:
+            second_lookup.set()
+        return SimpleNamespace(status_code=200, json=lambda: {'playerInfo': {'volume': {'volume': current}}})
+
+    def post_volume(_url, **kwargs):
+        if session.post.call_count == 1 and pause_at == 'post':
+            pause_first()
+        state['volume'] = json.loads(kwargs['data'])['volumeLevel']
+        return response
+
+    def log_success(*_args):
+        if plugin.logger.info.call_count == 1 and pause_at == 'cache':
+            pause_first()
+
+    def web_increment():
+        second_started.set()
+        return json.loads(plugin.test_cmd_let('Kitchen', '+5', description, json.dumps(payload), url))[0]
+
+    session.get.side_effect = get_volume
+    session.post.side_effect = post_volume
+    plugin.logger.info.side_effect = log_success
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(plugin.send_cmd, 'Kitchen', 'VolumeAdj', '+5')
+        try:
+            assert first_paused.wait(5)
+            second = executor.submit(web_increment)
+            assert second_started.wait(5)
+            overlapped = second_lookup.wait(0.3)
+            if overlapped:
+                assert second.result(timeout=5) == {'Status': 'OK', 'value1': 'HTTP 200'}
+        finally:
+            release_first.set()
+        assert first.result(timeout=5) == 200
+        assert second.result(timeout=5) == {'Status': 'OK', 'value1': 'HTTP 200'}
+
+    assert state['volume'] == 50
+    assert plugin.Echos.get('Kitchen').playerinfo['volume']['volume'] == 50
+    assert not overlapped
+
+
+def test_volume_commands_for_different_echos_do_not_block_each_other(volume_state):
+    plugin, session, state = volume_state
+    kitchen = plugin.Echos.get('Kitchen')
+    bedroom = SimpleNamespace(**vars(kitchen))
+    bedroom.serialNumber = 'bedroom-serial'
+    bedroom.playerinfo = {}
+    plugin.Echos.get.side_effect = {'Kitchen': kitchen, 'Bedroom': bedroom}.get
+    first_paused = Event()
+    release_first = Event()
+    response = session.post.return_value
+
+    def post_volume(_url, **kwargs):
+        serial = parse_qs(urlsplit(_url).query)['deviceSerialNumber'][0]
+        if serial == kitchen.serialNumber:
+            first_paused.set()
+            assert release_first.wait(5)
+            state['volume'] = json.loads(kwargs['data'])['volumeLevel']
+        return response
+
+    session.post.side_effect = post_volume
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(plugin.send_cmd, 'Kitchen', 'VolumeAdj', '+5')
+        try:
+            assert first_paused.wait(5)
+            second = executor.submit(plugin.send_cmd, 'Bedroom', 'VolumeAdj', '+5')
+            assert second.result(timeout=3) == 200
+            assert bedroom.playerinfo['volume']['volume'] == 45
+        finally:
+            release_first.set()
+        assert first.result(timeout=5) == 200
 
 
 @pytest.mark.parametrize('failure', ['http', 'missing', 'invalid_json'])
