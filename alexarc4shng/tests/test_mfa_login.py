@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
+from threading import Event, RLock
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from wsgiref.util import setup_testing_defaults
@@ -93,6 +94,7 @@ def test_alexapy_mfa_challenge_is_continued(monkeypatch):
 
 def test_alexapy_failed_login_preserves_existing_cookie(tmp_path, monkeypatch):
     plugin = object.__new__(AlexaRc4shNG)
+    plugin._login_lock = RLock()
     plugin.credentials = 'test@example.com:test-password'
     plugin.host = 'alexa.amazon.de'
     plugin.mfa_Secret = 'TESTSECRET'
@@ -118,6 +120,7 @@ def test_alexapy_failed_login_preserves_existing_cookie(tmp_path, monkeypatch):
 
 def test_failed_login_keeps_devices_accessible_with_valid_existing_session(tmp_path, monkeypatch):
     plugin = object.__new__(AlexaRc4shNG)
+    plugin._login_lock = RLock()
     plugin.credentials = 'test@example.com:password'
     plugin.host = 'alexa.amazon.de'
     plugin.mfa_Secret = 'TESTSECRET'
@@ -154,6 +157,7 @@ def test_failed_login_keeps_devices_accessible_with_valid_existing_session(tmp_p
 
 def test_alexapy_success_saves_validated_session(tmp_path, monkeypatch):
     plugin = object.__new__(AlexaRc4shNG)
+    plugin._login_lock = RLock()
     plugin.credentials = 'test@example.com:test:password'
     plugin.host = 'alexa.amazon.de'
     plugin.mfa_Secret = 'TESTSECRET'
@@ -181,6 +185,7 @@ def test_alexapy_success_saves_validated_session(tmp_path, monkeypatch):
 
 def test_alexapy_rejected_session_does_not_replace_cookie_file(tmp_path, monkeypatch):
     plugin = object.__new__(AlexaRc4shNG)
+    plugin._login_lock = RLock()
     plugin.credentials = 'test@example.com:password'
     plugin.host = 'alexa.amazon.de'
     plugin.mfa_Secret = 'TESTSECRET'
@@ -377,6 +382,7 @@ def test_lists_endpoint_returns_oauth_data(oauth_session, monkeypatch):
 def test_stop_and_logout_close_oauth_session(oauth_session, monkeypatch, action):
     session, instances = oauth_session
     plugin = object.__new__(AlexaRc4shNG)
+    plugin._login_lock = RLock()
     plugin._alexa_session = session
     plugin.logger = Mock()
     plugin.scheduler_remove = Mock()
@@ -482,6 +488,7 @@ def test_mfa_page_shows_real_session_and_configuration_status(
 @pytest.fixture
 def startup_plugin(tmp_path, monkeypatch):
     plugin = object.__new__(AlexaRc4shNG)
+    plugin._login_lock = RLock()
     plugin.cookiefile = str(tmp_path / 'cookies.txt')
     plugin.update_file = str(tmp_path / 'lastlogin.txt')
     Path(plugin.cookiefile).write_text('existing cookie', encoding='utf-8')
@@ -546,6 +553,136 @@ def test_scheduled_check_keeps_current_oauth_session(startup_plugin, oauth_sessi
     plugin.check_refresh_login()
     assert len(instances) == before
     assert instances[-1].calls == 1
+
+
+@pytest.mark.parametrize(
+    'phase', ['validation', 'persistence', 'timestamp', 'validation-rollback', 'persistence-rollback']
+)
+def test_scheduled_and_web_logins_serialize_the_entire_transaction(startup_plugin, oauth_session, monkeypatch, phase):
+    plugin = startup_plugin
+    plugin.csrf = 'existing-csrf'
+    _session, _instances = oauth_session
+    webif = object.__new__(WebInterface)
+    webif.plugin = plugin
+    first_paused = Event()
+    release_first = Event()
+    second_requested = Event()
+    second_authenticating = Event()
+    logins = []
+    original_login = alexa_login.AlexaLogin
+    original_replace = os.replace
+    original_open = open
+    monkeypatch.setattr(plugin, 'check_login_state', AlexaRc4shNG.check_login_state.__get__(plugin))
+
+    def pause_first():
+        first_paused.set()
+        assert release_first.wait(10), 'First login was not released.'
+
+    def login_factory(*args, **kwargs):
+        login = original_login(*args, **kwargs)
+        label = 'first' if not logins else 'second'
+        logins.append(login)
+        if label == 'second':
+            second_authenticating.set()
+        login_session = login.session
+        assert login_session is not None
+        monkeypatch.setattr(
+            login_session.cookie_jar,
+            'filter_cookies',
+            lambda _url: {'csrf': SimpleNamespace(value=f'csrf-{label}'), 'session': SimpleNamespace(value=label)},
+        )
+        return login
+
+    def validate(request_session, _url, **_kwargs):
+        label = request_session.cookies.get('session')
+        if label == 'first' and phase.startswith('validation'):
+            pause_first()
+        authenticated = not (label == 'first' and phase == 'validation-rollback')
+        return SimpleNamespace(
+            status_code=200,
+            headers={},
+            content=json.dumps({'authentication': {'authenticated': authenticated}}).encode('utf-8'),
+        )
+
+    def replace(source, destination):
+        if str(destination) == plugin.cookiefile:
+            text = Path(source).read_text(encoding='utf-8')
+            if '\tsession\tfirst\n' in text and phase.startswith('persistence'):
+                pause_first()
+                if phase == 'persistence-rollback':
+                    raise OSError('Synthetic cookie persistence failure.')
+        return original_replace(source, destination)
+
+    def open_file(file, mode='r', *args, **kwargs):
+        if (
+            str(file) == plugin.update_file
+            and 'w' in mode
+            and phase == 'timestamp'
+            and plugin.cookie.get('session') == 'first'
+        ):
+            pause_first()
+        return original_open(file, mode, *args, **kwargs)
+
+    def web_login():
+        second_requested.set()
+        return webif.log_in_html()
+
+    monkeypatch.setattr(alexa_login, 'AlexaLogin', login_factory)
+    monkeypatch.setattr(alexarc4shng.requests.Session, 'get', validate)
+    monkeypatch.setattr(alexarc4shng.os, 'replace', replace)
+    monkeypatch.setattr('builtins.open', open_file)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(plugin._check_refresh_login, True)
+        try:
+            assert first_paused.wait(10), 'First login did not reach the selected transaction phase.'
+            second = executor.submit(web_login)
+            assert second_requested.wait(5)
+            overlapped = second_authenticating.wait(0.3)
+            if overlapped:
+                second.result(timeout=10)
+        finally:
+            release_first.set()
+        first.result(timeout=10)
+        assert json.loads(second.result(timeout=10)) == ['login state : True']
+
+    expected = {'csrf': 'csrf-second', 'session': 'second'}
+    assert plugin.cookie == expected
+    assert plugin.csrf == expected['csrf']
+    saved = {}
+    for line in Path(plugin.cookiefile).read_text(encoding='utf-8').splitlines():
+        if not line.startswith('#'):
+            fields = line.split('\t')
+            saved[fields[-2]] = fields[-1]
+    assert saved == expected
+    assert plugin.login_state is True
+    assert len(logins) == 2
+    assert not overlapped, 'The second authentication started before the first transaction finished.'
+
+
+def test_oauth_close_waits_for_the_plugin_login_transaction(startup_plugin, oauth_session):
+    plugin = startup_plugin
+    session, instances = oauth_session
+    plugin._alexa_session = session
+    started = Event()
+    finished = Event()
+
+    def close():
+        started.set()
+        try:
+            plugin._close_alexa_session()
+        finally:
+            finished.set()
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        with plugin._login_lock:
+            result = executor.submit(close)
+            assert started.wait(5)
+            closed_early = finished.wait(0.3)
+        result.result(timeout=10)
+
+    assert not closed_early
+    assert instances[0].closed
+    assert plugin._alexa_session is None
 
 
 @pytest.mark.skipif(

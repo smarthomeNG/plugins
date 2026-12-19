@@ -33,6 +33,7 @@ from datetime import datetime
 from io import BytesIO
 
 from subprocess import Popen, PIPE
+from threading import RLock
 from typing import Any
 import json
 import sys
@@ -151,6 +152,7 @@ class AlexaRc4shNG(SmartPlugin):
         self.csrf = 'N/A'
         self.postfields = ''
         self.login_state = False
+        self._login_lock = RLock()
         self._alexa_session: AlexaSession | None = None
         self.last_update_time = ''
         self.next_update_time = ''
@@ -1084,7 +1086,11 @@ class AlexaRc4shNG(SmartPlugin):
         postdata['showPasswordChecked'] = 'false'
         return postdata
 
-    def _login_with_alexapy(self):
+    def _login_with_alexapy(self) -> list[str]:
+        with self._login_lock:
+            return self._login_with_alexapy_locked()
+
+    def _login_with_alexapy_locked(self) -> list[str]:
         def preserve_existing_session() -> None:
             self.login_state = bool(self.cookie) and self.check_login_state()
             if self.login_state:
@@ -1155,14 +1161,15 @@ class AlexaRc4shNG(SmartPlugin):
         return ['login state : True']
 
     def _close_alexa_session(self) -> None:
-        session = getattr(self, '_alexa_session', None)
-        if session is not None:
-            try:
-                session.close()
-            except (TimeoutError, OSError, RuntimeError) as error:
-                self.logger.error('Could not close Alexa OAuth session: %s', type(error).__name__)
-            finally:
-                self._alexa_session = None
+        with self._login_lock:
+            session = getattr(self, '_alexa_session', None)
+            if session is not None:
+                try:
+                    session.close()
+                except (TimeoutError, OSError, RuntimeError) as error:
+                    self.logger.error('Could not close Alexa OAuth session: %s', type(error).__name__)
+                finally:
+                    self._alexa_session = None
 
     def auto_login_by_request(self):
         if self.credentials == '':

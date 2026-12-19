@@ -49,6 +49,11 @@ ist die automatische Anmeldung nicht möglich; die Meldung erscheint im Webinter
 Schlägt eine erneute Anmeldung fehl, bleibt eine von Amazon weiterhin bestätigte
 bestehende Sitzung für die Geräteabfrage nutzbar.
 
+Automatische Aktualisierung und Webanmeldung werden als vollständige
+Login-Transaktionen nacheinander ausgeführt. Die Sperre umfasst auch das
+Erstellen der OAuth-Sitzung, Validierung, Speichern und Zurücksetzen bei
+Fehlern. Das Schließen der OAuth-Sitzung wartet auf eine laufende Anmeldung.
+
 Erste Möglichkeit - ohne Anmeldedaten:
 
 Es gibt Plugins für die meisten gängigen Browser. Nach der Installation des Plugins müssen Sie sich in Ihrer alexa.amazon-Webkonsole anmelden.
