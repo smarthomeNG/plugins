@@ -37,3 +37,39 @@ plugin_translations:
     'Command-Name'              : {'de': 'Kommando-Name', 'en': '=', 'fr': 'Nom de la commande'}
     'Step'                      : {'de': 'Schritt', 'en': '=', 'fr': 'Étape'}
     'Reload Page'               : {'de': 'Seite neu laden', 'en': '=', 'fr': 'Recharger page'}
+    'Shopping list'             : {'de': 'Einkaufsliste', 'en': '=', 'fr': 'Liste de courses'}
+    'To-do list'                : {'de': 'To-do-Liste', 'en': '=', 'fr': 'Liste de tâches'}
+    'Unnamed list'              : {'de': 'Unbenannte Liste', 'en': '=', 'fr': 'Liste sans nom'}
+    'Already logged in with AlexaPy (OAuth).':
+        de: 'Bereits mit AlexaPy (OAuth) eingeloggt.'
+        en: '='
+    'Already logged in with cookies.':
+        de: 'Bereits mit Cookies eingeloggt.'
+        en: '='
+    'For Alexa lists, use the Login button to establish an OAuth session.':
+        de: 'Für Alexa-Listen bitte mit dem Login-Button eine OAuth-Sitzung aufbauen.'
+        en: '='
+    'Not logged in.':
+        de: 'Nicht eingeloggt.'
+        en: '='
+    'Use the Login button after configuring your credentials.':
+        de: 'Nach dem Konfigurieren der Zugangsdaten bitte den Login-Button verwenden.'
+        en: '='
+    'An MFA authenticator secret is configured. You do not need to repeat the setup.':
+        de: 'Ein MFA-Authentifikatorschlüssel ist konfiguriert. Die Einrichtung muss nicht wiederholt werden.'
+        en: '='
+    'No MFA secret is configured. MFA is only needed if Amazon requires it for your account.':
+        de: 'Kein MFA-Schlüssel konfiguriert. MFA wird nur benötigt, wenn Amazon es für das Konto verlangt.'
+        en: '='
+    'Status at page load. Reload after login or logout.':
+        de: 'Status beim Laden der Seite. Nach dem Ein- oder Ausloggen bitte neu laden.'
+        en: '='
+    'Login result':
+        de: 'Login-Ergebnis'
+        en: '='
+    'Logging in...':
+        de: 'Einloggen...'
+        en: '='
+    'Login request failed. Check the plugin log.':
+        de: 'Login-Anfrage fehlgeschlagen. Bitte das Plugin-Log prüfen.'
+        en: '='

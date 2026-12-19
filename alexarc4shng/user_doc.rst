@@ -26,8 +26,28 @@ Voraussetzungen
 * ein gültiges Cookie aus einer Sitzung auf einer alexa.amazon-Webseite
 * "base64"-codierte Anmeldedaten in der etc/plugin.yaml Datei
 
+Für die automatische Anmeldung wird zusätzlich ``alexapy==1.40.2`` benötigt.
+Falls diese Abhängigkeit nicht über die Requirements installiert wurde, im
+Python-Environment von SmartHomeNG manuell installieren:
+
+.. code-block:: bash
+
+    python -m pip install 'alexapy==1.40.2'
+
+Für Alexa-Listen und ``LastAlexa`` muss der installierte AlexaPy-Build die
+jeweilige moderne OAuth-API bereitstellen. Fehlt diese, meldet das Plugin
+die Funktion als nicht unterstützt.
+
 Cookie
 ------
+
+Die automatische Anmeldung verwendet ``alexapy`` und benötigt SmartHomeNG 1.12 oder neuer
+mit Python 3.11 oder neuer.
+Das MFA-Secret einer Authenticator-App kann für die automatische Anmeldung verwendet
+werden. Fordert Amazon ein CAPTCHA oder eine andere interaktive Verifizierung an,
+ist die automatische Anmeldung nicht möglich; die Meldung erscheint im Webinterface.
+Schlägt eine erneute Anmeldung fehl, bleibt eine von Amazon weiterhin bestätigte
+bestehende Sitzung für die Geräteabfrage nutzbar.
 
 Erste Möglichkeit - ohne Anmeldedaten:
 
@@ -95,11 +115,39 @@ Unterstützte Vergleiche (comparison):
 - "True" oder "False" für boolsche Werte
 - für numerische Werte "<=", ">=", "=", "<", ">"
 
+Numerische Vergleiche benötigen ein Item vom Typ ``num``. Dezimalwerte im
+Schwellwert dürfen einen Punkt oder ein Komma verwenden, beispielsweise
+``<20.5`` oder ``<20,5``. Ungültige Schwellwerte oder numerische Vergleiche
+an anderen Itemtypen werden protokolliert; es wird kein Befehl gesendet.
+Boolesche Werte und Zeichenketten werden weiterhin als Text direkt verglichen.
+
 Beispiele
 =========
 
 Radiostation
 ------------
+
+``TuneInNew`` sucht einen Sender anhand seines Namens über
+``Alexa.Music.PlaySearchPhrase`` mit dem Anbieter ``TUNEIN``. Der feste
+Inhaltstoken der alten Vorlage wurde entfernt. Als Testwert beispielsweise
+``MDR JUMP`` eingeben, nicht die Stations-ID und nicht die TuneIn-URL.
+Umlaute, Leerzeichen und Sonderzeichen im Suchtext bleiben erhalten.
+Die Vorlage verwendet dieselbe Sequenzstruktur wie AlexaPy ``play_music()``.
+
+.. code-block:: yaml
+
+  alexa_cmd_01: 'True:EchoDotKueche:TuneInNew:MDR JUMP'
+
+Amazon entscheidet, welcher Sender zur Suchphrase passt. Ein angenommener
+Befehl garantiert daher nicht, dass der gewünschte Sender gefunden wurde.
+Senderverfügbarkeit hängt auch von Region, Konto und TuneIn ab.
+
+``StartTuneInStation`` bleibt für bestehende Konfigurationen mit Stations-ID
+erhalten. Der Name lautet ``StartTuneInStation``, nicht ``SetTuneInStation``.
+Dieser Befehl nutzt weiterhin den älteren Endpunkt
+``/api/tunein/queue-and-play``; seine Verfügbarkeit bei Amazon ist nicht
+garantiert. Bei Fehlern kann stattdessen ``TuneInNew`` mit dem Sendernamen
+verwendet werden.
 
 .. code-block:: yaml
 
@@ -109,6 +157,15 @@ Radiostation
 - EchodotKueche = Gerätename, an das der Befehl gesendet werden soll
 - StartTuneInStation = Name des Befehls
 - s96141 = Wert der Radiostation als guideID, Stationsnamen werden nicht unterstützt (hier S96141 = baden.fm)
+
+Die Stations-ID muss aus ``s`` und Ziffern bestehen. Führende und abschließende
+Leerzeichen werden entfernt, ein großes ``S`` wird in ``s`` umgewandelt.
+Leere Werte, Sendernamen und ungültige IDs werden mit einer Meldung im
+Kommunikationsprotokoll abgelehnt, ohne eine Anfrage an Amazon zu senden.
+URL-Platzhalter werden als einzelne Parameterwerte kodiert.
+
+Bei HTTP 429 nicht wiederholt testen: Amazon begrenzt die Anfragen.
+Das Plugin sendet keinen automatischen Wiederholungsversuch.
 
 Um die Stations-ID zu finden, suchen Sie nach Ihrer Station auf TuneIn.com. Greifen Sie auf Ihre Seite zu und
 verwenden Sie die letzten Ziffern der resultierenden URL für die ID. Zum Beispiel:
@@ -256,8 +313,60 @@ Vergessen Sie nicht, die Werte für deviceOwnerCustomerId, customerID, serialNum
 Web Interface
 =============
 
+Alexa-Listen
+------------
+
+Der Tab ``Alexa Lists`` lädt die von Amazon bereitgestellten Listen beim ersten
+Öffnen direkt über die moderne OAuth-Listen-API von AlexaPy, nicht über den alten
+``/api/namedLists``-Endpunkt. Auch benutzerdefinierte Listen werden angezeigt.
+Mit ``Refresh lists`` werden alle Listen erneut abgerufen. AlexaPy lädt dabei
+auch weitere Seiten mit Listeneinträgen; unvollständige Antworten gelten als Fehler.
+Die Einträge werden mit ihrem Status (offen oder erledigt) angezeigt; unbekannte
+Statuswerte werden ausdrücklich als solche dargestellt.
+Fehlt ein Klartextname, werden Systemlisten anhand ihres Typs als Einkaufs- oder
+Aufgabenliste bezeichnet. Andere Listen ohne Klartextnamen werden als unbenannt
+angezeigt. Die technische Listen-ID ist nur als Tooltip am Titel sichtbar.
+Die Logik sowie die Items werden dabei nicht ausgeführt oder verändert.
+Bei einem Fehler bleiben bereits angezeigte Daten erhalten; die Fehlermeldung
+zeigt beispielsweise einen fehlenden OAuth-Login oder eine ungültige Antwort an.
+
+Für Listen reicht ein importiertes Cookie nicht aus. Sind Benutzername und Passwort
+konfiguriert, meldet sich das Plugin beim Start automatisch mit AlexaPy an, auch wenn
+die gespeicherten Cookies und der Zeitstempel noch gültig sind. Ein MFA-Schlüssel
+wird verwendet, wenn konfiguriert; MFA ist nicht für jedes Konto erforderlich.
+Bei interaktiven Amazon-Prüfungen kann weiterhin eine manuelle Anmeldung nötig sein.
+Fehlgeschlagene Anmeldungen werden protokolliert. Der vorhandene Scheduler prüft
+weiterhin das konfigurierte Aktualisierungsintervall; es gibt keine Dauerschleife.
+Die OAuth-Sitzung wird im Speicher gehalten, beim Aktualisieren der Listen
+wiederverwendet und beim Logout oder Stoppen des Plugins geschlossen.
+Der installierte AlexaPy-Build muss die Methoden ``AlexaAPI.get_lists`` und
+``AlexaAPI.get_list_items`` unterstützen; fehlt diese Funktionalität, meldet der
+Tab dies ausdrücklich. Das wurde mit dem lokal vorhandenen Build 1.40.2 geprüft.
+Die lokale Logik ``etc/logics/alexa_lists.py`` verwendet dieselbe OAuth-Abfrage und
+schreibt weiterhin ``list.todo``, ``list.shopping`` sowie deren ``html``-Items.
+Systemlisten werden anhand der Typen ``SHOP`` und ``TODO`` zugeordnet. Bei fehlenden,
+mehrdeutigen oder ungültigen Listen bleiben alle vier Items unverändert.
+``get_list()`` und das ältere Beispiel oben verwenden weiterhin die alte API.
+
 Funktionen
 ----------
+
+Im Tab ``MFA Login`` zeigt ein Statusbereich, ob bereits eine Anmeldung mit
+AlexaPy/OAuth oder nur mit Cookies besteht und ob ein MFA-Authentifikatorschlüssel
+konfiguriert ist. Ein konfigurierter Schlüssel bedeutet nicht, dass Amazon ihn
+bei der letzten Anmeldung angefordert hat. Bei bestehender Konfiguration muss
+die MFA-Einrichtung nicht erneut durchlaufen werden.
+Der ``LogIn``-Button in diesem Statusbereich verwendet die gespeicherten
+Zugangsdaten und denselben AlexaPy-Login wie im ersten Tab. Das Ergebnis erscheint
+direkt darunter. Während einer Login-Anfrage sind beide Login-Buttons deaktiviert.
+Besteht bereits eine Anmeldung mit aktiver OAuth-Sitzung, werden der Login-Button
+und das Ergebnisfeld im MFA-Tab ausgeblendet. Eine reine Cookie-Anmeldung genügt
+hierfür nicht, damit die fehlende OAuth-Sitzung weiterhin aufgebaut werden kann.
+Die Anzeige ist eine Momentaufnahme beim Laden der Seite; nach dem Ein- oder
+Ausloggen muss die Seite neu geladen werden.
+Das neutrale Schlüsselsymbol kennzeichnet die MFA-Einrichtung, nicht einen
+erfolgreichen MFA-Login. Bei fehlendem PyOTP wird weiterhin gewarnt.
+PyOTP wird für die Schlüsselprüfung und Code-Erzeugung sowie von AlexaPy benötigt.
 
 Auf dem Web-Interface können eigene Commandlets (Funktionen) definiert werden. Die folgenden Funktionen sind auf dem Web-Interface verfügbar:
 
@@ -294,6 +403,15 @@ Im zweiten Tab werden die verfügbaren Geräte angezeigt - Durch click auf ein G
 Kommandos verwalten
 -------------------
 
+Vor einem Test kann das Zielgerät im Tab ``Command Handling`` über die Auswahlliste
+``selected Device`` gewählt werden. Die Auswahl wird auch mit dem Tab ``Alexa Devices``
+synchronisiert.
+Im Tab ``Alexa Devices`` ist das gewählte Gerät farbig und mit einem ausgewählten
+Optionsfeld markiert. Ein Klick auf eine andere Gerätezeile oder deren Optionsfeld
+wechselt das Zielgerät und aktualisiert die Auswahlliste sowie den Kopfbereich.
+Das gewählte Gerät erscheint im Kopfbereich und bleibt beim Neuladen in derselben
+Browsersitzung ausgewählt, solange es weiterhin in der Geräteliste vorhanden ist.
+
 Im dritten Tab werden die Commandlets verwaltet - mit Klick auf die Liste der Commandlets wird dieses ins WebIF geladen:
 
 .. image:: assets/webif3.jpg
@@ -304,14 +422,136 @@ Bestehende Commandlets
 
 - Play (Spielt das zuletzt pausierte Medium ab)
 - Pause (Pausiert das aktuelle Medium)
+- Next und Previous (Nächster bzw. vorheriger Titel, sofern der Medienanbieter dies unterstützt)
+- Stop (Stoppt die Wiedergabe auf dem gewählten Echo)
 - Text2Speech (Sendet einen Text an das Echo, das Echo spricht ihn)
+- MultiText2Speech (Spricht den Text als Sequenz auf dem gewählten Echo; der Name bleibt für bestehende Items erhalten)
 - StartTuneInStation (Startet eine TuneIn-Radiostation mit der angegebenen GuideID, siehe auch Beispiele weiter oben)
+- TuneInNew (Sucht und startet einen TuneIn-Sender anhand seines Namens)
 - SSML (Sprachausgabe von Text mit Speech Synthesis Markup Language)
-- VolumeAdj (Regelt die Lautstärke während der Wiedergabe einiger Medien; funktioniert nicht über die Testfunktionen der Web-Benutzeroberfläche)
+- VolumeAdj (Erhöht oder senkt die aktuelle Lautstärke um ganze Prozentpunkte, auch im Web-Test)
 - VolumeSet (Setzt die Lautstärke auf einen Wert zwischen 0 und 100 Prozent)
 
 Sie können Testwerte im Feld für die Werte eingeben. Drücken Sie "Test", und der Befehl wird an das Gerät gesendet.
 Sie erhalten den HTTP-Status der Anfrage zurück.
+Nur HTTP 2xx gilt als erfolgreicher Test. Fehler wie HTTP 400 werden als Fehler
+angezeigt; Details stehen im Kommunikationsprotokoll. Netzwerk-Anfragen haben
+ein Timeout von 30 Sekunden.
+
+``MultiText2Speech`` enthält keine feste Sequenz-ID und kein fest hinterlegtes
+zweites Gerät mehr. Für eine PV-Ansage mit mehreren Messwerten genügt auch
+``Text2Speech``. Alle Referenzen der Form ``#item.pfad/#`` werden ersetzt,
+einschließlich wiederholter Referenzen. Fehlt ein referenziertes Item, wird
+kein Befehl gesendet.
+
+Die mitgelieferten Commandlets sind keine vollständige Liste aller Alexa-Funktionen:
+Verfügbarkeit und HTTP-Antworten hängen auch von Amazon, dem Echo-Modell und dem
+Medienanbieter ab. ``LastAlexa`` ist eine lesende OAuth-Abfrage und kann mit dem
+Test-Button verwendet werden (siehe unten). ``LoadPlayerInfo`` bleibt eine
+Abfragevorlage, kein normales POST-Kommando für den Test-Button. ``StartRoutine`` enthält eine
+Beispielsequenz, keine Auswahl einer Routine anhand ihres Namens.
+``TuneInNew`` nutzt die TuneIn-Sendersuche; für eine eigene Stations-ID
+ist weiterhin ``StartTuneInStation`` vorgesehen, sofern Amazon den älteren
+Endpunkt unterstützt.
+``PushToDevice`` verweist auf die Alexa-Entwicklerkonsole, nicht auf einen
+normalen Echo-Steuerungsendpunkt, und ist nicht mit dem normalen Plugin-Login
+als allgemeines Display-Kommando nutzbar.
+
+LastAlexa
+^^^^^^^^^
+
+``LastAlexa`` ermittelt über Amazons aktuelle Sprachhistorie den Namen des Echos,
+das den letzten verwertbaren Sprachbefehl verarbeitet hat. Gemeint ist nicht
+das Ziel einer Plugin-Ansage oder der aktuell Musik spielende Echo.
+Die Historie kann verzögert sein; AlexaPy durchsucht derzeit die letzten sieben
+Tage und höchstens zehn Seiten. Die gesamte Abfrage hat ein Timeout von 30 Sekunden.
+
+Im Webinterface ``LastAlexa`` neu auswählen und ``Test`` drücken. Ein Zielgerät
+und ein Testwert sind dafür nicht erforderlich. Das Ergebnis ist beispielsweise
+``Last Alexa: Küche`` statt eines HTTP-Status. Bestehende, noch im Editor geladene
+Vorlagen mit leerem Payload und ``/api/activities`` werden ebenfalls als lesende
+Abfrage behandelt; der alte Endpunkt wird nicht mehr angesprochen.
+
+In einer Logik kann der Gerätename mit ``sh.<pluginname>.get_last_alexa()`` gelesen
+werden. Die Methode benötigt die aktive OAuth-Anmeldung des Plugins; Cookies
+allein reichen nicht aus. Eine leere oder nicht verfügbare Sprachhistorie,
+ein unbekanntes Gerät und Sitzungs- oder API-Fehler lösen ``RuntimeError`` aus.
+Bei unbekannten Geräten die Geräteliste aktualisieren. Ein AlexaPy-Build ohne
+die moderne Sprachhistorien-API wird ausdrücklich als nicht unterstützt gemeldet.
+Bei HTTP 429 nicht sofort erneut testen; das Plugin fügt keine Wiederholungsschleife hinzu.
+Das Plugin gibt nur den Gerätenamen zurück und protokolliert keine Transkripte
+oder Antworttexte aus der Sprachhistorie.
+
+PV-Ansagen
+^^^^^^^^^^
+
+Zum Testen ``Text2Speech`` oder ``MultiText2Speech`` laden, ein Echo auswählen
+und folgenden Text als Testwert eingeben:
+
+.. code-block:: text
+
+    Die Photovoltaik erzeugt aktuell 3500 Watt. Heute wurden 12,5 Kilowattstunden erzeugt.
+
+Für echte Messwerte müssen die Itempfade und Einheiten zur eigenen Konfiguration
+passen. Dieses Beispiel erwartet Leistung in Watt und Tagesenergie in kWh:
+
+.. code-block:: yaml
+
+    pv_ansage:
+        type: bool
+        enforce_updates: true
+        alexa_cmd_01: 'True:EchoKueche:Text2Speech:Die Photovoltaik erzeugt aktuell #pv.power/# Watt. Heute wurden #pv.energy_today/# Kilowattstunden erzeugt.'
+
+``EchoKueche`` durch den Gerätenamen aus dem Plugin ersetzen.
+Ein Schreiben von ``True`` auf ``pv_ansage`` löst die Ansage aus; numerische
+Itemwerte werden mit Dezimalkomma eingesetzt.
+
+Für gerundete Werte kann eine Logik die Ansage direkt zusammensetzen:
+
+.. code-block:: python
+
+    power = sh.pv.power()  # Watt
+    energy = f'{sh.pv.energy_today():.1f}'.replace('.', ',')  # kWh
+    text = (
+        f'Die Photovoltaik erzeugt aktuell {power:.0f} Watt. '
+        f'Heute wurden {energy} Kilowattstunden erzeugt.'
+    )
+    status = sh.alexarc4shng.send_cmd('EchoKueche', 'Text2Speech', text)
+    if status is None or not 200 <= status < 300:
+        logger.error('PV-Ansage fehlgeschlagen: HTTP %s; siehe Kommunikationsprotokoll', status)
+
+Lautstärke schrittweise ändern
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+``VolumeAdj`` akzeptiert beispielsweise ``+5``, ``5`` oder ``-5``.
+Bei aktueller Lautstärke 40 ergibt ``+5`` den Wert 45 und ``-5`` den Wert 35.
+Das Ergebnis wird auf 0 bis 100 begrenzt. ``VolumeSet`` bleibt ein absoluter
+Befehl: Der Testwert ``40`` setzt die Lautstärke auf 40.
+
+Vor jeder relativen Änderung liest das Plugin die aktuelle Lautstärke des
+gewählten Echos über ``LoadPlayerInfo``. Scheitert diese Abfrage, etwa wegen
+HTTP 429, fehlender Lautstärke oder ungültiger JSON-Daten, wird keine
+Lautstärkeänderung gesendet. Es gibt keinen Ersatzwert 50 und keinen
+automatischen Wiederholungsversuch.
+
+Die Vorlage ``VolumeAdj`` verwendet ``volumeDelta`` als Plugin-Anweisung.
+Das Plugin ersetzt dieses Feld vor dem Versand durch den berechneten absoluten
+``volumeLevel``; Amazon erhält kein ``volumeDelta``. Nach einer Änderung der
+Vorlage diese im Webinterface neu auswählen, bevor ein Test gesendet wird.
+
+Beispiel für einen booleschen Taster:
+
+.. code-block:: yaml
+
+    volume_up:
+        type: bool
+        enforce_updates: true
+        alexa_cmd_01: 'True:EchoKueche:VolumeAdj:+5'
+
+Mit ``enforce_updates: true`` können auch wiederholte Schreibzugriffe mit
+``True`` eine weitere Änderung auslösen. Boolesche Taster behalten ihren Typ;
+numerische Lautstärke-Items werden nur nach einem erfolgreichen Befehl mit
+dem gesendeten absoluten Wert aktualisiert.
 
 .. important::
 
@@ -341,6 +581,13 @@ Außerdem können SpeechCons wie folgt genutzt werden.
     </speak>
 
 Weitere Infos: `SSML <https://developer.amazon.com/docs/custom-skills/speech-synthesis-markup-language-ssml-reference.html>`_ und `SpeechCons <https://developer.amazon.com/docs/custom-skills/speechcon-reference-interjections-german.html#including-a-speechcon-in-the-text-to-speech-response>`_
+
+Kommunikationsprotokoll
+----------------------
+
+Der Tab ``Communication-Protocol`` zeigt die vom Plugin gesammelten Protokolleinträge
+schreibgeschützt an. Neue Einträge werden beim Neuladen der Seite übernommen.
+Ohne Einträge erscheint ``no data available``.
 
 Danksagung
 ==========
