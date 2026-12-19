@@ -631,7 +631,7 @@ li.L5, li.L6, li.L7, li.L8 {
     window.addEventListener("resize", function() {
         myCodeMirrorPayload.refresh();
     }, false);
-    $('.nav-tabs a[href="#bodytab_4"]').on('shown.bs.tab', function() {
+    $('.nav-tabs a[data-bs-target="#bodytab_4"]').on('shown.bs.tab', function() {
         myCodeMirrorPayload.refresh();
     });
 </script>
@@ -640,7 +640,7 @@ li.L5, li.L6, li.L7, li.L8 {
 	  mycsrf = document.getElementById("csrfCookie").innerHTML;
 	  if (mycsrf != "N/A") //N/A
 	   {
-    	    $('.nav-tabs a[href="#bodytab_4"]').tab('show');
+            $('.nav-tabs a[data-bs-target="#bodytab_4"]').tab('show');
 	   }
 	  else
 	   {
