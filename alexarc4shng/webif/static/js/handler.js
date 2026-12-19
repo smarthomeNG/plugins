@@ -177,19 +177,19 @@ function BtnStoreCookie()
 			if (myResult.data.Result == true)
 				{
 				document.getElementById('reloadPage').style.visibility='visible'
-				document.getElementById('txt_Result').textContent='You did it\nLogin was successfull\nCookie was stored\nPlease reload Page'
+				document.getElementById('txt_Result').value='You did it\nLogin was successfull\nCookie was stored\nPlease reload Page'
 				document.getElementById('txt_Result').style.backgroundColor="Lightgreen"
 				document.getElementById('txt_Result').style.color='black'
 				}
 			else
 				{
-				document.getElementById('txt_Result').textContent='Sorry, login was not successfull\nCookie was not stored\nPlease try again'
+				document.getElementById('txt_Result').value='Sorry, login was not successfull\nCookie was not stored\nPlease try again'
 				document.getElementById('txt_Result').style.backgroundColor="Red"
 				document.getElementById('txt_Result').style.color='black'
 				}
 		},
 		error: function (xhr, status, error) {
-			document.getElementById("txt_Result").innerHTML = "Error while Communication !";
+			document.getElementById("txt_Result").value = "Error while Communication !";
             $("#reload-element").removeClass("fa-spin");
             $("#MFAcardOverlay").hide();
 		}
@@ -493,7 +493,7 @@ function BtnEncode(result)
 				ValidateEncodeResponse(response);
 		},
 		error: function () {
-			document.getElementById("txt_Result").innerHTML = "Error while Communication !";
+			document.getElementById("txt_Result").value = "Error while Communication !";
 		}
 	});
   return
@@ -541,10 +541,10 @@ function BtnLogOff(result)
 		data: {} ,
 		contentType: "application/json; charset=utf-8",
 		success: function (response) {
-			document.getElementById("txt_Result").innerHTML = response;
+			document.getElementById("txt_Result").value = response;
 		},
 		error: function () {
-			document.getElementById("txt_Result").innerHTML = "Error while Communication !";
+			document.getElementById("txt_Result").value = "Error while Communication !";
 		}
 	});
   return
