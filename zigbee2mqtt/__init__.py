@@ -48,7 +48,7 @@ HANDLE_ATTR = 'attr_'
 class Zigbee2Mqtt(MqttPlugin):
     """Main class of the Plugin. Does all plugin specific stuff and provides the update functions for the items"""
 
-    PLUGIN_VERSION = '3.0.0'
+    PLUGIN_VERSION = '3.1.0'
 
     def __init__(self, sh, **kwargs):
         """Initializes the plugin."""
@@ -70,6 +70,7 @@ class Zigbee2Mqtt(MqttPlugin):
         self._pause_item_path = self.get_parameter_value('pause_item')
         self.invalidate_on_disconnect = bool(self.get_parameter_value('invalidate_on_disconnect'))
         self._bridge_seen_online = False
+        self._bridge_online: bool | None = None
 
         # bool_values is only good if used internally, because MQTT data is
         # usually sent in JSON. So just make this easy...
@@ -350,6 +351,16 @@ class Zigbee2Mqtt(MqttPlugin):
                     f'update_item: {item}, trying to change item in SmartHomeNG that is readonly (by {caller})'
                 )
 
+    def bridge_online(self) -> bool | None:
+        """
+        Return the state the bridge published last, None if none has arrived.
+
+        The core shows it on the admin services page.
+
+        :return: True if online
+        """
+        return self._bridge_online
+
     def poll_bridge(self):
         """Polls for health state of the bridge"""
 
@@ -605,6 +616,7 @@ class Zigbee2Mqtt(MqttPlugin):
                 except json.JSONDecodeError:
                     data = {'state': payload}
                 online = bool(['offline', 'online'].index(data.get(topic_3)))
+                self._bridge_online = online
                 if online:
                     self._bridge_seen_online = True
                 elif self.invalidate_on_disconnect and self._bridge_seen_online and not retain:
