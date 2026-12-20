@@ -1,19 +1,27 @@
 # translations for the web interface
 plugin_translations:
-    # Translations for the plugin specially for the web interface
-    'Host': { 'de': '=', 'en': 'host' }
-    'Port': { 'de': '=', 'en': 'port' }
-    'Cycle': { 'de': '=', 'en': 'cylce' }
-    'Ja': { 'de': '=', 'en': 'yes' }
-    'Nein': { 'de': '=', 'en': 'no' }
-    'OID': { 'de': '=', 'en': 'OID' }
-    'Item': { 'de': '=', 'en': 'item' }
-    'Wert': { 'de': '=', 'en': 'value' }
+    'Host': {'de': '=', 'en': 'Host'}
+    'Erreichbar': {'de': '=', 'en': 'Reachable'}
+    'SNMP-Version': {'de': '=', 'en': 'SNMP version'}
+    'Letzte Abfrage': {'de': '=', 'en': 'Last query'}
+    'Zyklus': {'de': '=', 'en': 'Cycle'}
+    'Letzter Fehler': {'de': '=', 'en': 'Last error'}
+    'Ja': {'de': '=', 'en': 'Yes'}
+    'Nein': {'de': '=', 'en': 'No'}
+    'Items': {'de': '=', 'en': 'Items'}
+    'Item': {'de': '=', 'en': 'Item'}
+    'OID': {'de': '=', 'en': 'OID'}
+    'snmp_prop': {'de': '=', 'en': '='}
+    'Wert': {'de': '=', 'en': 'Value'}
+    'Werte': {'de': '=', 'en': 'values'}
+    'Typ': {'de': '=', 'en': 'Type'}
+    'Hex': {'de': '=', 'en': 'Hex'}
+    'Fehler': {'de': '=', 'en': 'Error'}
     'Letzte Aktualisierung': {'de': '=', 'en': 'Last update'}
-    'Items für diese Instanz definiert': {'de': '=', 'en': 'items defined for this instance'}
-
-    # Alternative format for translations of longer texts:
-    'Hier kommt der Inhalt des Webinterfaces hin.':
+    'OID abfragen': {'de': '=', 'en': 'Query OID'}
+    'Frage Gerät ab ...': {'de': '=', 'en': 'Querying device ...'}
+    'Abfrage fehlgeschlagen': {'de': '=', 'en': 'Query failed'}
+    'gekürzt': {'de': '=', 'en': 'truncated'}
+    'Fragt eine OID des Geräts ab (GET) oder alle OIDs darunter (WALK, höchstens 500 Werte). Bei GET zeigt die letzte Spalte, was jede Einstellung von snmp_prop aus dem Wert macht.':
         de: '='
-        en: 'Here goes the content of the web interface.'
-
+        en: 'Queries one OID of the device (GET) or all OIDs below it (WALK, at most 500 values). For a GET the last column shows what each setting of snmp_prop makes of the value.'

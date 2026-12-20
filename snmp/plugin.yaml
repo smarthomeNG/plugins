@@ -1,74 +1,366 @@
+%YAML 1.1
+# vim: set encoding=utf-8 tabstop=4 softtabstop=4 shiftwidth=4 expandtab
+---
+
 # Metadata for the Smart-Plugin
 plugin:
     # Global plugin attributes
     type: protocol                  # plugin type (gateway, interface, protocol, system, web)
     description:
-        de: 'SNMP Queries'
-        en: 'SNMP Queries'
+        de: 'Abfrage von Netzwerkgeräten per SNMP (v1, v2c, v3)'
+        en: 'Query network devices by SNMP (v1, v2c, v3)'
     maintainer: Michael Wenzel
-    state: develop                 # change to ready when done with development
+    state: develop
+    keywords: snmp printer nas network monitoring
     support: https://knx-user-forum.de/forum/supportforen/smarthome-py/1455436-support-thread-f%C3%BCr-snmp-plugin
-    
-    version: 1.6.3                 # Plugin version
-    sh_minversion: '1.6.0'           # minimum shNG version to use this plugin
-#    sh_maxversion:                # maximum shNG version to use this plugin (leave empty if latest)
-    multi_instance: True           # plugin supports multi instance
-    restartable: unknown
-    classname: Snmp                # class containing the plugin
+
+    version: 2.0.0                  # Plugin version
+    sh_minversion: '2.0.0'          # minimum shNG version to use this plugin
+    multi_instance: true            # plugin supports multi instance
+    restartable: true
+    classname: Snmp                 # class containing the plugin
 
 parameters:
     # Definition of parameters to be configured in etc/plugin.yaml
-    cycle:
-        type: int
-        default: 300
-        description:
-            de: 'Zeitlicher Abstand in Sekunden zwischen zwei Abfragen'
-            en: 'Time in seconds between two queries'
-            
-    snmp_host:
+
+    pause_item:
         type: str
         default: ''
         description:
-            de: 'IP-Adresse des abzufragenden Gerätes'
-            en: 'ip adress pf device to be queried'
+            de: 'Item, um die Ausführung des Plugins zu steuern'
+            en: 'item for controlling plugin execution'
+
+    cycle:
+        type: int
+        default: 300
+        valid_min: 10
+        description:
+            de: 'Zeitlicher Abstand in Sekunden zwischen zwei Abfragen'
+            en: 'Time in seconds between two queries'
+
+    snmp_host:
+        type: str
+        mandatory: true
+        description:
+            de: 'Hostname oder IP-Adresse des abzufragenden Geräts'
+            en: 'Host name or IP address of the device to query'
 
     snmp_port:
         type: int
         default: 161
+        valid_min: 1
+        valid_max: 65535
         description:
-            de: 'Port für SNMP Abfrage'
-            en: 'port for snmp queries'
-            
+            de: 'UDP-Port für die SNMP-Abfrage'
+            en: 'UDP port for SNMP queries'
+
+    snmp_version:
+        type: str
+        default: '2c'
+        valid_list:
+          - '2c'
+          - '1'
+          - '3'
+        description:
+            de: 'SNMP-Version'
+            en: 'SNMP version'
+
     snmp_community:
+        type: str
+        default: 'public'
+        hide: true
+        description:
+            de: 'Community für SNMPv1 und SNMPv2c (nur ASCII-Zeichen)'
+            en: 'Community for SNMPv1 and SNMPv2c (ASCII characters only)'
+
+    snmp_user:
         type: str
         default: ''
         description:
-            de: 'Community für SNMP Abfrage'
-            en: 'commnity for snmp queries'
+            de: 'Benutzername für SNMPv3'
+            en: 'User name for SNMPv3'
+
+    snmp_auth_protocol:
+        type: str
+        default: 'none'
+        valid_list:
+          - 'none'
+          - 'md5'
+          - 'sha1'
+        description:
+            de: 'Authentifizierungsverfahren für SNMPv3'
+            en: 'Authentication protocol for SNMPv3'
+
+    snmp_auth_key:
+        type: str
+        default: ''
+        hide: true
+        description:
+            de: 'Passwort für die Authentifizierung bei SNMPv3'
+            en: 'Authentication password for SNMPv3'
+
+    snmp_priv_protocol:
+        type: str
+        default: 'none'
+        valid_list:
+          - 'none'
+          - 'des'
+          - 'aes'
+        description:
+            de: 'Verschlüsselungsverfahren für SNMPv3, benötigt eine Authentifizierung'
+            en: 'Encryption protocol for SNMPv3, needs authentication'
+
+    snmp_priv_key:
+        type: str
+        default: ''
+        hide: true
+        description:
+            de: 'Passwort für die Verschlüsselung bei SNMPv3'
+            en: 'Encryption password for SNMPv3'
+
+    snmp_timeout:
+        type: int
+        default: 2
+        valid_min: 1
+        description:
+            de: 'Sekunden, die auf eine Antwort des Geräts gewartet wird'
+            en: 'Seconds to wait for an answer of the device'
+
+    snmp_retries:
+        type: int
+        default: 2
+        valid_min: 0
+        description:
+            de: 'Anzahl Wiederholungen einer unbeantworteten Anfrage'
+            en: 'Number of retries of an unanswered request'
+
+    snmp_max_oids:
+        type: int
+        default: 10
+        valid_min: 1
+        description:
+            de: 'Höchstzahl an OIDs, die in einer Anfrage abgefragt werden'
+            en: 'Maximum number of OIDs queried by one request'
 
 item_attributes:
     # Definition of item attributes defined by this plugin
+
     snmp_oid:
         type: str
         description:
-            de: 'Definiert den OID Code, mit dem das Geräte angefragt werden soll'
-            en: 'This assigns the OID code to the item, which will be used to query the device.'
-            
+            de: 'OID, deren Wert das Item erhält, z.B. "1.3.6.1.2.1.1.1.0"'
+            en: 'OID whose value the item gets, e.g. "1.3.6.1.2.1.1.1.0"'
+
     snmp_prop:
         type: str
         description:
-            de: 'Definiert, wie das Plugin die Geräteantwort verarbeiten soll'
-            en: 'This tells the plugin, how the response from the device should be handled.'
+            de: 'Wie der Wert der OID umgewandelt wird. Ohne Angabe "value" für Items vom Typ num und bool, sonst "string".'
+            en: 'How the value of the OID is converted. Without it "value" for items of type num and bool, else "string".'
         valid_list:
-        - 'value'
-        - 'string'
-        - 'hex-string'
-        - 'mac-adress'
-        - 'ip-adress'
-        - 'error-state'        
+          - 'value'
+          - 'string'
+          - 'hex-string'
+          - 'mac-address'
+          - 'ip-address'
+          - 'error-state'
+          - 'brother'
+        valid_list_description:
+            de:
+              - 'Zahl; Text mit Einheit wie "45 C" oder "12.5 %" wird umgerechnet, TimeTicks in Sekunden'
+              - 'Text (UTF-8, sonst Latin-1)'
+              - 'Text, der als Hex-Ziffern übertragen wird'
+              - 'MAC-Adresse aa:bb:cc:dd:ee:ff'
+              - 'IP-Adresse'
+              - 'Fehlerzustand eines Druckers (hrPrinterDetectedErrorState): Namen der gesetzten Bits, bei Typ num die Bitmaske, bei Typ list eine Liste'
+              - 'Eintrag eines Brother-Wartungswerts, Code in snmp_brother_code'
+            en:
+              - 'number; a text with unit like "45 C" or "12.5 %" is converted, TimeTicks to seconds'
+              - 'text (UTF-8, else Latin-1)'
+              - 'text transferred as hex digits'
+              - 'MAC address aa:bb:cc:dd:ee:ff'
+              - 'IP address'
+              - 'error state of a printer (hrPrinterDetectedErrorState): names of the bits set, the bit mask for type num, a list for type list'
+              - 'record of a Brother maintenance value, code in snmp_brother_code'
 
-item_structs: NONE
-  # Definition of item-structure templates for this plugin
+    snmp_brother_code:
+        type: str
+        description:
+            de: 'Code (zwei Hex-Ziffern) des Eintrags eines Brother-Wartungswerts, z.B. "6f" für den Resttoner. Nur mit snmp_prop "brother".'
+            en: 'Code (two hex digits) of the record of a Brother maintenance value, e.g. "6f" for the remaining toner. Only with snmp_prop "brother".'
+
+    snmp_status:
+        type: str
+        description:
+            de: 'Zustand der Verbindung statt eines OID-Werts. "reachable": True, wenn das Gerät bei der letzten Abfrage geantwortet hat.'
+            en: 'State of the connection instead of an OID value. "reachable": True if the device answered the last query.'
+        valid_list:
+          - 'reachable'
+
+item_structs:
+    # Definition of item structs to be used for use with this plugin
+
+    system:
+        # MIB-II system group (RFC 1213)
+
+        reachable:
+            remark: True, wenn das Gerät bei der letzten Abfrage geantwortet hat
+            type: bool
+            snmp_status@instance: reachable
+            visu_acl: ro
+
+        description:
+            remark: sysDescr
+            type: str
+            snmp_oid@instance: '1.3.6.1.2.1.1.1.0'
+            snmp_prop@instance: string
+            visu_acl: ro
+
+        uptime:
+            remark: sysUpTime, Sekunden seit dem Start des SNMP-Agents
+            type: num
+            snmp_oid@instance: '1.3.6.1.2.1.1.3.0'
+            snmp_prop@instance: value
+            visu_acl: ro
+
+        contact:
+            remark: sysContact
+            type: str
+            snmp_oid@instance: '1.3.6.1.2.1.1.4.0'
+            snmp_prop@instance: string
+            visu_acl: ro
+
+        hostname:
+            remark: sysName
+            type: str
+            snmp_oid@instance: '1.3.6.1.2.1.1.5.0'
+            snmp_prop@instance: string
+            visu_acl: ro
+
+        location:
+            remark: sysLocation
+            type: str
+            snmp_oid@instance: '1.3.6.1.2.1.1.6.0'
+            snmp_prop@instance: string
+            visu_acl: ro
+
+    printer:
+        # Host Resources MIB (RFC 2790) and Printer MIB (RFC 3805), printer 1, marker 1, supply 1
+
+        model:
+            remark: hrDeviceDescr
+            type: str
+            snmp_oid@instance: '1.3.6.1.2.1.25.3.2.1.3.1'
+            snmp_prop@instance: string
+            visu_acl: ro
+
+        serial_number:
+            remark: prtGeneralSerialNumber
+            type: str
+            snmp_oid@instance: '1.3.6.1.2.1.43.5.1.1.17.1'
+            snmp_prop@instance: string
+            visu_acl: ro
+
+        device_status:
+            remark: 'hrDeviceStatus: 1 unknown, 2 running, 3 warning, 4 testing, 5 down'
+            type: num
+            snmp_oid@instance: '1.3.6.1.2.1.25.3.2.1.5.1'
+            snmp_prop@instance: value
+            visu_acl: ro
+
+        printer_status:
+            remark: 'hrPrinterStatus: 1 other, 2 unknown, 3 idle, 4 printing, 5 warmup'
+            type: num
+            snmp_oid@instance: '1.3.6.1.2.1.25.3.5.1.1.1'
+            snmp_prop@instance: value
+            visu_acl: ro
+
+        errors:
+            remark: hrPrinterDetectedErrorState, Namen der gemeldeten Fehler (z.B. "lowToner, doorOpen"), leer ohne Fehler
+            type: str
+            snmp_oid@instance: '1.3.6.1.2.1.25.3.5.1.2.1'
+            snmp_prop@instance: error-state
+            visu_acl: ro
+
+        display:
+            remark: prtConsoleDisplayBufferText, erste Zeile der Anzeige
+            type: str
+            snmp_oid@instance: '1.3.6.1.2.1.43.16.5.1.2.1.1'
+            snmp_prop@instance: string
+            visu_acl: ro
+
+        page_count:
+            remark: prtMarkerLifeCount, gedruckte Seiten
+            type: num
+            snmp_oid@instance: '1.3.6.1.2.1.43.10.2.1.4.1.1'
+            snmp_prop@instance: value
+            visu_acl: ro
+
+        toner:
+
+            description:
+                remark: prtMarkerSuppliesDescription
+                type: str
+                snmp_oid@instance: '1.3.6.1.2.1.43.11.1.1.6.1.1'
+                snmp_prop@instance: string
+                visu_acl: ro
+
+            capacity:
+                remark: prtMarkerSuppliesMaxCapacity, -2 unbekannt
+                type: num
+                snmp_oid@instance: '1.3.6.1.2.1.43.11.1.1.8.1.1'
+                snmp_prop@instance: value
+                visu_acl: ro
+
+            level:
+                remark: prtMarkerSuppliesLevel, -3 vorhanden, -2 unbekannt, 0 leer
+                type: num
+                snmp_oid@instance: '1.3.6.1.2.1.43.11.1.1.9.1.1'
+                snmp_prop@instance: value
+                visu_acl: ro
+
+    brother:
+        # Brother laser printers: values of the enterprise MIB 1.3.6.1.4.1.2435.2.3.9.4.2.1.5.5
+
+        firmware:
+            remark: Firmware-Version
+            type: str
+            snmp_oid@instance: '1.3.6.1.4.1.2435.2.3.9.4.2.1.5.5.17.0'
+            snmp_prop@instance: string
+            visu_acl: ro
+
+        toner_remaining:
+            remark: Resttoner in Prozent
+            type: num
+            snmp_oid@instance: '1.3.6.1.4.1.2435.2.3.9.4.2.1.5.5.8.0'
+            snmp_prop@instance: brother
+            snmp_brother_code@instance: '6f'
+            eval: value / 100
+            visu_acl: ro
+
+        drum_remaining:
+            remark: Restlebensdauer der Trommel in Prozent
+            type: num
+            snmp_oid@instance: '1.3.6.1.4.1.2435.2.3.9.4.2.1.5.5.8.0'
+            snmp_prop@instance: brother
+            snmp_brother_code@instance: '41'
+            eval: value / 100
+            visu_acl: ro
+
+        drum_remaining_pages:
+            remark: Restliche Seiten bis zum Trommelwechsel
+            type: num
+            snmp_oid@instance: '1.3.6.1.4.1.2435.2.3.9.4.2.1.5.5.11.0'
+            snmp_prop@instance: brother
+            snmp_brother_code@instance: '82'
+            visu_acl: ro
+
+        page_counter:
+            remark: Seitenzähler
+            type: num
+            snmp_oid@instance: '1.3.6.1.4.1.2435.2.3.9.4.2.1.5.5.10.0'
+            snmp_prop@instance: brother
+            snmp_brother_code@instance: '00'
+            visu_acl: ro
 
 logic_parameters: NONE
 # Definition of logic parameters defined by this plugin
