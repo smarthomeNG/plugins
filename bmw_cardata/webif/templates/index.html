@@ -1,0 +1,187 @@
+{% extends "base_plugin.html" %}
+
+{% set logo_frame = false %}
+{% set update_interval = 3000 %}
+{% set dataSet = 'status' %}
+{% set initial_update = true %}
+{% set buttons = false %}
+{% set close_button = false %}
+{% set tabcount = 2 %}
+{% set tab1title = _("BMW CarData") %}
+{% set tab2title = _("CarData Items") %}
+
+{% block pluginscripts %}
+<script>
+  const bmwStates = {
+    stopped: {{ _('Gestoppt') | tojson }},
+    starting: {{ _('Authentifizierung wird vorbereitet') | tojson }},
+    authorization_pending: {{ _('BMW-Freigabe erforderlich') | tojson }},
+    connecting: {{ _('Verbindung wird aufgebaut') | tojson }},
+    connected: {{ _('Verbunden') | tojson }},
+    retrying: {{ _('Verbindung fehlgeschlagen; erneuter Versuch folgt. Details stehen im Log.') | tojson }},
+    error: {{ _('Fehler; Details stehen im Log.') | tojson }}
+  };
+  let bmwPendingRequests = 0;
+  const requestBmwData = shngGetUpdatedData;
+
+  window.shngGetUpdatedData = function(...args) {
+    if (bmwPendingRequests === 0) {
+      requestBmwData(...args);
+    }
+  };
+
+  function isBmwDataRequest(settings) {
+    return new URL(settings.url, window.location.href).pathname ===
+      new URL('get_data.html', window.location.href).pathname;
+  }
+
+  $.ajaxPrefilter(function(options) {
+    if (isBmwDataRequest(options) && !options.timeout) {
+      options.timeout = 15000;
+    }
+  });
+
+  $(document).on('ajaxSend', function(event, request, settings) {
+    if (isBmwDataRequest(settings)) {
+      bmwPendingRequests++;
+      document.getElementById('bmw-loading').hidden = false;
+      document.getElementById('bmw-refresh-items').disabled = true;
+      document.getElementById('bmw-items-region').setAttribute('aria-busy', 'true');
+    }
+  }).on('ajaxError', function(event, request, settings) {
+    if (isBmwDataRequest(settings)) {
+      document.getElementById('bmw-items-error').hidden = false;
+    }
+  }).on('ajaxComplete', function(event, request, settings) {
+    if (isBmwDataRequest(settings)) {
+      bmwPendingRequests--;
+      if (bmwPendingRequests === 0) {
+        document.getElementById('bmw-loading').hidden = true;
+        document.getElementById('bmw-refresh-items').disabled = false;
+        document.getElementById('bmw-items-region').setAttribute('aria-busy', 'false');
+      }
+    }
+  });
+
+  function handleUpdatedData(response) {
+    const data = typeof response === 'string' ? JSON.parse(response) : response;
+    if (!data || typeof data.state !== 'string' || !Array.isArray(data.items)) {
+      console.error('BMW CarData returned an invalid status response');
+      document.getElementById('bmw-items-error').hidden = false;
+      return;
+    }
+    const status = bmwStates[data.state] || data.state;
+    document.getElementById('bmw-status').textContent = status;
+    document.getElementById('bmw-header-status').textContent = status;
+    const pending = data.state === 'authorization_pending';
+    document.getElementById('bmw-authorization').hidden = !pending;
+    document.getElementById('bmw-code').textContent = pending ? data.user_code : '';
+    const link = document.getElementById('bmw-link');
+    if (pending) {
+      link.href = data.verification_uri;
+    } else {
+      link.removeAttribute('href');
+    }
+
+    const items = data.items;
+    document.getElementById('bmw-header-item-count').textContent = items.length;
+    document.getElementById('bmw-no-items').hidden = items.length > 0;
+    document.getElementById('bmw-items-table').hidden = items.length === 0;
+    const rows = document.createDocumentFragment();
+    for (const item of items) {
+      const row = document.createElement('tr');
+      for (const value of [
+        item.path,
+        item.description || {{ _('Keine Beschreibung verfügbar.') | tojson }},
+        item.descriptor,
+        item.value,
+        item.last_update
+      ]) {
+        const cell = document.createElement('td');
+        cell.textContent = value === null ? '-' : value;
+        row.appendChild(cell);
+      }
+      rows.appendChild(row);
+    }
+    document.getElementById('bmw-items').replaceChildren(rows);
+    document.getElementById('bmw-items-error').hidden = true;
+  }
+</script>
+{% endblock pluginscripts %}
+
+{% block headtable %}
+<table class="table table-striped table-hover">
+  <tbody>
+    <tr>
+      <td class="py-1"><strong>{{ _('BMW-Stream') }}</strong></td>
+      <td class="py-1" id="bmw-header-status">-</td>
+      <td class="py-1"><strong>{{ _('Registrierte Items') }}</strong></td>
+      <td class="py-1" id="bmw-header-item-count">{{ p.get_item_list()|length }}</td>
+    </tr>
+    <tr>
+      <td class="py-1"><strong>{{ _('Fahrzeug (VIN)') }}</strong></td>
+      <td class="py-1">{{ p._vin }}</td>
+      <td class="py-1"><strong>{{ _('Übertragung') }}</strong></td>
+      <td class="py-1">MQTT (TLS)</td>
+    </tr>
+  </tbody>
+</table>
+{% endblock headtable %}
+
+{% block bodytab1 %}
+<div class="m-3">
+  <h4>{{ _('BMW CarData Verbindung') }}</h4>
+  <p><strong>{{ _('Status') }}:</strong> <span id="bmw-status">-</span></p>
+  <div id="bmw-authorization" class="alert alert-warning" hidden>
+    <p>{{ _('Bitte die BMW-Seite öffnen, anmelden und diesen Gerätecode eingeben:') }}</p>
+    <p><strong id="bmw-code"></strong></p>
+    <a id="bmw-link" class="btn btn-shng btn-sm" target="_blank" rel="noopener noreferrer">
+      {{ _('BMW-Freigabe öffnen') }}
+    </a>
+  </div>
+  <p>{{ _('Client-ID und VIN werden in der Plugin-Konfiguration eingestellt.') }}</p>
+</div>
+{% endblock bodytab1 %}
+
+{% block bodytab2 %}
+{% set catalogue_urls = {
+  'de': 'https://www.bmw.de/de-de/mybmw/public/cardata-telematic-catalogue/',
+  'en': 'https://www.bmw.co.uk/en-gb/mybmw/public/cardata-telematic-catalogue/',
+  'fr': 'https://www.bmw.fr/fr-fr/mybmw/public/cardata-telematic-catalogue/'
+} %}
+<div class="m-3">
+  <h4>{{ _('CarData Items') }}</h4>
+  <p>{{ _('Angezeigt werden die aktuellen Item-Werte; ein Initialwert ist noch kein empfangener Fahrzeugwert.') }}</p>
+  <button id="bmw-refresh-items" type="button" class="btn btn-shng btn-sm" onclick="shngGetUpdatedData()">
+    <i class="fas fa-redo" aria-hidden="true"></i> {{ _('Items aktualisieren') }}
+  </button>
+  <p>
+    <a href="{{ catalogue_urls.get(p.get_sh().get_defaultlanguage()|lower, catalogue_urls['de']) }}"
+       target="_blank" rel="noopener noreferrer">{{ _('BMW CarData Katalog öffnen') }}</a>
+  </p>
+  <div id="bmw-items-region" aria-busy="true">
+    <p id="bmw-loading" role="status">
+      <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+      {{ _('Items werden geladen...') }}
+    </p>
+    <p id="bmw-items-error" class="alert alert-danger" role="alert" hidden>
+      {{ _('Aktualisierung der Items fehlgeschlagen. Bitte erneut versuchen.') }}
+    </p>
+    <p id="bmw-no-items" hidden>{{ _('Keine CarData Items konfiguriert.') }}</p>
+    <div class="table-responsive">
+      <table id="bmw-items-table" class="table table-striped table-sm" hidden>
+        <thead>
+          <tr>
+            <th>{{ _('Item') }}</th>
+            <th>{{ _('Beschreibung') }}</th>
+            <th>{{ _('Deskriptor') }}</th>
+            <th>{{ _('Wert') }}</th>
+            <th>{{ _('Letzte Item-Aktualisierung') }}</th>
+          </tr>
+        </thead>
+        <tbody id="bmw-items"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock bodytab2 %}
