@@ -1,4 +1,4 @@
-"""Validation for Alexa generic-controller item attributes."""
+"""Validation for Alexa controller item attributes."""
 
 from __future__ import annotations
 
@@ -7,6 +7,21 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from lib.item.item import Item
     from .action import AlexaAction
+
+
+def input_controller_config(items: list[Item]) -> list[str]:
+    """Validate and return the shared input list for an endpoint's items."""
+    if not items:
+        raise ValueError('No items configured for SelectInput')
+    input_config = []
+    for item in items:
+        inputs = item.conf.get('alexa_inputs')
+        if not isinstance(inputs, list) or not inputs or not all(isinstance(value, str) and value for value in inputs):
+            raise ValueError(f'{item.property.path} requires a nonempty alexa_inputs list')
+        if input_config and input_config != inputs:
+            raise ValueError('conflicting alexa_inputs')
+        input_config = inputs
+    return input_config
 
 
 def controller_config(item: Item, attribute: str) -> dict[str, Any]:

@@ -4,10 +4,13 @@ from unittest.mock import Mock
 
 import pytest
 
+from lib.item.item import Item
 from plugins.alexa4p3.action import AlexaAction, AlexaActions
 from plugins.alexa4p3 import p3_action
 from plugins.alexa4p3.device import AlexaDevice, AlexaDevices
 from plugins.alexa4p3.service import AlexaRequestHandler
+from tests.common import register_shng_log_levels
+from tests.mock.core import MockSmartHome
 
 
 class MockItem:
@@ -20,6 +23,9 @@ class MockItem:
         if value is not None:
             self.value = value
         return self.value
+
+    def cast(self, value):
+        return value
 
 
 def make_action(func, device_items):
@@ -61,6 +67,72 @@ def test_set_mute_writes_configured_on_off_values():
 
     assert item() is True
     assert response == {'value': True}
+
+
+@pytest.mark.parametrize('kind', ['mute', 'toggle'])
+@pytest.mark.parametrize(
+    ('item_type', 'on', 'off', 'expected_on', 'expected_off'),
+    [
+        ('bool', 'True', 'False', True, False),
+        ('num', '5', '0', 5, 0),
+        ('str', 'enabled', 'disabled', 'enabled', 'disabled'),
+    ],
+)
+def test_report_state_casts_configured_on_value(kind, item_type, on, off, expected_on, expected_off):
+    register_shng_log_levels()
+    sh = MockSmartHome()
+    item = Item(sh, sh.items, 'alexa_test', {'type': item_type}, items_instance=sh.items)
+    item.alexa_range = (on, off)
+    if kind == 'mute':
+        namespace, action, property_name = 'Alexa.Speaker', 'SetMute', 'muted'
+        item.conf['alexa_actions'] = action
+    else:
+        namespace, action, property_name = 'Alexa.ToggleController', 'TurnToggleOn', 'toggleState'
+        item.conf['alexa_actions'] = 'TurnToggleOn TurnToggleOff'
+        item.conf['alexa_toggle_config'] = {
+            'instance': 'Fan.Toggle',
+            'capabilityResources': {'friendlyNames': [{'@type': 'asset', 'value': {'assetId': 'Alexa.Setting.Mode'}}]},
+        }
+    device = AlexaDevice('test')
+    for action_name in item.conf['alexa_actions'].split():
+        device.register(action_name, item)
+    devices = AlexaDevices()
+    devices.put(device)
+    logger, proto = Mock(), Mock()
+    handler = AlexaRequestHandler.__new__(AlexaRequestHandler)
+    handler.devices = devices
+    handler.actions = AlexaActions(sh, logger, devices, proto)
+    handler.logger = logger
+    handler._proto = proto
+    handler.respond = Mock()
+
+    for state, expected in ((True, expected_on), (False, expected_off)):
+        header = {'namespace': namespace, 'payloadVersion': '3', 'messageId': 'message'}
+        if kind == 'mute':
+            header['name'] = 'SetMute'
+            payload = {'mute': state}
+        else:
+            header.update({'name': 'TurnOn' if state else 'TurnOff', 'instance': 'Fan.Toggle'})
+            payload = {}
+        directive = {'header': header, 'endpoint': {'endpointId': 'test'}, 'payload': payload}
+        handler.p3_handle_control(header, payload, directive)
+        assert item() == expected
+        assert handler.respond.call_args.args[0]['event']['header']['name'] == 'Response'
+        report = handler.p3_ReportState(
+            {'header': {'name': 'ReportState', 'namespace': 'Alexa'}, 'endpoint': {'endpointId': 'test'}}
+        )
+        prop = next(p for p in report['context']['properties'] if p['namespace'] == namespace)
+        assert prop['name'] == property_name
+        assert prop['value'] == (state if kind == 'mute' else 'ON' if state else 'OFF')
+
+    if item_type == 'bool':
+        item.alexa_range = ('invalid', 'False')
+        logger.reset_mock()
+        report = handler.p3_ReportState(
+            {'header': {'name': 'ReportState', 'namespace': 'Alexa'}, 'endpoint': {'endpointId': 'test'}}
+        )
+        assert not any(p['namespace'] == namespace for p in report['context']['properties'])
+        logger.error.assert_called()
 
 
 def test_speaker_directives_and_report_state_use_alexa_payload():
@@ -199,6 +271,14 @@ def test_input_discovery_requires_consistent_valid_lists(second_inputs, advertis
     input_capabilities = [cap for cap in capabilities if cap['interface'] == 'Alexa.InputController']
     assert bool(input_capabilities) is advertised
     assert any(cap['interface'] == 'Alexa.PowerController' for cap in capabilities)
+    report = handler.p3_ReportState(
+        {'header': {'name': 'ReportState', 'namespace': 'Alexa'}, 'endpoint': {'endpointId': 'tv'}}
+    )
+    properties = {(p['namespace'], p['name']): p['value'] for p in report['context']['properties']}
+    assert (('Alexa.InputController', 'input') in properties) is advertised
+    assert properties[('Alexa.PowerController', 'powerState')] == 'OFF'
+    if advertised:
+        assert properties[('Alexa.InputController', 'input')] == 'HDMI 1'
     if advertised:
         assert input_capabilities[0]['inputs'] == [{'name': 'HDMI 1'}, {'name': 'HDMI 2'}]
         header = {'namespace': 'Alexa.InputController', 'name': 'SelectInput', 'payloadVersion': '3'}

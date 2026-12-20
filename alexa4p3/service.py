@@ -14,7 +14,7 @@ from datetime import datetime
 import colorsys
 
 from . import p3_tools as p3tools
-from .controller_config import controller_config, controller_items
+from .controller_config import controller_config, controller_items, input_controller_config
 
 
 ALEXA_Range_Controller = {}
@@ -315,7 +315,7 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
             controllers = {}
             conflicting_controllers = set()
             input_config = None
-            invalid_input_config = False
+            input_config_checked = False
             myItems = device.backed_items()
             for Item in myItems:
                 # Get all  Actions for this item
@@ -362,25 +362,16 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
                         controllers[key] = capability
                         continue
                     if myAction.namespace == 'Alexa.InputController':
-                        inputs = Item.conf.get('alexa_inputs')
-                        if (
-                            not isinstance(inputs, list)
-                            or not inputs
-                            or not all(isinstance(value, str) and value for value in inputs)
-                        ):
-                            self.logger.error('Alexa: %s requires a nonempty alexa_inputs list', Item.property.path)
-                            invalid_input_config = True
+                        if not input_config_checked:
+                            input_config_checked = True
+                            try:
+                                input_config = input_controller_config(device.items_for_action('SelectInput'))
+                            except ValueError as error:
+                                self.logger.error('Alexa: invalid input configuration for %s: %s', device.id, error)
+                        if input_config is None:
                             continue
-                        if input_config is not None and input_config != inputs:
-                            self.logger.error('Alexa: conflicting alexa_inputs for %s', device.id)
-                            invalid_input_config = True
-                            continue
-                        input_config = inputs
                     myNameSpace.setdefault(myAction.namespace, set()).add(myAction.response_type)
                 # End - Check Namespaces
-
-            if invalid_input_config:
-                myNameSpace.pop('Alexa.InputController', None)
 
             if myNameSpace or controllers:
                 mycapabilities.extend(controllers.values())
@@ -545,6 +536,7 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
         myValue = None
         alreadyReportedControllers = set()
         valid_controllers = {}
+        input_config_valid = None
         # walk over all Items examp..: Item: OG.Flur.Spots.dimmen / Item: OG.Flur.Spots
         for Item in myItems:
             msg = ''
@@ -665,7 +657,7 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
                                 myValue = int(what_percentage(item_now, item_range))
                             else:
                                 on, off = Item.alexa_range if hasattr(Item, 'alexa_range') else (True, False)
-                                myValue = item_now == on
+                                myValue = item_now == Item.cast(on)
 
                         elif myAction.namespace == 'Alexa.ChannelController':
                             msg = "calculating Value for Controller'{}' - Item : {} ".format(
@@ -679,6 +671,16 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
                             msg = "calculating Value for Controller'{}' - Item : {} ".format(
                                 Item.property.name, myAction.namespace
                             )
+                            if input_config_valid is None:
+                                try:
+                                    input_controller_config(AlexaItem.items_for_action('SelectInput'))
+                                except ValueError as error:
+                                    self.logger.error('Alexa: invalid input configuration for %s: %s', device_id, error)
+                                    input_config_valid = False
+                                else:
+                                    input_config_valid = True
+                            if not input_config_valid:
+                                continue
                             myValue = str(Item())
 
                         elif myAction.namespace == 'Alexa.ModeController':
@@ -692,7 +694,7 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
                                 Item.property.name, myAction.namespace
                             )
                             on, off = Item.alexa_range if hasattr(Item, 'alexa_range') else (True, False)
-                            myValue = 'ON' if Item() == on else 'OFF'
+                            myValue = 'ON' if Item() == Item.cast(on) else 'OFF'
 
                         elif (
                             myAction.namespace == 'Alexa.ThermostatController'
