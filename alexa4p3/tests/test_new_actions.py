@@ -1,10 +1,17 @@
 from copy import deepcopy
+from pathlib import Path
+import re
+from textwrap import dedent
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from ruamel.yaml import YAML
 
+import lib.metadata
 from lib.item.item import Item
+from lib.metadata import Metadata
+from plugins.alexa4p3 import Alexa4P3
 from plugins.alexa4p3.action import AlexaAction, AlexaActions
 from plugins.alexa4p3 import p3_action
 from plugins.alexa4p3.device import AlexaDevice, AlexaDevices
@@ -45,6 +52,47 @@ def make_action(func, device_items):
     action.items = lambda device_id: device_items
     action.p3_respond = lambda directive: {'value': action.response_Value}
     return action
+
+
+@pytest.mark.parametrize(
+    ('attribute', 'namespace', 'instance'),
+    [
+        ('alexa_mode_config', 'Alexa.ModeController', 'GarageDoor.Position'),
+        ('alexa_toggle_config', 'Alexa.ToggleController', 'Fan.Oscillate'),
+    ],
+)
+def test_documented_controller_config_loads_as_item_attribute(monkeypatch, attribute, namespace, instance):
+    documentation = (Path(__file__).parents[1] / 'user_doc.rst').read_text(encoding='utf-8')
+    examples = re.findall(r'(?m)^\.\. code:: yaml\n\n((?:    .*\n|\n)+)', documentation)
+    example = next(block for block in examples if f'{attribute}:' in block)
+    config = next(iter(YAML(typ='safe').load(dedent(example)).values()))
+
+    register_shng_log_levels()
+    sh = MockSmartHome()
+    monkeypatch.setattr(lib.metadata, 'all_itemdefinitions', lib.metadata.all_itemdefinitions.copy())
+    Metadata(sh, 'alexa4p3', 'plugin')
+    item = Item(sh, sh.items, 'controller', config, items_instance=sh.items)
+    assert isinstance(item.conf[attribute], dict)
+    assert not list(item.return_children())
+
+    logger, proto, devices = Mock(), Mock(), AlexaDevices()
+    actions = AlexaActions(sh, logger, devices, proto)
+    plugin = SimpleNamespace(
+        logger=logger,
+        _proto=proto,
+        devices=devices,
+        actions=actions,
+        action_count_v2=0,
+        action_count_v3=0,
+        _pause_item_path=None,
+    )
+    Alexa4P3.parse_item(plugin, item)
+    device = devices.all()[0]
+    assert device.validate(logger, proto)
+    handler = AlexaRequestHandler.__new__(AlexaRequestHandler)
+    handler.devices, handler.actions, handler.logger, handler._proto = devices, actions, logger, proto
+    capabilities = handler.p3_discover_appliances()['event']['payload']['endpoints'][0]['capabilities']
+    assert any(cap['interface'] == namespace and cap.get('instance') == instance for cap in capabilities)
 
 
 def test_set_volume_maps_percentage_to_item_range():

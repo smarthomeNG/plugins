@@ -108,6 +108,9 @@ und andere Werte als Rufzeichen gemeldet.
 Mode und Toggle benötigen je ein Konfigurations-Dictionary mit ``instance`` und
 ``capabilityResources``. Bei Mode kommt ``configuration`` mit ``ordered`` und mindestens zwei
 ``supportedModes`` hinzu. Die Itemwerte entsprechen den ``value``-Feldern der Modi.
+Das Dictionary wird als mehrzeiliger String mit Python-Literalen angegeben, damit SmartHomeNG es
+als Item-Attribut und nicht als untergeordnete Items einliest. Für Boolesche Werte darin
+``True`` und ``False`` verwenden.
 Beispiele für das Öffnen und Schließen eines Garagentors:
 
 .. code:: yaml
@@ -119,33 +122,38 @@ Beispiele für das Öffnen und Schließen eines Garagentors:
         alexa_icon: GARAGE_DOOR
         alexa_actions: SetMode
         alexa_retrievable: true
-        alexa_mode_config:
-            instance: GarageDoor.Position
-            capabilityResources:
-                friendlyNames:
-                    - { '@type': asset, value: { assetId: Alexa.Setting.Mode } }
-            configuration:
-                ordered: false
-                supportedModes:
-                    - value: Position.Up
-                      modeResources:
-                          friendlyNames:
-                              - { '@type': asset, value: { assetId: Alexa.Value.Open } }
-                    - value: Position.Down
-                      modeResources:
-                          friendlyNames:
-                              - { '@type': asset, value: { assetId: Alexa.Value.Close } }
-            semantics:
-                actionMappings:
-                    - '@type': ActionsToDirective
-                      actions: [Alexa.Actions.Open, Alexa.Actions.Raise]
-                      directive: { name: SetMode, payload: { mode: Position.Up } }
-                    - '@type': ActionsToDirective
-                      actions: [Alexa.Actions.Close, Alexa.Actions.Lower]
-                      directive: { name: SetMode, payload: { mode: Position.Down } }
-                stateMappings:
-                    - { '@type': StatesToValue, states: [Alexa.States.Open], value: Position.Up }
-                    - { '@type': StatesToValue, states: [Alexa.States.Closed], value: Position.Down }
+        alexa_mode_config: |-
+            {
+              'instance': 'GarageDoor.Position',
+              'capabilityResources': {'friendlyNames': [
+                {'@type': 'asset', 'value': {'assetId': 'Alexa.Setting.Mode'}}
+              ]},
+              'configuration': {
+                'ordered': False,
+                'supportedModes': [
+                  {'value': 'Position.Up', 'modeResources': {'friendlyNames': [
+                    {'@type': 'asset', 'value': {'assetId': 'Alexa.Value.Open'}}
+                  ]}},
+                  {'value': 'Position.Down', 'modeResources': {'friendlyNames': [
+                    {'@type': 'asset', 'value': {'assetId': 'Alexa.Value.Close'}}
+                  ]}}
+                ]
+              },
+              'semantics': {
+                'actionMappings': [
+                  {'@type': 'ActionsToDirective',
+                   'actions': ['Alexa.Actions.Open', 'Alexa.Actions.Raise'],
+                   'directive': {'name': 'SetMode', 'payload': {'mode': 'Position.Up'}}},
+                  {'@type': 'ActionsToDirective',
+                   'actions': ['Alexa.Actions.Close', 'Alexa.Actions.Lower'],
+                   'directive': {'name': 'SetMode', 'payload': {'mode': 'Position.Down'}}}
+                ],
+                'stateMappings': [
+                  {'@type': 'StatesToValue', 'states': ['Alexa.States.Open'], 'value': 'Position.Up'},
+                  {'@type': 'StatesToValue', 'states': ['Alexa.States.Closed'], 'value': 'Position.Down'}
+                ]
+              }
+            }
 
 Für Garagentore verlangt Amazon die Kategorie ``GARAGE_DOOR`` und ``ModeController``; Alexa
 fragt laut Amazon vor dem Öffnen nach einer Bestätigung. Das Item muss mit dem Aktor verbunden
@@ -163,11 +171,13 @@ Beispiel für einen Toggle:
         alexa_name: Ventilator
         alexa_icon: FAN
         alexa_actions: TurnToggleOn TurnToggleOff
-        alexa_toggle_config:
-            instance: Fan.Oscillate
-            capabilityResources:
-                friendlyNames:
-                    - { '@type': asset, value: { assetId: Alexa.Setting.Oscillate } }
+        alexa_toggle_config: |-
+            {
+              'instance': 'Fan.Oscillate',
+              'capabilityResources': {'friendlyNames': [
+                {'@type': 'asset', 'value': {'assetId': 'Alexa.Setting.Oscillate'}}
+              ]}
+            }
 
 PlaybackController für "Stopp"
 ---------------------------------
