@@ -66,7 +66,7 @@ class protocoll(object):
 
 
 class Alexa4P3(SmartPlugin):
-    PLUGIN_VERSION = '2.1.0'
+    PLUGIN_VERSION = '2.2.0'
     ALLOW_MULTIINSTANCE = False
 
     def __init__(self, sh, *args, **kwargs):
@@ -360,30 +360,23 @@ class Alexa4P3(SmartPlugin):
         myDescription = ''
         myUrl = ''
         myJson = ''
-        retJson = {}
+        retJson = None
 
         if path is None:
             path = self.sh.get_basedir() + '/plugins/alexa4p3/directives/'
 
-        try:
-            file = open(path + cmdName + '.cmd', 'r')
+        with open(path + cmdName + '.cmd', 'r') as file:
             for line in file:
-                line = line.replace('\r\n', '')
-                line = line.replace('\n', '')
-                myFields = line.split('|')
+                myFields = line.rstrip('\r\n').split('|', 1)
                 if myFields[0] == 'apiurl':
                     myUrl = myFields[1]
-                    pass
-                if myFields[0] == 'description':
+                elif myFields[0] == 'description':
                     myDescription = myFields[1]
-                    pass
-                if myFields[0] == 'json':
+                elif myFields[0] == 'json':
                     myJson = myFields[1]
                     retJson = json.loads(myJson)
-                    pass
-            file.close()
-        except Exception:
-            self.logger.error('Error while loading Directive : {}'.format(cmdName))
+        if not isinstance(retJson, dict):
+            raise ValueError('Directive JSON must be an object')
         return myDescription, myUrl, retJson
 
     def load_cmd_list(self):
@@ -470,26 +463,11 @@ class Alexa4P3(SmartPlugin):
     def load_cmd_2_webIf(self, txtCmdName):
         try:
             myDescription, myUrl, myDict = self.load_command_let(txtCmdName, None)
-            result = 'Status|OK\n'
-            result += 'Description|' + myDescription + '\n'
-            result += 'myUrl|' + myUrl + '\n'
-            result += 'payload|' + str(myDict) + '\n'
-        except Exception as err:
-            result = 'Status|failure\n'
-            result += 'value1|' + err.args[0] + '\n'
-        ##################
-        # prepare Response
-        ##################
-        myResult = result.splitlines()
-        myResponse = []
-        newEntry = dict()
-        for line in myResult:
-            myFields = line.split('|')
-            newEntry[myFields[0]] = myFields[1]
-
-        myResponse.append(newEntry)
-        ##################
-        return json.dumps(myResponse, sort_keys=True)
+            result = {'Status': 'OK', 'Description': myDescription, 'myUrl': myUrl, 'payload': json.dumps(myDict)}
+        except (OSError, UnicodeError, ValueError, IndexError) as err:
+            self.logger.error('Error while loading directive %s: %s', txtCmdName, err)
+            result = {'Status': 'failure', 'value1': str(err)}
+        return json.dumps([result], sort_keys=True)
 
     def save_cmd_let(self, name, description, payload, ApiURL, path=None):
         if path is None:

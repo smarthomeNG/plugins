@@ -8,11 +8,13 @@ from argparse import Namespace
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import ssl
 import json
+import re
 import uuid
 from datetime import datetime
 import colorsys
 
 from . import p3_tools as p3tools
+from .controller_config import controller_config, controller_items, input_controller_config
 
 
 ALEXA_Range_Controller = {}
@@ -310,6 +312,10 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
 
             # Start - Check Namespaces for Actions
             myNameSpace = {}
+            controllers = {}
+            conflicting_controllers = set()
+            input_config = None
+            input_config_checked = False
             myItems = device.backed_items()
             for Item in myItems:
                 # Get all  Actions for this item
@@ -317,27 +323,80 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
                 # über alle Actions für dieses item
                 for myActionName in action_names:
                     myAction = self.actions.by_name(myActionName)
-                    if myAction.namespace not in str(myNameSpace):
-                        myNameSpace[myAction.namespace] = myAction.response_type
-
-                for NameSpace in myNameSpace:
-                    print(NameSpace, 'correspondend to ', myNameSpace[NameSpace])
+                    if not myAction or not myAction.namespace:
+                        continue
+                    if myAction.namespace in ('Alexa.ModeController', 'Alexa.ToggleController'):
+                        attribute = (
+                            'alexa_mode_config'
+                            if myAction.namespace == 'Alexa.ModeController'
+                            else 'alexa_toggle_config'
+                        )
+                        try:
+                            config = controller_config(Item, attribute)
+                        except ValueError as error:
+                            self.logger.error('Alexa: invalid %s for %s: %s', attribute, Item.property.path, error)
+                            continue
+                        key = (myAction.namespace, config['instance'])
+                        if key in conflicting_controllers:
+                            continue
+                        capability = {
+                            'type': 'AlexaInterface',
+                            'interface': myAction.namespace,
+                            'version': '3',
+                            'instance': config['instance'],
+                            'capabilityResources': config['capabilityResources'],
+                            'properties': {
+                                'supported': [{'name': myAction.response_type}],
+                                'proactivelyReported': False,
+                                'retrievable': device.retrievable,
+                            },
+                        }
+                        for field in ('configuration', 'semantics'):
+                            if field in config:
+                                capability[field] = config[field]
+                        if key in controllers and controllers[key] != capability:
+                            self.logger.error('Alexa: conflicting configuration for controller %s', key)
+                            del controllers[key]
+                            conflicting_controllers.add(key)
+                            continue
+                        controllers[key] = capability
+                        continue
+                    if myAction.namespace == 'Alexa.InputController':
+                        if not input_config_checked:
+                            input_config_checked = True
+                            try:
+                                input_config = input_controller_config(device.items_for_action('SelectInput'))
+                            except ValueError as error:
+                                self.logger.error('Alexa: invalid input configuration for %s: %s', device.id, error)
+                        if input_config is None:
+                            continue
+                    myNameSpace.setdefault(myAction.namespace, set()).add(myAction.response_type)
                 # End - Check Namespaces
 
-            if len(myNameSpace) != 0:
+            if myNameSpace or controllers:
+                mycapabilities.extend(controllers.values())
                 for NameSpace in myNameSpace:
-                    newcapa = {}
                     newcapa = {
                         'type': 'AlexaInterface',
                         'interface': NameSpace,
                         'version': '3',
                         'properties': {
-                            'supported': [{'name': myNameSpace[NameSpace]}],
+                            'supported': [{'name': name} for name in sorted(myNameSpace[NameSpace]) if name],
                             'proactivelyReported': device.proactivelyReported,
                             'retrievable': device.retrievable,
                         },
                     }
                     # Check of special NameSpace
+                    if NameSpace in (
+                        'Alexa.Speaker',
+                        'Alexa.ChannelController',
+                        'Alexa.InputController',
+                        'Alexa.MotionSensor',
+                    ):
+                        newcapa['properties']['proactivelyReported'] = False
+
+                    if NameSpace == 'Alexa.InputController':
+                        newcapa['inputs'] = [{'name': name} for name in input_config]
 
                     if NameSpace == 'Alexa.ThermostatController':
                         AlexaItem = self.devices.get(device.id)
@@ -475,7 +534,9 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
         Properties = []
         differentNameSpace = ''
         myValue = None
-        alreadyReportedControllers = []
+        alreadyReportedControllers = set()
+        valid_controllers = {}
+        input_config_valid = None
         # walk over all Items examp..: Item: OG.Flur.Spots.dimmen / Item: OG.Flur.Spots
         for Item in myItems:
             msg = ''
@@ -485,11 +546,37 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
             for myActionName in action_names:
                 try:
                     myAction = self.actions.by_name(myActionName)
+                    if not myAction.response_type:
+                        continue
                     differentNameSpace = ''
                     # all informations colletec (Namespace, ResponseTyp, .....
                     # check if capabilitie is alredy in
                     self.logger.debug('Alexa: ReportState for {}'.format(Item._name))
-                    if myAction.response_type not in str(alreadyReportedControllers):
+                    instance = None
+                    if myAction.namespace in ('Alexa.ModeController', 'Alexa.ToggleController'):
+                        attribute = (
+                            'alexa_mode_config'
+                            if myAction.namespace == 'Alexa.ModeController'
+                            else 'alexa_toggle_config'
+                        )
+                        instance = controller_config(Item, attribute)['instance']
+                        controller_key = (myAction.namespace, instance)
+                        if controller_key not in valid_controllers:
+                            try:
+                                controller_items(
+                                    myAction,
+                                    {'header': {'instance': instance}, 'endpoint': {'endpointId': device_id}},
+                                    attribute,
+                                )
+                            except ValueError:
+                                valid_controllers[controller_key] = False
+                                raise
+                            valid_controllers[controller_key] = True
+                        if not valid_controllers[controller_key]:
+                            continue
+                    property_key = (myAction.namespace, myAction.response_type, instance)
+                    if property_key not in alreadyReportedControllers:
+                        myValue = None
                         # if myAction.namespace not in str(alreadyReportedControllers):
                         # if myAction.response_type not in str(Properties):
                         Propertyname = myAction.response_type
@@ -560,6 +647,55 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
                             item_now = Item()
                             myValue = int(what_percentage(item_now, item_range))
 
+                        elif myAction.namespace == 'Alexa.Speaker':
+                            msg = "calculating Value for Controller'{}' - Item : {} ".format(
+                                Item.property.name, myAction.namespace
+                            )
+                            item_now = Item()
+                            if myAction.response_type == 'volume':
+                                item_range = getattr(Item, 'alexa_range', DEFAULT_RANGE)
+                                myValue = int(what_percentage(item_now, item_range))
+                            else:
+                                on, off = Item.alexa_range if hasattr(Item, 'alexa_range') else (True, False)
+                                myValue = item_now == Item.cast(on)
+
+                        elif myAction.namespace == 'Alexa.ChannelController':
+                            msg = "calculating Value for Controller'{}' - Item : {} ".format(
+                                Item.property.name, myAction.namespace
+                            )
+                            channel = str(Item())
+                            key = 'number' if re.fullmatch(r'\d+(?:\.\d+)?', channel) else 'callSign'
+                            myValue = {key: channel}
+
+                        elif myAction.namespace == 'Alexa.InputController':
+                            msg = "calculating Value for Controller'{}' - Item : {} ".format(
+                                Item.property.name, myAction.namespace
+                            )
+                            if input_config_valid is None:
+                                try:
+                                    input_controller_config(AlexaItem.items_for_action('SelectInput'))
+                                except ValueError as error:
+                                    self.logger.error('Alexa: invalid input configuration for %s: %s', device_id, error)
+                                    input_config_valid = False
+                                else:
+                                    input_config_valid = True
+                            if not input_config_valid:
+                                continue
+                            myValue = str(Item())
+
+                        elif myAction.namespace == 'Alexa.ModeController':
+                            msg = "calculating Value for Controller'{}' - Item : {} ".format(
+                                Item.property.name, myAction.namespace
+                            )
+                            myValue = Item()
+
+                        elif myAction.namespace == 'Alexa.ToggleController':
+                            msg = "calculating Value for Controller'{}' - Item : {} ".format(
+                                Item.property.name, myAction.namespace
+                            )
+                            on, off = Item.alexa_range if hasattr(Item, 'alexa_range') else (True, False)
+                            myValue = 'ON' if Item() == Item.cast(on) else 'OFF'
+
                         elif (
                             myAction.namespace == 'Alexa.ThermostatController'
                             and myAction.response_type == 'targetSetpoint'
@@ -601,6 +737,12 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
                             elif myValue == 1:
                                 myValue = 'NOT_DETECTED'  # means Contact is closed
 
+                        elif myAction.namespace == 'Alexa.MotionSensor':
+                            msg = "calculating Value for Controller'{}' - Item : {} ".format(
+                                Item.property.name, myAction.namespace
+                            )
+                            myValue = 'DETECTED' if Item() else 'NOT_DETECTED'
+
                         elif myAction.namespace == 'Alexa.ColorController':
                             msg = "calculating Value for Controller'{}' - Item : {} ".format(
                                 Item.property.name, myAction.namespace
@@ -624,21 +766,14 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
                                     print(err)
 
                             myValue = {'hue': myHSB[0], 'saturation': myHSB[1], 'brightness': myHSB[2]}
-                        elif myAction.namespace == 'Alexa.PlaybackController':
-                            msg = "calculating Value for Controller'{}' - Item : {} ".format(
-                                Item.property.name, myAction.namespace
-                            )
-                            differentNameSpace = 'Alexa.PlaybackStateReporter'
-                            myValue = {'state': 'PLAYING'}
                         if differentNameSpace == '':
                             differentNameSpace = myAction.namespace
 
                         # ====================================================
                         # Add default values if nothing is reported
                         # ====================================================
-                        if myAction.namespace not in alreadyReportedControllers:
-                            if myAction.namespace == 'Alexa.LockController' and myValue is None:
-                                myValue = 'LOCKED'
+                        if myAction.namespace == 'Alexa.LockController' and myValue is None:
+                            myValue = 'LOCKED'
 
                         MyNewProperty = {
                             'namespace': differentNameSpace,
@@ -651,13 +786,16 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
                         # Take care for Controllers with instances
                         if differentNameSpace == 'Alexa.RangeController':
                             MyNewProperty['instance'] = device_id
+                        elif instance is not None:
+                            MyNewProperty['instance'] = instance
 
                         Properties.append(MyNewProperty)
-                        alreadyReportedControllers.append(myAction.response_type)
+                        alreadyReportedControllers.add(property_key)
 
                     # alreadyReportedControllers.append(myAction.namespace)
-                except Exception:
-                    self._proto.addEntry('ERROR  ', msg)
+                except Exception as error:
+                    self.logger.error('Alexa: failed to report state for %s: %s', Item.property.path, error)
+                    self._proto.addEntry('ERROR  ', '{}: {}'.format(msg, error))
         # Add the EndpointHealth Property
         MyNewProperty = {
             'namespace': 'Alexa.EndpointHealth',
@@ -742,7 +880,7 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
             'INFO   ',
             "received Directive {} for '{}' Payload : {}".format(directive, device_id, json.dumps(mydirective)),
         )
-        action = self.actions.for_directive(directive)
+        action = self.actions.for_directive(directive, header['namespace'])
         if action:
             try:
                 self._proto.addEntry('INFO   ', 'response Payload : {}'.format(json.dumps(mydirective)))
@@ -752,6 +890,36 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
                 self._proto.addEntry(
                     'ERROR  ', "Alexa P3: execution of control-directive '{}' failed: {}".format(directive, e)
                 )
+                if header['namespace'] in (
+                    'Alexa.Speaker',
+                    'Alexa.ChannelController',
+                    'Alexa.InputController',
+                    'Alexa.ModeController',
+                    'Alexa.ToggleController',
+                ):
+                    error_header = {
+                        'namespace': 'Alexa',
+                        'name': 'ErrorResponse',
+                        'messageId': uuid.uuid4().hex,
+                        'payloadVersion': '3',
+                    }
+                    if 'correlationToken' in header:
+                        error_header['correlationToken'] = header['correlationToken']
+                    self.respond(
+                        {
+                            'event': {
+                                'header': error_header,
+                                'endpoint': {'endpointId': device_id},
+                                'payload': {
+                                    'type': 'INVALID_VALUE'
+                                    if isinstance(e, (KeyError, ValueError))
+                                    else 'INTERNAL_ERROR',
+                                    'message': str(e),
+                                },
+                            }
+                        }
+                    )
+                    return
                 self.respond(
                     {'header': self.header('DriverInternalError', 'Alexa.ConnectedHome.Control'), 'payload': {}}
                 )

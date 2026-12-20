@@ -1,15 +1,98 @@
 from pathlib import Path
 from html import unescape
+import json
 import re
+import shutil
+import subprocess
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from jinja2 import ChoiceLoader, DictLoader, Environment, FileSystemLoader, select_autoescape
 from ruamel.yaml import YAML
 
 from lib import translation
-from plugins.alexa4p3 import WebInterface
+from plugins.alexa4p3 import Alexa4P3, WebInterface
 from plugins.alexa4p3.device import AlexaDevice, AlexaDevices
+
+
+def test_load_command_returns_real_json_values(tmp_path):
+    directives = tmp_path / 'plugins' / 'alexa4p3' / 'directives'
+    directives.mkdir(parents=True)
+    payload = {'enabled': False, 'value': None, 'label': 'Fan\'s "mode" \\ test | example'}
+    (directives / 'Example.cmd').write_text(
+        'apiurl|/localhost:9001\ndescription|Example\njson|' + json.dumps(payload) + '\n', encoding='utf-8'
+    )
+    plugin = SimpleNamespace(sh=SimpleNamespace(get_basedir=lambda: str(tmp_path)), logger=Mock())
+    plugin.load_command_let = lambda name, path: Alexa4P3.load_command_let(plugin, name, path)
+
+    response = json.loads(Alexa4P3.load_cmd_2_webIf(plugin, 'Example'))
+
+    assert response[0]['Status'] == 'OK'
+    assert json.loads(response[0]['payload']) == payload
+
+
+def test_load_command_reports_missing_file(tmp_path):
+    plugin = SimpleNamespace(sh=SimpleNamespace(get_basedir=lambda: str(tmp_path)), logger=Mock())
+    plugin.load_command_let = lambda name, path: Alexa4P3.load_command_let(plugin, name, path)
+
+    response = json.loads(Alexa4P3.load_cmd_2_webIf(plugin, 'Missing'))
+
+    assert response[0]['Status'] == 'failure'
+    assert response[0]['value1']
+    plugin.logger.error.assert_called_once()
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='Node.js is required to exercise the web interface script')
+def test_command_selection_displays_latest_response():
+    plugin = SimpleNamespace(
+        sh=SimpleNamespace(get_basedir=lambda: str(Path(__file__).resolve().parents[3])), logger=Mock()
+    )
+    plugin.load_command_let = lambda name, path: Alexa4P3.load_command_let(plugin, name, path)
+    responses = [Alexa4P3.load_cmd_2_webIf(plugin, 'AdjustVolume'), Alexa4P3.load_cmd_2_webIf(plugin, 'SetMute')]
+    script_path = Path(__file__).resolve().parents[1] / 'webif' / 'static' / 'js' / 'test_handler.js'
+    script = r"""
+const fs = require('fs');
+const vm = require('vm');
+const assert = require('assert');
+const elements = {};
+global.document = {getElementById(id) {
+    if (!elements[id]) elements[id] = {value: '', style: {}, dataset: {}};
+    return elements[id];
+}};
+global.myCodeMirrorConf = {
+    value: '',
+    setValue(value) { this.value = value; },
+    lineCount() { return 1; },
+    setCursor() {}
+};
+const requests = [];
+global.$ = {ajax(options) { requests.push(options); }};
+vm.runInThisContext(fs.readFileSync(process.argv[1], 'utf8'));
+global.reloadCmds = () => {};
+const [adjustVolume, setMute] = JSON.parse(process.argv[2]);
+const legacyPayload = JSON.parse(setMute)[0].payload.split("'").join('"').split('\\').join('');
+assert.strictEqual(JSON.parse(legacyPayload).directive.payload.mute, true);
+LoadCommand('AdjustVolume');
+requests[0].success(adjustVolume);
+assert.strictEqual(JSON.parse(myCodeMirrorConf.value).directive.payload.volumeDefault, false);
+LoadCommand('AdjustVolume');
+LoadCommand('SetMute');
+requests[2].success(setMute);
+requests[1].success(adjustVolume);
+requests[1].error();
+assert.strictEqual(document.getElementById('txtCmdName').value, 'SetMute');
+assert.strictEqual(JSON.parse(myCodeMirrorConf.value).directive.payload.mute, true);
+assert.strictEqual(document.getElementById('txtresult').value, 'OK');
+LoadCommand('Missing');
+requests[3].success(JSON.stringify([{Status: 'failure', value1: 'Cannot load command'}]));
+assert.strictEqual(document.getElementById('txtresult').value, 'Cannot load command');
+assert.strictEqual(document.getElementById('txtCmdName').value, 'SetMute');
+"""
+    result = subprocess.run(
+        [shutil.which('node'), '-e', script, str(script_path), json.dumps(responses)], capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def test_device_table_shows_configured_icons_and_retrievable_status():

@@ -165,9 +165,16 @@ li.L5, li.L6, li.L7, li.L8
 { list-style-type: decimal !important }
 
 #bodytab_3 .command-list-scroll {
-    max-height: calc(100vh - 260px);
-    min-height: 220px;
+    max-height: 260px;
     overflow: auto;
+}
+
+@media (min-width: 992px) {
+    #bodytab_3 .command-list-scroll {
+        position: absolute;
+        inset: 0;
+        max-height: none;
+    }
 }
 
 #bodytab_3 #Cmds .table {
@@ -224,11 +231,6 @@ li.L5, li.L6, li.L7, li.L8
 }
 
 @media (max-width: 575.98px) {
-    #bodytab_3 .command-list-scroll {
-        max-height: 260px;
-        min-height: 0;
-    }
-
     #bodytab_3 .command-result {
         flex-basis: 100%;
     }

@@ -14,6 +14,7 @@ from datetime import datetime
 
 from . import p3_tools as p3tools
 from .action import alexa
+from .controller_config import controller_config, controller_items
 
 DEFAULT_RANGE = (0, 100)
 DEFAULT_RANGE_LOGIC = (True, False)
@@ -497,6 +498,194 @@ def SetPowerLevel(self, directive):
     return self.p3_respond(directive)
 
 
+# Alexa SpeakerController
+
+
+def _action_items(self, directive):
+    items = self.items(directive['endpoint']['endpointId'])
+    if not items:
+        raise ValueError(f'No item configured for {self.name}')
+    return items
+
+
+@alexa('SetVolume', 'SetVolume', 'volume', 'Alexa.Speaker', [], '3')
+def SetVolume(self, directive):
+    items = _action_items(self, directive)
+    new_volume = directive['payload']['volume']
+    if not isinstance(new_volume, int) or isinstance(new_volume, bool) or not 0 <= new_volume <= 100:
+        raise ValueError('Volume must be an integer from 0 to 100')
+
+    for item in items:
+        item_range = self.item_range(item, DEFAULT_RANGE)
+        item_new = calc_percentage(clamp_percentage(new_volume, (0, 100)), item_range)
+        self.logger.info('Alexa P3: SetVolume({}, {:.1f})'.format(item.property.path, item_new))
+        item(item_new, 'alexa4p3')
+        self.response_Value = int(clamp_percentage(new_volume, (0, 100)))
+
+    return self.p3_respond(directive)
+
+
+@alexa('AdjustVolume', 'AdjustVolume', 'volume', 'Alexa.Speaker', [], '3')
+def AdjustVolume(self, directive):
+    items = _action_items(self, directive)
+    volume_delta = directive['payload']['volume']
+    if not isinstance(volume_delta, int) or isinstance(volume_delta, bool) or not -100 <= volume_delta <= 100:
+        raise ValueError('Volume adjustment must be an integer from -100 to 100')
+
+    for item in items:
+        item_range = self.item_range(item, DEFAULT_RANGE)
+        item_now = item()
+        percentage_now = what_percentage(item_now, item_range)
+        percentage_new = clamp_percentage(percentage_now + volume_delta, (0, 100))
+        item_new = calc_percentage(percentage_new, item_range)
+        self.logger.info('Alexa P3: AdjustVolume({}, {:.1f})'.format(item.property.path, item_new))
+        item(item_new, 'alexa4p3')
+        self.response_Value = int(percentage_new)
+
+    return self.p3_respond(directive)
+
+
+@alexa('SetMute', 'SetMute', 'muted', 'Alexa.Speaker', [], '3')
+def SetMute(self, directive):
+    items = _action_items(self, directive)
+    muted = directive['payload']['mute']
+    if not isinstance(muted, bool):
+        raise ValueError('Mute must be a boolean')
+
+    for item in items:
+        on, off = self.item_range(item, DEFAULT_RANGE_LOGIC)
+        item_new = on if muted else off
+        self.logger.info('Alexa P3: SetMute({}, {})'.format(item.property.path, item_new))
+        item(item_new, 'alexa4p3')
+        self.response_Value = muted
+
+    return self.p3_respond(directive)
+
+
+# Alexa ChannelController
+
+
+@alexa('ChangeChannel', 'ChangeChannel', 'channel', 'Alexa.ChannelController', [], '3')
+def ChangeChannel(self, directive):
+    items = _action_items(self, directive)
+    channel = directive['payload']['channel']
+    if not isinstance(channel, dict):
+        raise ValueError('Channel must be an object')
+    value = next((channel[key] for key in ('number', 'callSign') if channel.get(key)), None)
+    if not isinstance(value, str) or not value:
+        raise ValueError('Channel must specify a number or call sign')
+
+    for item in items:
+        self.logger.info('Alexa P3: ChangeChannel({}, {})'.format(item.property.path, value))
+        item(value, 'alexa4p3')
+        self.response_Value = channel
+
+    return self.p3_respond(directive)
+
+
+@alexa('SkipChannels', 'SkipChannels', 'channel', 'Alexa.ChannelController', [], '3')
+def SkipChannels(self, directive):
+    items = _action_items(self, directive)
+    channel_delta = int(directive['payload']['channelCount'])
+
+    for item in items:
+        item_new = int(item()) + channel_delta
+        self.logger.info('Alexa P3: SkipChannels({}, {})'.format(item.property.path, item_new))
+        item(item_new, 'alexa4p3')
+        self.response_Value = {'number': str(item_new)}
+
+    return self.p3_respond(directive)
+
+
+# Alexa InputController
+
+
+@alexa('SelectInput', 'SelectInput', 'input', 'Alexa.InputController', [], '3')
+def SelectInput(self, directive):
+    items = _action_items(self, directive)
+    selected_input = directive['payload']['input']
+
+    if any(selected_input not in item.conf.get('alexa_inputs', []) for item in items):
+        raise ValueError(f'Unsupported input {selected_input}')
+    for item in items:
+        self.logger.info('Alexa P3: SelectInput({}, {})'.format(item.property.path, selected_input))
+        item(selected_input, 'alexa4p3')
+        self.response_Value = selected_input
+
+    return self.p3_respond(directive)
+
+
+# Alexa ModeController
+
+
+@alexa('SetMode', 'SetMode', 'mode', 'Alexa.ModeController', [], '3')
+def SetMode(self, directive):
+    items = controller_items(self, directive, 'alexa_mode_config')
+    mode = directive['payload']['mode']
+    if not isinstance(mode, str):
+        raise ValueError('Mode must be a string')
+
+    for item in items:
+        config = controller_config(item, 'alexa_mode_config')
+        values = [entry['value'] for entry in config['configuration']['supportedModes']]
+        if mode not in values:
+            raise ValueError(f'Unsupported mode {mode}')
+        self.logger.info('Alexa P3: SetMode({}, {})'.format(item.property.path, mode))
+        item(mode, 'alexa4p3')
+        self.response_Value = mode
+
+    return self.p3_respond(directive)
+
+
+@alexa('AdjustMode', 'AdjustMode', 'mode', 'Alexa.ModeController', [], '3')
+def AdjustMode(self, directive):
+    items = controller_items(self, directive, 'alexa_mode_config')
+    mode_delta = directive['payload'].get('modeDelta', 1)
+    if not isinstance(mode_delta, int) or isinstance(mode_delta, bool):
+        raise ValueError('Mode delta must be an integer')
+
+    updates = []
+    for item in items:
+        config = controller_config(item, 'alexa_mode_config')
+        if not config['configuration']['ordered']:
+            raise ValueError('AdjustMode requires an ordered mode')
+        modes = [entry['value'] for entry in config['configuration']['supportedModes']]
+        current = modes.index(item())
+        item_new = modes[max(0, min(len(modes) - 1, current + mode_delta))]
+        updates.append((item, item_new))
+    for item, item_new in updates:
+        self.logger.info('Alexa P3: AdjustMode({}, {})'.format(item.property.path, item_new))
+        item(item_new, 'alexa4p3')
+        self.response_Value = item_new
+
+    return self.p3_respond(directive)
+
+
+# Alexa ToggleController
+
+
+def _set_toggle(self, directive, toggle_state):
+    items = controller_items(self, directive, 'alexa_toggle_config')
+    for item in items:
+        on, off = self.item_range(item, DEFAULT_RANGE_LOGIC)
+        item_new = on if toggle_state else off
+        self.logger.info('Alexa P3: SetToggleState({}, {})'.format(item.property.path, item_new))
+        item(item_new, 'alexa4p3')
+        self.response_Value = 'ON' if toggle_state else 'OFF'
+
+    return self.p3_respond(directive)
+
+
+@alexa('TurnToggleOn', 'TurnOn', 'toggleState', 'Alexa.ToggleController', [], '3')
+def TurnToggleOn(self, directive):
+    return _set_toggle(self, directive, True)
+
+
+@alexa('TurnToggleOff', 'TurnOff', 'toggleState', 'Alexa.ToggleController', [], '3')
+def TurnToggleOff(self, directive):
+    return _set_toggle(self, directive, False)
+
+
 # Scene Controller
 
 
@@ -724,17 +913,22 @@ def SetColor(self, directive):
 # ======================================================
 @alexa('ReportTemperature', 'ReportTemperature', 'temperature', 'Alexa.TemperatureSensor', [], '3')
 def ReportTemperature(self, directive):
-    print('')
+    return None
 
 
 @alexa('ReportLockState', 'ReportLockState', 'lockState', 'Alexa.LockController', [], '3')
 def ReportLockState(self, directive):
-    print('')
+    return None
 
 
 @alexa('ReportContactState', 'ReportContactState', 'detectionState', 'Alexa.ContactSensor', [], '3')
 def ReportContactState(self, directive):
-    print('')
+    return None
+
+
+@alexa('ReportMotionState', 'ReportMotionState', 'detectionState', 'Alexa.MotionSensor', [], '3')
+def ReportMotionState(self, directive):
+    return None
 
 
 # ======================================================
