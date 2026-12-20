@@ -53,6 +53,13 @@ MISSING_ITEM = f"""
         snmp_oid: '{MISSING}'
 """
 
+REACHABLE_ONLY = """
+dev:
+    reachable:
+        type: bool
+        snmp_status: reachable
+"""
+
 
 class TestPoll(SnmpTestBase):
     def setUp(self) -> None:
@@ -160,6 +167,31 @@ class TestPoll(SnmpTestBase):
         self.assertEqual(1, len(self.warnings(rig, 'does not answer')))
         self.assertEqual(9900, rig.item('dev.toner')())
         self.assertEqual(2, len(self.infos(rig, 'answers')))
+
+    def test_reachable_only_queries_sys_uptime(self) -> None:
+        rig = self.load(REACHABLE_ONLY)
+
+        self.poll(rig)
+
+        self.assertTrue(rig.item('dev.reachable')())
+        self.assertEqual([[UPTIME]], self.agent.requests)
+
+    def test_reachable_only_device_without_sys_uptime_is_reachable(self) -> None:
+        self.agent.values = {}
+        rig = self.load(REACHABLE_ONLY)
+
+        self.poll(rig)
+
+        self.assertTrue(rig.item('dev.reachable')())
+
+    def test_reachable_only_silent_device_is_unreachable(self) -> None:
+        self.agent.silent = True
+        rig = self.load(REACHABLE_ONLY)
+
+        self.poll(rig)
+
+        self.assertFalse(rig.item('dev.reachable')())
+        self.assertEqual(1, len(self.warnings(rig, 'does not answer')))
 
     def test_wrong_community_means_unreachable(self) -> None:
         rig = self.load(ITEMS, snmp_community='private')

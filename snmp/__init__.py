@@ -48,6 +48,8 @@ T = TypeVar('T')
 
 #: mapping of the items showing whether the device answers
 REACHABLE = 'reachable'
+#: OID queried when only the reachability is wanted
+SYS_UPTIME = '1.3.6.1.2.1.1.3.0'
 
 _OID = re.compile(r'^\d+(\.\d+)+$')
 _MISSING = (NoSuchObject, NoSuchInstance, EndOfMibView)
@@ -270,8 +272,11 @@ class Snmp(SmartPlugin):
         return self._client
 
     def _poll_oids(self) -> list[str]:
-        """OIDs of all registered items."""
-        return [mapping for mapping in self.get_mappings() if mapping != REACHABLE]
+        """OIDs of all registered items; ``sysUpTime.0`` if there are only items for the reachability."""
+        oids = [mapping for mapping in self.get_mappings() if mapping != REACHABLE]
+        if not oids and self.get_items_for_mapping(REACHABLE):
+            return [SYS_UPTIME]
+        return oids
 
     async def _poll(self) -> None:
         """Query all OIDs and update the items."""

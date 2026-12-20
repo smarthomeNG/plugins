@@ -120,7 +120,8 @@ snmp_status
 ~~~~~~~~~~~
 
 Ein Item vom Typ ``bool`` mit ``snmp_status: reachable`` ist ``True``, wenn das Gerät bei der letzten Abfrage
-geantwortet hat, sonst ``False``. Das Item braucht kein ``snmp_oid``.
+geantwortet hat, sonst ``False``. Das Item braucht kein ``snmp_oid``. Hat eine Instanz nur solche Items, fragt
+das Plugin ``sysUpTime.0`` (``1.3.6.1.2.1.1.3.0``) ab; jede Antwort des Geräts gilt als erreichbar.
 
 
 Beispiel
