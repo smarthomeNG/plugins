@@ -1,4 +1,5 @@
 from copy import deepcopy
+from datetime import timezone
 from pathlib import Path
 import re
 from textwrap import dedent
@@ -181,6 +182,267 @@ def test_mode_preset_validation_and_custom_override():
     item.conf['alexa_mode_preset'] = 'unknown'
     with pytest.raises(ValueError, match='Unsupported alexa_mode_preset'):
         controller_config(item, 'alexa_mode_config')
+
+
+def test_battery_level_discovery_and_read_only_state(monkeypatch):
+    documentation = (Path(__file__).parents[1] / 'user_doc.rst').read_text(encoding='utf-8')
+    examples = re.findall(r'(?m)^\.\. code:: yaml\n\n((?:    .*\n|\n)+)', documentation)
+    example = next(block for block in examples if 'ReportBatteryLevel' in block)
+    config = next(iter(YAML(typ='safe').load(dedent(example)).values()))
+    register_shng_log_levels()
+    sh = MockSmartHome()
+    monkeypatch.setattr(lib.metadata, 'all_itemdefinitions', lib.metadata.all_itemdefinitions.copy())
+    Metadata(sh, 'alexa4p3', 'plugin')
+    item = Item(sh, sh.items, 'battery_level', config, items_instance=sh.items)
+    logger, proto, devices = Mock(), Mock(), AlexaDevices()
+    actions = AlexaActions(sh, logger, devices, proto)
+    plugin = SimpleNamespace(
+        logger=logger,
+        _proto=proto,
+        devices=devices,
+        actions=actions,
+        action_count_v2=0,
+        action_count_v3=0,
+        _pause_item_path=None,
+    )
+    Alexa4P3.parse_item(plugin, item)
+    device = devices.all()[0]
+    assert device.validate(logger, proto)
+    handler = AlexaRequestHandler.__new__(AlexaRequestHandler)
+    handler.devices, handler.actions, handler.logger, handler._proto = devices, actions, logger, proto
+    handler.respond = Mock()
+
+    capabilities = handler.p3_discover_appliances()['event']['payload']['endpoints'][0]['capabilities']
+    battery = next(cap for cap in capabilities if cap['interface'] == 'Alexa.RangeController')
+    assert battery['instance'] == 'Battery.Charge'
+    assert battery['properties']['retrievable'] is True
+    assert battery['properties']['proactivelyReported'] is False
+    assert battery['properties']['nonControllable'] is True
+    assert battery['configuration']['supportedRange'] == {'minimumValue': 0, 'maximumValue': 100, 'precision': 0.01}
+    assert battery['configuration']['unitOfMeasure'] == 'Alexa.Unit.Percent'
+
+    def battery_report():
+        header = {'name': 'ReportState', 'namespace': 'Alexa', 'correlationToken': 'test-token'}
+        handler.p3_handle_control(header, {}, {'header': header, 'endpoint': {'endpointId': device.id}})
+        return handler.respond.call_args.args[0]
+
+    error = battery_report()
+    assert error['event']['header']['name'] == 'ErrorResponse'
+    assert error['event']['header']['correlationToken'] == 'test-token'
+    assert error['event']['payload']['type'] == 'INTERNAL_ERROR'
+    logger.error.assert_called()
+    for value, expected in ((0, 0), (42.567, 42.57), (100, 100)):
+        item(value, 'mqtt')
+        prop = next(p for p in battery_report()['context']['properties'] if p['namespace'] == 'Alexa.RangeController')
+        assert prop['instance'] == 'Battery.Charge'
+        assert prop['value'] == expected
+        assert prop['timeOfSample'] == (
+            item.property.last_update.astimezone(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
+        )
+    for value in (-1, 101, float('nan')):
+        item(value, 'mqtt')
+        logger.reset_mock()
+        assert battery_report()['event']['header']['name'] == 'ErrorResponse'
+        logger.error.assert_called()
+
+    item(42, 'mqtt')
+    for name in ('SetRangeValue', 'AdjustRangeValue'):
+        header = {
+            'namespace': 'Alexa.RangeController',
+            'name': name,
+            'instance': 'Battery.Charge',
+            'payloadVersion': '3',
+            'messageId': 'message',
+        }
+        payload = {'rangeValue': 100, 'rangeValueDelta': 20}
+        handler.p3_handle_control(
+            header, payload, {'header': header, 'endpoint': {'endpointId': device.id}, 'payload': payload}
+        )
+        assert item() == 42
+        assert handler.respond.call_args.args[0]['event']['header']['name'] == 'ErrorResponse'
+
+
+def test_power_measurement_discovery_and_read_only_state(monkeypatch):
+    documentation = (Path(__file__).parents[1] / 'user_doc.rst').read_text(encoding='utf-8')
+    examples = re.findall(r'(?m)^\.\. code:: yaml\n\n((?:    .*\n|\n)+)', documentation)
+    example = next(block for block in examples if 'ReportPower' in block)
+    config = next(iter(YAML(typ='safe').load(dedent(example)).values()))
+    register_shng_log_levels()
+    sh = MockSmartHome()
+    monkeypatch.setattr(lib.metadata, 'all_itemdefinitions', lib.metadata.all_itemdefinitions.copy())
+    Metadata(sh, 'alexa4p3', 'plugin')
+    item = Item(sh, sh.items, 'solar_power', config, items_instance=sh.items)
+    logger, proto, devices = Mock(), Mock(), AlexaDevices()
+    actions = AlexaActions(sh, logger, devices, proto)
+    plugin = SimpleNamespace(
+        logger=logger,
+        _proto=proto,
+        devices=devices,
+        actions=actions,
+        action_count_v2=0,
+        action_count_v3=0,
+        _pause_item_path=None,
+    )
+    Alexa4P3.parse_item(plugin, item)
+    device = devices.all()[0]
+    assert device.validate(logger, proto)
+    handler = AlexaRequestHandler.__new__(AlexaRequestHandler)
+    handler.devices, handler.actions, handler.logger, handler._proto = devices, actions, logger, proto
+    handler.respond = Mock()
+
+    capabilities = handler.p3_discover_appliances()['event']['payload']['endpoints'][0]['capabilities']
+    power = next(cap for cap in capabilities if cap['interface'] == 'Alexa.RangeController')
+    assert power['instance'] == 'Power.Measurement'
+    assert power['properties'] == {
+        'supported': [{'name': 'rangeValue'}],
+        'proactivelyReported': False,
+        'retrievable': True,
+        'nonControllable': True,
+    }
+    assert power['configuration'] == {
+        'supportedRange': {'minimumValue': -100, 'maximumValue': 30000, 'precision': 0.01}
+    }
+
+    def report():
+        header = {'name': 'ReportState', 'namespace': 'Alexa', 'correlationToken': 'test-token'}
+        handler.p3_handle_control(header, {}, {'header': header, 'endpoint': {'endpointId': device.id}})
+        return handler.respond.call_args.args[0]
+
+    assert report()['event']['header']['name'] == 'ErrorResponse'
+    for value, expected in ((-100, -100), (-42.567, -42.57), (0, 0), (1234.567, 1234.57), (30000, 30000)):
+        item(value, 'mqtt')
+        prop = next(p for p in report()['context']['properties'] if p['namespace'] == 'Alexa.RangeController')
+        assert prop['instance'] == 'Power.Measurement'
+        assert prop['value'] == expected
+        assert prop['timeOfSample'] == (
+            item.property.last_update.astimezone(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
+        )
+    for value in (-101, 30001, float('nan'), float('inf')):
+        item(value, 'mqtt')
+        logger.reset_mock()
+        assert report()['event']['header']['name'] == 'ErrorResponse'
+        logger.error.assert_called()
+
+    item(1234, 'mqtt')
+    for name in ('SetRangeValue', 'AdjustRangeValue'):
+        header = {
+            'namespace': 'Alexa.RangeController',
+            'name': name,
+            'instance': 'Power.Measurement',
+            'payloadVersion': '3',
+            'messageId': 'message',
+        }
+        payload = {'rangeValue': 100, 'rangeValueDelta': 20}
+        handler.p3_handle_control(
+            header, payload, {'header': header, 'endpoint': {'endpointId': device.id}, 'payload': payload}
+        )
+        assert item() == 1234
+        assert handler.respond.call_args.args[0]['event']['header']['name'] == 'ErrorResponse'
+
+    for minimum, maximum in ((None, 30000), (-100, None), (100, 100), (100, -100), (float('nan'), 30000)):
+        item.conf['alexa_power_min'], item.conf['alexa_power_max'] = minimum, maximum
+        logger.reset_mock()
+        endpoints = handler.p3_discover_appliances()['event']['payload']['endpoints']
+        assert not endpoints or not any(
+            cap['interface'] == 'Alexa.RangeController' for cap in endpoints[0]['capabilities']
+        )
+        assert report()['event']['header']['name'] == 'ErrorResponse'
+        logger.error.assert_called()
+
+
+@pytest.mark.parametrize('action_name', ['ReportBatteryLevel', 'ReportPower'])
+def test_measurement_rejects_multiple_sources(action_name):
+    device = AlexaDevice('battery')
+    device.name, device.description, device.icon = 'Battery', 'Battery', ['OTHER']
+    for path in ('first', 'second'):
+        item = MockItem(50, path)
+        item._name = path
+        item.conf = {'alexa_actions': action_name, 'alexa_power_min': -100, 'alexa_power_max': 30000}
+        device.register(action_name, item)
+    devices = AlexaDevices()
+    devices.put(device)
+    logger, proto = Mock(), Mock()
+    handler = AlexaRequestHandler.__new__(AlexaRequestHandler)
+    handler.devices, handler.actions, handler.logger, handler._proto = (
+        devices,
+        AlexaActions(None, logger, devices, proto),
+        logger,
+        proto,
+    )
+    endpoints = handler.p3_discover_appliances()['event']['payload']['endpoints']
+    assert not endpoints or not any(cap['interface'] == 'Alexa.RangeController' for cap in endpoints[0]['capabilities'])
+    logger.error.assert_called()
+    handler.respond = Mock()
+    header = {'name': 'ReportState', 'namespace': 'Alexa'}
+    handler.p3_handle_control(header, {}, {'header': header, 'endpoint': {'endpointId': device.id}})
+    assert handler.respond.call_args.args[0]['event']['header']['name'] == 'ErrorResponse'
+
+
+def test_battery_level_and_writable_range_remain_separate():
+    register_shng_log_levels()
+    sh = MockSmartHome()
+    battery = Item(sh, sh.items, 'battery', {'type': 'num'}, items_instance=sh.items)
+    battery.conf['alexa_actions'] = 'ReportBatteryLevel'
+    battery(65, 'mqtt')
+    power = Item(sh, sh.items, 'power', {'type': 'num'}, items_instance=sh.items)
+    power.conf.update({'alexa_actions': 'ReportPower', 'alexa_power_min': -100, 'alexa_power_max': 30000})
+    power(-50, 'mqtt')
+    blind = MockItem(40, 'blind')
+    blind._name = 'blind'
+    blind.alexa_range = (0, 100)
+    blind.conf['alexa_actions'] = 'SetRangeValue'
+    device = AlexaDevice('blind')
+    device.name, device.description, device.icon = 'Blind', 'Blind', ['EXTERIOR_BLIND']
+    device.retrievable = True
+    device.register('ReportBatteryLevel', battery)
+    device.register('ReportPower', power)
+    device.register('SetRangeValue', blind)
+    devices = AlexaDevices()
+    devices.put(device)
+    logger, proto = Mock(), Mock()
+    handler = AlexaRequestHandler.__new__(AlexaRequestHandler)
+    handler.devices, handler.actions, handler.logger, handler._proto = (
+        devices,
+        AlexaActions(sh, logger, devices, proto),
+        logger,
+        proto,
+    )
+    handler.respond = Mock()
+
+    capabilities = handler.p3_discover_appliances()['event']['payload']['endpoints'][0]['capabilities']
+    assert {c['instance'] for c in capabilities if c['interface'] == 'Alexa.RangeController'} == {
+        'Battery.Charge',
+        'Power.Measurement',
+        'blind',
+    }
+    report = handler.p3_ReportState(
+        {'header': {'name': 'ReportState', 'namespace': 'Alexa'}, 'endpoint': {'endpointId': device.id}}
+    )
+    properties = {
+        p['instance']: p['value'] for p in report['context']['properties'] if p['namespace'] == 'Alexa.RangeController'
+    }
+    assert properties == {'Battery.Charge': 65, 'Power.Measurement': -50, 'blind': 40}
+
+    for instance, expected in (
+        ('Battery.Charge', 'ErrorResponse'),
+        ('Power.Measurement', 'ErrorResponse'),
+        ('blind', 'Response'),
+    ):
+        header = {
+            'namespace': 'Alexa.RangeController',
+            'name': 'SetRangeValue',
+            'instance': instance,
+            'payloadVersion': '3',
+            'messageId': 'message',
+        }
+        payload = {'rangeValue': 75}
+        handler.p3_handle_control(
+            header, payload, {'header': header, 'endpoint': {'endpointId': device.id}, 'payload': payload}
+        )
+        assert handler.respond.call_args.args[0]['event']['header']['name'] == expected
+    assert battery() == 65
+    assert power() == -50
+    assert blind() == 75
 
 
 def test_set_volume_maps_percentage_to_item_range():

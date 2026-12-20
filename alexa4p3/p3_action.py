@@ -931,6 +931,16 @@ def ReportMotionState(self, directive):
     return None
 
 
+@alexa('ReportBatteryLevel', 'ReportBatteryLevel', 'rangeValue', 'Alexa.RangeController', [], '3')
+def ReportBatteryLevel(self, directive):
+    return None
+
+
+@alexa('ReportPower', 'ReportPower', 'rangeValue', 'Alexa.RangeController', [], '3')
+def ReportPower(self, directive):
+    return None
+
+
 # ======================================================
 # Ende - A.Kohler
 # ======================================================

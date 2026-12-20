@@ -93,6 +93,47 @@ Die folgenden Alexa-Payload-V3-Actions können über ``alexa_actions`` an Items 
 * ``SetMode`` und ``AdjustMode`` für ``Alexa.ModeController``.
 * ``TurnToggleOn`` und ``TurnToggleOff`` für ``Alexa.ToggleController``.
 * ``ReportMotionState`` zur Meldung eines Bewegungsmelders.
+* ``ReportBatteryLevel`` zur Abfrage eines Batterieladestands von 0 bis 100 Prozent.
+* ``ReportPower`` zur Abfrage einer Leistung in Watt.
+
+``ReportBatteryLevel`` meldet den Wert als schreibgeschützten ``Alexa.RangeController`` mit dem
+Namen „Ladestand“ (``de-DE``, ``en-US`` und ``en-GB``). Ein Zahlenwert außerhalb von 0 bis 100
+oder ein Item, das seit dem Start noch nicht aktualisiert wurde, wird nicht als Ladestand gemeldet.
+Die Abfrage meldet den letzten Itemwert; die Aktualität hängt von der Datenquelle ab.
+
+.. code:: yaml
+
+    battery_level:
+        type: num
+        alexa_name: Solarbatterie
+        alexa_description: Ladestand der Solarbatterie
+        alexa_icon: OTHER
+        alexa_actions: ReportBatteryLevel
+        alexa_retrievable: true
+
+Das Item muss den Ladezustand als Prozentwert liefern. Ein möglicher Sprachbefehl ist
+„Alexa, wie hoch ist der Ladestand von Solarbatterie?“; die Erkennung hängt von Alexa ab.
+
+``ReportPower`` meldet einen Zahlenwert als schreibgeschützten ``Alexa.RangeController`` mit dem
+Namen „Leistung in Watt“. Die Unter- und Obergrenze müssen zur Anlage passen:
+
+.. code:: yaml
+
+    solar_power:
+        type: num
+        alexa_name: Solaranlage
+        alexa_description: Aktuelle Solarleistung
+        alexa_icon: OTHER
+        alexa_actions: ReportPower
+        alexa_retrievable: true
+        alexa_power_min: -100
+        alexa_power_max: 30000
+
+Vor der ersten Aktualisierung oder außerhalb der Grenzen ist der Wert nicht verfügbar. Die Abfrage
+meldet den letzten Itemwert; die Aktualität hängt von der Datenquelle ab. Alexa unterstützt für
+``RangeController`` keine Einheit Watt: Der Wert wird ohne Einheit übertragen. Ob Alexa „Watt“
+aus dem Namen ausspricht und die Frage „Alexa, wie hoch ist die Leistung in Watt von Solaranlage?“
+erkennt, hängt von Alexa ab.
 
 Für Lautstärke und andere Prozentwerte kann ``alexa_item_range`` den Zahlenbereich des Items
 festlegen. Bei Mute und Toggle legen ``alexa_item_turn_on`` und ``alexa_item_turn_off`` die

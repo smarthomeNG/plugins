@@ -66,7 +66,7 @@ class protocoll(object):
 
 
 class Alexa4P3(SmartPlugin):
-    PLUGIN_VERSION = '2.3.0'
+    PLUGIN_VERSION = '2.4.0'
     ALLOW_MULTIINSTANCE = False
 
     def __init__(self, sh, *args, **kwargs):

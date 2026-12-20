@@ -8,9 +8,10 @@ from argparse import Namespace
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import ssl
 import json
+import math
 import re
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 import colorsys
 
 from . import p3_tools as p3tools
@@ -21,6 +22,31 @@ ALEXA_Range_Controller = {}
 
 DEFAULT_RANGE = (0, 100)
 DEFAULT_RANGE_LOGIC = (True, False)
+
+BATTERY_LEVEL_INSTANCE = 'Battery.Charge'
+POWER_MEASUREMENT_INSTANCE = 'Power.Measurement'
+MEASUREMENT_INSTANCES = {'ReportBatteryLevel': BATTERY_LEVEL_INSTANCE, 'ReportPower': POWER_MEASUREMENT_INSTANCE}
+
+
+class MeasurementUnavailable(ValueError):
+    """A measurement is unavailable or invalid."""
+
+
+def _measurement_range(action_name: str, conf: dict) -> tuple[float, float]:
+    if action_name == 'ReportBatteryLevel':
+        return 0, 100
+    minimum, maximum = conf.get('alexa_power_min'), conf.get('alexa_power_max')
+    if (
+        isinstance(minimum, bool)
+        or isinstance(maximum, bool)
+        or not isinstance(minimum, (int, float))
+        or not isinstance(maximum, (int, float))
+        or not math.isfinite(minimum)
+        or not math.isfinite(maximum)
+        or minimum >= maximum
+    ):
+        raise MeasurementUnavailable('ReportPower requires finite alexa_power_min and alexa_power_max with min < max')
+    return minimum, maximum
 
 
 ## Start - Definitions for global used Utterances from the global catalog
@@ -325,6 +351,46 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
                     myAction = self.actions.by_name(myActionName)
                     if not myAction or not myAction.namespace:
                         continue
+                    if myActionName in MEASUREMENT_INSTANCES:
+                        if len(device.items_for_action(myActionName)) != 1:
+                            self.logger.error('Alexa: multiple %s items for %s', myActionName, device.id)
+                            continue
+                        try:
+                            minimum, maximum = _measurement_range(myActionName, Item.conf)
+                        except MeasurementUnavailable as error:
+                            self.logger.error(
+                                'Alexa: invalid %s configuration for %s: %s', myActionName, device.id, error
+                            )
+                            continue
+                        is_battery = myActionName == 'ReportBatteryLevel'
+                        instance = MEASUREMENT_INSTANCES[myActionName]
+                        configuration: dict[str, object] = {
+                            'supportedRange': {'minimumValue': minimum, 'maximumValue': maximum, 'precision': 0.01}
+                        }
+                        if is_battery:
+                            configuration['unitOfMeasure'] = 'Alexa.Unit.Percent'
+                        names = ('Ladestand', 'Charge level') if is_battery else ('Leistung in Watt', 'Power in watts')
+                        controllers[(myAction.namespace, instance)] = {
+                            'type': 'AlexaInterface',
+                            'interface': 'Alexa.RangeController',
+                            'version': '3',
+                            'instance': instance,
+                            'properties': {
+                                'supported': [{'name': 'rangeValue'}],
+                                'proactivelyReported': False,
+                                'retrievable': device.retrievable,
+                                'nonControllable': True,
+                            },
+                            'capabilityResources': {
+                                'friendlyNames': [
+                                    {'@type': 'text', 'value': {'text': names[0], 'locale': 'de-DE'}},
+                                    {'@type': 'text', 'value': {'text': names[1], 'locale': 'en-US'}},
+                                    {'@type': 'text', 'value': {'text': names[1], 'locale': 'en-GB'}},
+                                ]
+                            },
+                            'configuration': configuration,
+                        }
+                        continue
                     if myAction.namespace in ('Alexa.ModeController', 'Alexa.ToggleController'):
                         attribute = (
                             'alexa_mode_config'
@@ -553,6 +619,12 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
                     # check if capabilitie is alredy in
                     self.logger.debug('Alexa: ReportState for {}'.format(Item._name))
                     instance = None
+                    if myActionName in MEASUREMENT_INSTANCES:
+                        if len(AlexaItem.items_for_action(myActionName)) != 1:
+                            raise MeasurementUnavailable(f'Multiple {myActionName} items on the same endpoint')
+                        instance = MEASUREMENT_INSTANCES[myActionName]
+                    elif myAction.namespace == 'Alexa.RangeController':
+                        instance = device_id
                     if myAction.namespace in ('Alexa.ModeController', 'Alexa.ToggleController'):
                         attribute = (
                             'alexa_mode_config'
@@ -594,9 +666,21 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
                             msg = "calculating Value for Controller'{}' - Item : {} ".format(
                                 Item.property.name, myAction.namespace
                             )
-                            item_range = Item.alexa_range
                             item_now = Item()
-                            myValue = int(what_percentage(item_now, item_range))
+                            if myActionName in MEASUREMENT_INSTANCES:
+                                minimum, maximum = _measurement_range(myActionName, Item.conf)
+                                if Item.property.last_update_by.startswith('Init:'):
+                                    raise MeasurementUnavailable(f'{myActionName} has not been updated')
+                                if (
+                                    isinstance(item_now, bool)
+                                    or not isinstance(item_now, (int, float))
+                                    or not math.isfinite(item_now)
+                                    or not minimum <= item_now <= maximum
+                                ):
+                                    raise MeasurementUnavailable(f'Invalid {myActionName} value: {item_now!r}')
+                                myValue = round(item_now, 2)
+                            else:
+                                myValue = int(what_percentage(item_now, Item.alexa_range))
 
                         elif myAction.namespace == 'Alexa.ColorTemperatureController':
                             msg = "calculating Value for Controller'{}' - Item : {} ".format(
@@ -782,17 +866,24 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
                             'timeOfSample': myTimeStamp,
                             'uncertaintyInMilliseconds': 5000,
                         }
+                        if myActionName in MEASUREMENT_INSTANCES:
+                            MyNewProperty['timeOfSample'] = (
+                                Item.property.last_update.astimezone(timezone.utc)
+                                .isoformat(timespec='milliseconds')
+                                .replace('+00:00', 'Z')
+                            )
 
                         # Take care for Controllers with instances
-                        if differentNameSpace == 'Alexa.RangeController':
-                            MyNewProperty['instance'] = device_id
-                        elif instance is not None:
+                        if instance is not None:
                             MyNewProperty['instance'] = instance
 
                         Properties.append(MyNewProperty)
                         alreadyReportedControllers.add(property_key)
 
                     # alreadyReportedControllers.append(myAction.namespace)
+                except MeasurementUnavailable as error:
+                    self.logger.error('Alexa: failed to report measurement for %s: %s', Item.property.path, error)
+                    raise
                 except Exception as error:
                     self.logger.error('Alexa: failed to report state for %s: %s', Item.property.path, error)
                     self._proto.addEntry('ERROR  ', '{}: {}'.format(msg, error))
@@ -867,6 +958,26 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
             try:
                 self.respond(self.p3_ReportState(mydirective))
                 return
+            except MeasurementUnavailable as error:
+                self._proto.addEntry('ERROR  ', f'Measurement unavailable: {error}')
+                error_header = {
+                    'namespace': 'Alexa',
+                    'name': 'ErrorResponse',
+                    'messageId': uuid.uuid4().hex,
+                    'payloadVersion': '3',
+                }
+                if 'correlationToken' in header:
+                    error_header['correlationToken'] = header['correlationToken']
+                self.respond(
+                    {
+                        'event': {
+                            'header': error_header,
+                            'endpoint': {'endpointId': device_id},
+                            'payload': {'type': 'INTERNAL_ERROR', 'message': str(error)},
+                        }
+                    }
+                )
+                return
             except Exception as e:
                 self.logger.error("Alexa P3: execution of control-directive '{}' failed: {}".format(directive, e))
                 self._proto.addEntry(
@@ -883,6 +994,16 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
         action = self.actions.for_directive(directive, header['namespace'])
         if action:
             try:
+                if header['namespace'] == 'Alexa.RangeController' and directive in (
+                    'SetRangeValue',
+                    'AdjustRangeValue',
+                ):
+                    device = self.devices.get(device_id)
+                    if any(
+                        header.get('instance') == instance and device.supports_action(name)
+                        for name, instance in MEASUREMENT_INSTANCES.items()
+                    ) or not device.supports_action(action.name):
+                        raise ValueError('Range controller is not controllable')
                 self._proto.addEntry('INFO   ', 'response Payload : {}'.format(json.dumps(mydirective)))
                 self.respond(action(mydirective))
             except Exception as e:
@@ -896,6 +1017,7 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
                     'Alexa.InputController',
                     'Alexa.ModeController',
                     'Alexa.ToggleController',
+                    'Alexa.RangeController',
                 ):
                     error_header = {
                         'namespace': 'Alexa',
