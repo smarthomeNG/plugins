@@ -1,0 +1,65 @@
+"""Validation for Alexa generic-controller item attributes."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from lib.item.item import Item
+    from .action import AlexaAction
+
+
+def controller_config(item: Item, attribute: str) -> dict[str, Any]:
+    """Validate and return the controller configuration stored on an item."""
+    config = item.conf.get(attribute)
+    if not isinstance(config, dict):
+        raise ValueError(f'{attribute} must be a mapping')
+    if not isinstance(config.get('instance'), str) or not config['instance']:
+        raise ValueError(f'{attribute} requires a nonempty instance')
+    resources = config.get('capabilityResources')
+    if not isinstance(resources, dict) or not resources.get('friendlyNames'):
+        raise ValueError(f'{attribute} requires capabilityResources.friendlyNames')
+    if attribute == 'alexa_mode_config':
+        settings = config.get('configuration')
+        if not isinstance(settings, dict) or not isinstance(settings.get('ordered'), bool):
+            raise ValueError(f'{attribute} requires configuration.ordered')
+        modes = settings.get('supportedModes')
+        if not isinstance(modes, list) or len(modes) < 2:
+            raise ValueError(f'{attribute} requires at least two supportedModes')
+        values = []
+        for mode in modes:
+            if not isinstance(mode, dict) or not isinstance(mode.get('value'), str) or not mode['value']:
+                raise ValueError(f'{attribute} contains an invalid mode value')
+            names = mode.get('modeResources')
+            if not isinstance(names, dict) or not names.get('friendlyNames'):
+                raise ValueError(f'{attribute} requires modeResources.friendlyNames for every mode')
+            values.append(mode['value'])
+        if len(set(values)) != len(values):
+            raise ValueError(f'{attribute} contains duplicate mode values')
+    return config
+
+
+def controller_items(action: AlexaAction, directive: dict[str, Any], attribute: str) -> list[Item]:
+    """Return action items matching a directive's controller instance."""
+    instance = directive['header']['instance']
+    if not isinstance(instance, str) or not instance:
+        raise ValueError('Controller instance must be a nonempty string')
+    names = ('SetMode', 'AdjustMode') if attribute == 'alexa_mode_config' else ('TurnToggleOn', 'TurnToggleOff')
+    device = action.devices.get(directive['endpoint']['endpointId'])
+    configs = [
+        controller_config(item, attribute)
+        for name in names
+        for item in device.items_for_action(name)
+        if controller_config(item, attribute)['instance'] == instance
+    ]
+    fields = ('instance', 'capabilityResources', 'configuration', 'semantics')
+    if configs and any(any(config.get(field) != configs[0].get(field) for field in fields) for config in configs[1:]):
+        raise ValueError(f'Conflicting configuration for controller instance {instance}')
+    items = [
+        item
+        for item in action.items(directive['endpoint']['endpointId'])
+        if controller_config(item, attribute)['instance'] == instance
+    ]
+    if not items:
+        raise ValueError(f'No item configured for controller instance {instance}')
+    return items

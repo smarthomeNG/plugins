@@ -82,6 +82,91 @@ automatisch erweiterte Sprachausdrücke wie "öffnen/schließen" bzw. "hoch/runt
 ändert (bei 100 fährt der Rollladen bei diesen Befehlen komplett auf/zu). RangeController und
 PercentageController können am selben Item kombiniert werden.
 
+Weitere Steuerungs-Controller
+-----------------------------
+
+Die folgenden Alexa-Payload-V3-Actions können über ``alexa_actions`` an Items gebunden werden:
+
+* ``SetVolume`` und ``AdjustVolume`` sowie ``SetMute`` für ``Alexa.Speaker``.
+* ``ChangeChannel`` und ``SkipChannels`` für ``Alexa.ChannelController``.
+* ``SelectInput`` für ``Alexa.InputController``.
+* ``SetMode`` und ``AdjustMode`` für ``Alexa.ModeController``.
+* ``TurnToggleOn`` und ``TurnToggleOff`` für ``Alexa.ToggleController``.
+* ``ReportMotionState`` zur Meldung eines Bewegungsmelders.
+
+Für Lautstärke und andere Prozentwerte kann ``alexa_item_range`` den Zahlenbereich des Items
+festlegen. Bei Mute und Toggle legen ``alexa_item_turn_on`` und ``alexa_item_turn_off`` die
+Itemwerte für die Zustände fest. Für ``SelectInput`` muss ``alexa_inputs`` die unterstützten
+Alexa-Eingangsbezeichnungen enthalten, zum Beispiel ``['HDMI 1', 'HDMI 2']``. Channel- und
+Input-Werte werden direkt an das Item geschrieben; ``SkipChannels`` setzt numerische Sender voraus.
+Für ``ChangeChannel`` werden Sendernummer und Rufzeichen unterstützt, nicht jedoch ausschließlich
+übermittelte Affiliate-Rufzeichen. Bei der Statusabfrage werden numerische Itemwerte als Sendernummer
+und andere Werte als Rufzeichen gemeldet.
+
+Mode und Toggle benötigen je ein Konfigurations-Dictionary mit ``instance`` und
+``capabilityResources``. Bei Mode kommt ``configuration`` mit ``ordered`` und mindestens zwei
+``supportedModes`` hinzu. Die Itemwerte entsprechen den ``value``-Feldern der Modi.
+Beispiele für das Öffnen und Schließen eines Garagentors:
+
+.. code:: yaml
+
+    garage_position:
+        type: str
+        initial_value: Position.Down
+        alexa_name: Garage
+        alexa_icon: GARAGE_DOOR
+        alexa_actions: SetMode
+        alexa_retrievable: true
+        alexa_mode_config:
+            instance: GarageDoor.Position
+            capabilityResources:
+                friendlyNames:
+                    - { '@type': asset, value: { assetId: Alexa.Setting.Mode } }
+            configuration:
+                ordered: false
+                supportedModes:
+                    - value: Position.Up
+                      modeResources:
+                          friendlyNames:
+                              - { '@type': asset, value: { assetId: Alexa.Value.Open } }
+                    - value: Position.Down
+                      modeResources:
+                          friendlyNames:
+                              - { '@type': asset, value: { assetId: Alexa.Value.Close } }
+            semantics:
+                actionMappings:
+                    - '@type': ActionsToDirective
+                      actions: [Alexa.Actions.Open, Alexa.Actions.Raise]
+                      directive: { name: SetMode, payload: { mode: Position.Up } }
+                    - '@type': ActionsToDirective
+                      actions: [Alexa.Actions.Close, Alexa.Actions.Lower]
+                      directive: { name: SetMode, payload: { mode: Position.Down } }
+                stateMappings:
+                    - { '@type': StatesToValue, states: [Alexa.States.Open], value: Position.Up }
+                    - { '@type': StatesToValue, states: [Alexa.States.Closed], value: Position.Down }
+
+Für Garagentore verlangt Amazon die Kategorie ``GARAGE_DOOR`` und ``ModeController``; Alexa
+fragt laut Amazon vor dem Öffnen nach einer Bestätigung. Das Item muss mit dem Aktor verbunden
+werden. Ein geschriebener Itemwert bestätigt nicht, dass die Bewegung ausgeführt wurde; die
+Sicherheitsfunktionen des Torantriebs und die tatsächliche Positionsrückmeldung bleiben erforderlich.
+Diese neuen Interfaces melden Änderungen nicht proaktiv an Alexa; ``ReportMotionState`` ermöglicht
+lediglich die Statusabfrage.
+
+Beispiel für einen Toggle:
+
+.. code:: yaml
+
+    oscillate:
+        type: bool
+        alexa_name: Ventilator
+        alexa_icon: FAN
+        alexa_actions: TurnToggleOn TurnToggleOff
+        alexa_toggle_config:
+            instance: Fan.Oscillate
+            capabilityResources:
+                friendlyNames:
+                    - { '@type': asset, value: { assetId: Alexa.Setting.Oscillate } }
+
 PlaybackController für "Stopp"
 ---------------------------------
 

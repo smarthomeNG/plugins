@@ -31,6 +31,7 @@ class AlexaActions(object):
     def __init__(self, sh, logger, devices, proto):
         self.actions = {}
         self.actions_by_directive = {}
+        self.actions_by_namespace_and_directive = {}
         for func in action_func_registry:
             logger.debug('Alexa: initializing action {}'.format(func.alexa_action_name))
             action = AlexaAction(
@@ -47,13 +48,16 @@ class AlexaActions(object):
                 proto,
             )
             self.actions[action.name] = action
-            self.actions_by_directive[action.directive_type] = action
+            self.actions_by_directive.setdefault(action.directive_type, action)
+            self.actions_by_namespace_and_directive[(action.namespace, action.directive_type)] = action
 
     def by_name(self, name):
         return self.actions[name] if name in self.actions else None
 
-    def for_directive(self, directive):
-        return self.actions_by_directive[directive] if directive in self.actions_by_directive else None
+    def for_directive(self, directive, namespace=None):
+        if namespace is not None:
+            return self.actions_by_namespace_and_directive.get((namespace, directive))
+        return self.actions_by_directive.get(directive)
 
 
 class AlexaAction(object):
@@ -209,6 +213,9 @@ class AlexaAction(object):
             },
             'event': {'header': myHeader, 'endpoint': {'scope': myScope, 'endpointId': myEndPointID}, 'payload': {}},
         }
+        if self.namespace in ('Alexa.ModeController', 'Alexa.ToggleController'):
+            myReponse['context']['properties'][0]['instance'] = Request['header']['instance']
+            myReponse['event']['header'].pop('instance', None)
 
         # Check for Special Response-Type
         if self.namespace == 'Alexa.SceneController':

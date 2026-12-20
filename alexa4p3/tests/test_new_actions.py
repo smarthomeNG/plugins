@@ -1,0 +1,422 @@
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+from plugins.alexa4p3.action import AlexaAction, AlexaActions
+from plugins.alexa4p3 import p3_action
+from plugins.alexa4p3.device import AlexaDevice, AlexaDevices
+from plugins.alexa4p3.service import AlexaRequestHandler
+
+
+class MockItem:
+    def __init__(self, value, path='test.item'):
+        self.value = value
+        self.property = SimpleNamespace(path=path, name='item')
+        self.conf = {}
+
+    def __call__(self, value=None, caller=None):
+        if value is not None:
+            self.value = value
+        return self.value
+
+
+def make_action(func, device_items):
+    action = AlexaAction(
+        sh=None,
+        logger=SimpleNamespace(info=lambda *args, **kwargs: None),
+        devices=SimpleNamespace(get=lambda device_id: SimpleNamespace(action_items={}, id=device_id)),
+        func=func,
+        action_name=func.alexa_action_name,
+        directive_type=func.alexa_directive_type,
+        response_type=func.alexa_response_type,
+        namespace=func.alexa_namespace,
+        properties=func.alexa_properties,
+        payload_version=func.alexa_payload_version,
+        proto=SimpleNamespace(addEntry=lambda *args, **kwargs: None),
+    )
+    action.items = lambda device_id: device_items
+    action.p3_respond = lambda directive: {'value': action.response_Value}
+    return action
+
+
+def test_set_volume_maps_percentage_to_item_range():
+    item = MockItem(128)
+    item.alexa_range = (0, 255)
+    action = make_action(p3_action.SetVolume, [item])
+
+    response = action({'endpoint': {'endpointId': 'speaker'}, 'payload': {'volume': 50}})
+
+    assert item() == 127.5
+    assert response == {'value': 50}
+
+
+def test_set_mute_writes_configured_on_off_values():
+    item = MockItem(0)
+    item.alexa_range = (True, False)
+    action = make_action(p3_action.SetMute, [item])
+
+    response = action({'endpoint': {'endpointId': 'speaker'}, 'payload': {'mute': True}})
+
+    assert item() is True
+    assert response == {'value': True}
+
+
+def test_speaker_directives_and_report_state_use_alexa_payload():
+    volume = MockItem(40)
+    volume._name = 'volume'
+    volume.conf = {'alexa_actions': 'SetVolume AdjustVolume'}
+    mute = MockItem(False, 'test.mute')
+    mute._name = 'mute'
+    mute.conf = {'alexa_actions': 'SetMute'}
+    device = AlexaDevice('speaker')
+    for action, item in [('SetVolume', volume), ('AdjustVolume', volume), ('SetMute', mute)]:
+        device.register(action, item)
+    devices = AlexaDevices()
+    devices.put(device)
+    logger, proto = Mock(), Mock()
+    handler = AlexaRequestHandler.__new__(AlexaRequestHandler)
+    handler.devices = devices
+    handler.actions = AlexaActions(None, logger, devices, proto)
+    handler.logger = logger
+    handler._proto = proto
+    handler.respond = Mock()
+    header = {
+        'namespace': 'Alexa.Speaker',
+        'name': 'AdjustVolume',
+        'messageId': 'message',
+        'correlationToken': 'token',
+        'payloadVersion': '3',
+    }
+    directive = {
+        'header': header,
+        'endpoint': {'endpointId': 'speaker'},
+        'payload': {'volume': -20, 'volumeDefault': False},
+    }
+
+    handler.p3_handle_control(header, directive['payload'], directive)
+
+    assert volume() == 20
+    response = handler.respond.call_args.args[0]
+    assert response['event']['header']['name'] == 'Response'
+    assert response['context']['properties'][0]['value'] == 20
+
+    report = handler.p3_ReportState(
+        {'header': {'name': 'ReportState', 'namespace': 'Alexa'}, 'endpoint': {'endpointId': 'speaker'}}
+    )
+    properties = {(p['namespace'], p['name']): p['value'] for p in report['context']['properties']}
+    assert properties[('Alexa.Speaker', 'volume')] == 20
+    assert properties[('Alexa.Speaker', 'muted')] is False
+
+
+def test_select_input_sets_payload_value():
+    item = MockItem('HDMI 1')
+    item.conf = {'alexa_inputs': ['HDMI 1', 'HDMI 2']}
+    action = make_action(p3_action.SelectInput, [item])
+
+    response = action({'endpoint': {'endpointId': 'tv'}, 'payload': {'input': 'HDMI 2'}})
+
+    assert item() == 'HDMI 2'
+    assert response == {'value': 'HDMI 2'}
+
+
+def test_select_input_checks_all_items_before_writing():
+    first = MockItem('HDMI 1')
+    first.conf = {'alexa_inputs': ['HDMI 1', 'HDMI 2']}
+    second = MockItem('HDMI 1')
+    second.conf = {'alexa_inputs': ['HDMI 1']}
+    action = make_action(p3_action.SelectInput, [first, second])
+
+    with pytest.raises(ValueError, match='Unsupported input'):
+        action({'endpoint': {'endpointId': 'tv'}, 'payload': {'input': 'HDMI 2'}})
+    assert first() == 'HDMI 1'
+    assert second() == 'HDMI 1'
+
+
+def test_change_channel_accepts_channel_object():
+    item = MockItem(1)
+    action = make_action(p3_action.ChangeChannel, [item])
+
+    response = action({'endpoint': {'endpointId': 'tv'}, 'payload': {'channel': {'number': '42'}}})
+
+    assert item() == '42'
+    assert response == {'value': {'number': '42'}}
+
+
+def test_channel_report_preserves_channel_number_or_call_sign():
+    item = MockItem('1', 'test.tv.channel')
+    item._name = 'channel'
+    item.conf = {'alexa_actions': 'ChangeChannel'}
+    device = AlexaDevice('tv')
+    device.register('ChangeChannel', item)
+    devices = AlexaDevices()
+    devices.put(device)
+    logger, proto = Mock(), Mock()
+    handler = AlexaRequestHandler.__new__(AlexaRequestHandler)
+    handler.devices = devices
+    handler.actions = AlexaActions(None, logger, devices, proto)
+    handler.logger = logger
+    handler._proto = proto
+    handler.respond = Mock()
+    header = {
+        'namespace': 'Alexa.ChannelController',
+        'name': 'ChangeChannel',
+        'messageId': 'message',
+        'correlationToken': 'token',
+        'payloadVersion': '3',
+    }
+    directive = {'header': header, 'endpoint': {'endpointId': 'tv'}, 'payload': {'channel': {'callSign': 'KCTS-TV'}}}
+
+    handler.p3_handle_control(header, directive['payload'], directive)
+    assert item() == 'KCTS-TV'
+    assert handler.respond.call_args.args[0]['event']['header']['name'] == 'Response'
+    report_request = {'header': {'name': 'ReportState', 'namespace': 'Alexa'}, 'endpoint': {'endpointId': 'tv'}}
+    report = handler.p3_ReportState(report_request)
+    channel = next(p for p in report['context']['properties'] if p['namespace'] == 'Alexa.ChannelController')
+    assert channel['value'] == {'callSign': 'KCTS-TV'}
+
+    item('13.1')
+    report = handler.p3_ReportState(report_request)
+    channel = next(p for p in report['context']['properties'] if p['namespace'] == 'Alexa.ChannelController')
+    assert channel['value'] == {'number': '13.1'}
+
+
+def test_conflicting_controller_configs_are_not_discovered_or_executed():
+    device = AlexaDevice('fan')
+    device.name = 'Fan'
+    device.description = 'Fan'
+    device.icon = ['FAN']
+    first = MockItem(False, 'test.fan.first')
+    second = MockItem(False, 'test.fan.second')
+    for item, action, asset in (
+        (first, 'TurnToggleOn', 'Alexa.Setting.Oscillate'),
+        (second, 'TurnToggleOff', 'Alexa.Setting.Light'),
+    ):
+        item._name = 'toggle'
+        item.conf = {
+            'alexa_actions': action,
+            'alexa_toggle_config': {
+                'instance': 'Fan.Toggle',
+                'capabilityResources': {'friendlyNames': [{'@type': 'asset', 'value': {'assetId': asset}}]},
+            },
+        }
+        device.register(action, item)
+    power = MockItem(False, 'test.fan.power')
+    power._name = 'power'
+    power.conf = {'alexa_actions': 'TurnOn'}
+    device.register('TurnOn', power)
+    devices = AlexaDevices()
+    devices.put(device)
+    logger, proto = Mock(), Mock()
+    handler = AlexaRequestHandler.__new__(AlexaRequestHandler)
+    handler.devices = devices
+    handler.actions = AlexaActions(None, logger, devices, proto)
+    handler.logger = logger
+    handler._proto = proto
+    handler.respond = Mock()
+
+    capabilities = handler.p3_discover_appliances()['event']['payload']['endpoints'][0]['capabilities']
+    assert not any(c['interface'] == 'Alexa.ToggleController' for c in capabilities)
+    header = {'namespace': 'Alexa.ToggleController', 'name': 'TurnOn', 'instance': 'Fan.Toggle', 'payloadVersion': '3'}
+    directive = {'header': header, 'endpoint': {'endpointId': 'fan'}, 'payload': {}}
+    handler.p3_handle_control(header, {}, directive)
+    assert first() is False
+    assert second() is False
+    assert handler.respond.call_args.args[0]['event']['header']['name'] == 'ErrorResponse'
+
+
+def test_generic_controller_discovery_dispatch_and_state():
+    mode = MockItem('Speed.Low', 'test.fan.mode')
+    mode._name = 'mode'
+    mode.conf = {
+        'alexa_actions': 'SetMode AdjustMode',
+        'alexa_mode_config': {
+            'instance': 'Fan.Speed',
+            'capabilityResources': {'friendlyNames': [{'@type': 'asset', 'value': {'assetId': 'Alexa.Setting.Mode'}}]},
+            'configuration': {
+                'ordered': True,
+                'supportedModes': [
+                    {
+                        'value': 'Speed.Low',
+                        'modeResources': {
+                            'friendlyNames': [{'@type': 'asset', 'value': {'assetId': 'Alexa.Value.Low'}}]
+                        },
+                    },
+                    {
+                        'value': 'Speed.High',
+                        'modeResources': {
+                            'friendlyNames': [{'@type': 'asset', 'value': {'assetId': 'Alexa.Value.High'}}]
+                        },
+                    },
+                ],
+            },
+        },
+    }
+    toggle = MockItem(False, 'test.fan.oscillate')
+    toggle._name = 'oscillate'
+    toggle.conf = {
+        'alexa_actions': 'TurnToggleOn TurnToggleOff',
+        'alexa_toggle_config': {
+            'instance': 'Fan.Oscillate',
+            'capabilityResources': {
+                'friendlyNames': [{'@type': 'asset', 'value': {'assetId': 'Alexa.Setting.Oscillate'}}]
+            },
+        },
+    }
+    toggle2 = MockItem(False, 'test.fan.light')
+    toggle2._name = 'light'
+    toggle2.conf = {
+        'alexa_actions': 'TurnToggleOn TurnToggleOff',
+        'alexa_toggle_config': {
+            'instance': 'Fan.Light',
+            'capabilityResources': {
+                'friendlyNames': [{'@type': 'asset', 'value': {'assetId': 'Alexa.Setting.Oscillate'}}]
+            },
+        },
+    }
+    power = MockItem(False, 'test.fan.power')
+    power._name = 'power'
+    power.conf = {'alexa_actions': 'TurnOn TurnOff'}
+    device = AlexaDevice('fan')
+    device.name = 'Fan'
+    device.description = 'Fan'
+    device.icon = ['FAN']
+    device.retrievable = True
+    for item in (mode, toggle, toggle2, power):
+        for action in item.conf['alexa_actions'].split():
+            device.register(action, item)
+    devices = AlexaDevices()
+    devices.put(device)
+    logger, proto = Mock(), Mock()
+    handler = AlexaRequestHandler.__new__(AlexaRequestHandler)
+    handler.devices = devices
+    handler.actions = AlexaActions(None, logger, devices, proto)
+    handler.logger = logger
+    handler._proto = proto
+    handler.respond = Mock()
+
+    capabilities = handler.p3_discover_appliances()['event']['payload']['endpoints'][0]['capabilities']
+    mode_capability = next(c for c in capabilities if c['interface'] == 'Alexa.ModeController')
+    toggle_capabilities = {c['instance'] for c in capabilities if c['interface'] == 'Alexa.ToggleController'}
+    assert mode_capability['instance'] == 'Fan.Speed'
+    assert mode_capability['configuration'] == mode.conf['alexa_mode_config']['configuration']
+    assert toggle_capabilities == {'Fan.Oscillate', 'Fan.Light'}
+
+    def send(namespace, name, payload, instance=None):
+        header = {'namespace': namespace, 'name': name, 'messageId': 'message', 'payloadVersion': '3'}
+        if instance is not None:
+            header['instance'] = instance
+        directive = {'header': header, 'endpoint': {'endpointId': 'fan'}, 'payload': payload}
+        handler.p3_handle_control(header, payload, directive)
+        return handler.respond.call_args.args[0]
+
+    result = send('Alexa.ToggleController', 'TurnOn', {}, 'Fan.Oscillate')
+    assert toggle() is True
+    assert toggle2() is False
+    assert power() is False
+    assert result['context']['properties'][0]['instance'] == 'Fan.Oscillate'
+    assert result['context']['properties'][0]['value'] == 'ON'
+
+    result = send('Alexa.ToggleController', 'TurnOn', {}, 'Fan.Unknown')
+    assert result['event']['header']['name'] == 'ErrorResponse'
+    assert toggle2() is False
+
+    send('Alexa.PowerController', 'TurnOn', {})
+    assert power() is True
+
+    result = send('Alexa.ModeController', 'AdjustMode', {'modeDelta': 1}, 'Fan.Speed')
+    assert mode() == 'Speed.High'
+    assert result['context']['properties'][0]['instance'] == 'Fan.Speed'
+    assert result['context']['properties'][0]['value'] == 'Speed.High'
+
+    result = send('Alexa.ModeController', 'SetMode', {'mode': 'Speed.Invalid'}, 'Fan.Speed')
+    assert result['event']['header']['name'] == 'ErrorResponse'
+    assert result['event']['payload']['type'] == 'INVALID_VALUE'
+    assert mode() == 'Speed.High'
+
+    report = handler.p3_ReportState(
+        {'header': {'name': 'ReportState', 'namespace': 'Alexa'}, 'endpoint': {'endpointId': 'fan'}}
+    )
+    properties = {(p['namespace'], p.get('instance')): p['value'] for p in report['context']['properties']}
+    assert properties[('Alexa.ModeController', 'Fan.Speed')] == 'Speed.High'
+    assert properties[('Alexa.ToggleController', 'Fan.Oscillate')] == 'ON'
+    assert properties[('Alexa.ToggleController', 'Fan.Light')] == 'OFF'
+
+
+def test_garage_mode_advertises_open_close_semantics():
+    item = MockItem('Position.Down', 'test.garage')
+    item._name = 'garage'
+    semantics = {
+        'actionMappings': [
+            {
+                '@type': 'ActionsToDirective',
+                'actions': ['Alexa.Actions.Open'],
+                'directive': {'name': 'SetMode', 'payload': {'mode': 'Position.Up'}},
+            },
+            {
+                '@type': 'ActionsToDirective',
+                'actions': ['Alexa.Actions.Close'],
+                'directive': {'name': 'SetMode', 'payload': {'mode': 'Position.Down'}},
+            },
+        ],
+        'stateMappings': [
+            {'@type': 'StatesToValue', 'states': ['Alexa.States.Open'], 'value': 'Position.Up'},
+            {'@type': 'StatesToValue', 'states': ['Alexa.States.Closed'], 'value': 'Position.Down'},
+        ],
+    }
+    item.conf = {
+        'alexa_actions': 'SetMode',
+        'alexa_mode_config': {
+            'instance': 'GarageDoor.Position',
+            'capabilityResources': {'friendlyNames': [{'@type': 'asset', 'value': {'assetId': 'Alexa.Setting.Mode'}}]},
+            'configuration': {
+                'ordered': False,
+                'supportedModes': [
+                    {
+                        'value': 'Position.Up',
+                        'modeResources': {
+                            'friendlyNames': [{'@type': 'asset', 'value': {'assetId': 'Alexa.Value.Open'}}]
+                        },
+                    },
+                    {
+                        'value': 'Position.Down',
+                        'modeResources': {
+                            'friendlyNames': [{'@type': 'asset', 'value': {'assetId': 'Alexa.Value.Close'}}]
+                        },
+                    },
+                ],
+            },
+            'semantics': semantics,
+        },
+    }
+    device = AlexaDevice('garage')
+    device.name = 'Garage'
+    device.description = 'Garage'
+    device.icon = ['GARAGE_DOOR']
+    device.register('SetMode', item)
+    devices = AlexaDevices()
+    devices.put(device)
+    logger, proto = Mock(), Mock()
+    handler = AlexaRequestHandler.__new__(AlexaRequestHandler)
+    handler.devices = devices
+    handler.actions = AlexaActions(None, logger, devices, proto)
+    handler.logger = logger
+    handler._proto = proto
+    handler.respond = Mock()
+
+    endpoint = handler.p3_discover_appliances()['event']['payload']['endpoints'][0]
+    assert endpoint['displayCategories'] == ['GARAGE_DOOR']
+    capability = next(c for c in endpoint['capabilities'] if c['interface'] == 'Alexa.ModeController')
+    assert capability['semantics'] == semantics
+
+    header = {
+        'namespace': 'Alexa.ModeController',
+        'name': 'SetMode',
+        'instance': 'GarageDoor.Position',
+        'messageId': 'message',
+        'payloadVersion': '3',
+    }
+    directive = {'header': header, 'endpoint': {'endpointId': 'garage'}, 'payload': {'mode': 'Position.Up'}}
+    handler.p3_handle_control(header, directive['payload'], directive)
+    assert item() == 'Position.Up'
+    assert handler.respond.call_args.args[0]['context']['properties'][0]['instance'] == 'GarageDoor.Position'
