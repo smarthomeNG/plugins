@@ -105,13 +105,33 @@ Für ``ChangeChannel`` werden Sendernummer und Rufzeichen unterstützt, nicht je
 übermittelte Affiliate-Rufzeichen. Bei der Statusabfrage werden numerische Itemwerte als Sendernummer
 und andere Werte als Rufzeichen gemeldet.
 
-Mode und Toggle benötigen je ein Konfigurations-Dictionary mit ``instance`` und
+Mode und Toggle benötigen grundsätzlich ein Konfigurations-Dictionary mit ``instance`` und
 ``capabilityResources``. Bei Mode kommt ``configuration`` mit ``ordered`` und mindestens zwei
 ``supportedModes`` hinzu. Die Itemwerte entsprechen den ``value``-Feldern der Modi.
 Das Dictionary wird als mehrzeiliger String mit Python-Literalen angegeben, damit SmartHomeNG es
 als Item-Attribut und nicht als untergeordnete Items einliest. Für Boolesche Werte darin
 ``True`` und ``False`` verwenden.
-Beispiele für das Öffnen und Schließen eines Garagentors:
+
+Für Garagentore kann statt des Mode-Dictionarys das Preset ``garage_door`` verwendet werden:
+
+.. code:: yaml
+
+    garage_position:
+        type: str
+        initial_value: Position.Unknown
+        alexa_name: Garage
+        alexa_icon: GARAGE_DOOR
+        alexa_actions: SetMode
+        alexa_mode_preset: garage_door
+        alexa_retrievable: true
+
+Das Preset verwendet ``GarageDoor.Position`` sowie die Itemwerte ``Position.Up``, ``Position.Down``
+und ``Position.Unknown``. Der unbekannte Zustand hat Bezeichnungen für ``de-DE``, ``en-US`` und
+``en-GB``. Das Item muss mit den eigenen Befehlen und der Positionsrückmeldung verbunden werden.
+Eine explizite ``alexa_mode_config`` hat Vorrang vor dem Preset. Für andere Modi, Instanzen oder
+Sprachen kann weiterhin eine eigene Konfiguration angegeben werden.
+
+Beispiel für eine eigene Konfiguration zum Öffnen und Schließen eines Garagentors:
 
 .. code:: yaml
 

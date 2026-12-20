@@ -2,11 +2,59 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from lib.item.item import Item
     from .action import AlexaAction
+
+
+GARAGE_DOOR_MODE = {
+    'instance': 'GarageDoor.Position',
+    'capabilityResources': {'friendlyNames': [{'@type': 'asset', 'value': {'assetId': 'Alexa.Setting.Mode'}}]},
+    'configuration': {
+        'ordered': False,
+        'supportedModes': [
+            {
+                'value': 'Position.Up',
+                'modeResources': {'friendlyNames': [{'@type': 'asset', 'value': {'assetId': 'Alexa.Value.Open'}}]},
+            },
+            {
+                'value': 'Position.Down',
+                'modeResources': {'friendlyNames': [{'@type': 'asset', 'value': {'assetId': 'Alexa.Value.Close'}}]},
+            },
+            {
+                'value': 'Position.Unknown',
+                'modeResources': {
+                    'friendlyNames': [
+                        {'@type': 'text', 'value': {'text': 'Unbekannt', 'locale': 'de-DE'}},
+                        {'@type': 'text', 'value': {'text': 'Unknown', 'locale': 'en-US'}},
+                        {'@type': 'text', 'value': {'text': 'Unknown', 'locale': 'en-GB'}},
+                    ]
+                },
+            },
+        ],
+    },
+    'semantics': {
+        'actionMappings': [
+            {
+                '@type': 'ActionsToDirective',
+                'actions': ['Alexa.Actions.Open', 'Alexa.Actions.Raise'],
+                'directive': {'name': 'SetMode', 'payload': {'mode': 'Position.Up'}},
+            },
+            {
+                '@type': 'ActionsToDirective',
+                'actions': ['Alexa.Actions.Close', 'Alexa.Actions.Lower'],
+                'directive': {'name': 'SetMode', 'payload': {'mode': 'Position.Down'}},
+            },
+        ],
+        'stateMappings': [
+            {'@type': 'StatesToValue', 'states': ['Alexa.States.Open'], 'value': 'Position.Up'},
+            {'@type': 'StatesToValue', 'states': ['Alexa.States.Closed'], 'value': 'Position.Down'},
+        ],
+    },
+}
 
 
 def input_controller_config(items: list[Item]) -> list[str]:
@@ -27,6 +75,11 @@ def input_controller_config(items: list[Item]) -> list[str]:
 def controller_config(item: Item, attribute: str) -> dict[str, Any]:
     """Validate and return the controller configuration stored on an item."""
     config = item.conf.get(attribute)
+    if attribute == 'alexa_mode_config' and attribute not in item.conf and 'alexa_mode_preset' in item.conf:
+        preset = item.conf['alexa_mode_preset']
+        if preset != 'garage_door':
+            raise ValueError(f'Unsupported alexa_mode_preset {preset!r}')
+        config = deepcopy(GARAGE_DOOR_MODE)
     if not isinstance(config, dict):
         raise ValueError(f'{attribute} must be a mapping')
     if not isinstance(config.get('instance'), str) or not config['instance']:

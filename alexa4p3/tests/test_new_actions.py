@@ -14,6 +14,7 @@ from lib.metadata import Metadata
 from plugins.alexa4p3 import Alexa4P3
 from plugins.alexa4p3.action import AlexaAction, AlexaActions
 from plugins.alexa4p3 import p3_action
+from plugins.alexa4p3.controller_config import controller_config
 from plugins.alexa4p3.device import AlexaDevice, AlexaDevices
 from plugins.alexa4p3.service import AlexaRequestHandler
 from tests.common import register_shng_log_levels
@@ -93,6 +94,93 @@ def test_documented_controller_config_loads_as_item_attribute(monkeypatch, attri
     handler.devices, handler.actions, handler.logger, handler._proto = devices, actions, logger, proto
     capabilities = handler.p3_discover_appliances()['event']['payload']['endpoints'][0]['capabilities']
     assert any(cap['interface'] == namespace and cap.get('instance') == instance for cap in capabilities)
+
+
+def test_garage_door_preset_discovery_commands_and_state(monkeypatch):
+    documentation = (Path(__file__).parents[1] / 'user_doc.rst').read_text(encoding='utf-8')
+    examples = re.findall(r'(?m)^\.\. code:: yaml\n\n((?:    .*\n|\n)+)', documentation)
+    example = next(block for block in examples if 'alexa_mode_preset:' in block)
+    config = next(iter(YAML(typ='safe').load(dedent(example)).values()))
+    register_shng_log_levels()
+    sh = MockSmartHome()
+    monkeypatch.setattr(lib.metadata, 'all_itemdefinitions', lib.metadata.all_itemdefinitions.copy())
+    Metadata(sh, 'alexa4p3', 'plugin')
+    item = Item(sh, sh.items, 'garage_position', config, items_instance=sh.items)
+    assert item.conf['alexa_mode_preset'] == 'garage_door'
+    assert 'alexa_mode_config' not in item.conf
+
+    logger, proto, devices = Mock(), Mock(), AlexaDevices()
+    actions = AlexaActions(sh, logger, devices, proto)
+    plugin = SimpleNamespace(
+        logger=logger,
+        _proto=proto,
+        devices=devices,
+        actions=actions,
+        action_count_v2=0,
+        action_count_v3=0,
+        _pause_item_path=None,
+    )
+    Alexa4P3.parse_item(plugin, item)
+    device = devices.all()[0]
+    assert device.validate(logger, proto)
+    handler = AlexaRequestHandler.__new__(AlexaRequestHandler)
+    handler.devices, handler.actions, handler.logger, handler._proto = devices, actions, logger, proto
+    handler.respond = Mock()
+
+    capabilities = handler.p3_discover_appliances()['event']['payload']['endpoints'][0]['capabilities']
+    mode = next(cap for cap in capabilities if cap['interface'] == 'Alexa.ModeController')
+    assert mode['instance'] == 'GarageDoor.Position'
+    assert [entry['value'] for entry in mode['configuration']['supportedModes']] == [
+        'Position.Up',
+        'Position.Down',
+        'Position.Unknown',
+    ]
+    assert [
+        (mapping['actions'], mapping['directive']['payload']['mode']) for mapping in mode['semantics']['actionMappings']
+    ] == [
+        (['Alexa.Actions.Open', 'Alexa.Actions.Raise'], 'Position.Up'),
+        (['Alexa.Actions.Close', 'Alexa.Actions.Lower'], 'Position.Down'),
+    ]
+
+    for value in ('Position.Up', 'Position.Down'):
+        header = {
+            'namespace': 'Alexa.ModeController',
+            'name': 'SetMode',
+            'instance': 'GarageDoor.Position',
+            'messageId': 'message',
+            'payloadVersion': '3',
+        }
+        payload = {'mode': value}
+        handler.p3_handle_control(
+            header, payload, {'header': header, 'endpoint': {'endpointId': device.id}, 'payload': payload}
+        )
+        assert item() == value
+        assert handler.respond.call_args.args[0]['event']['header']['name'] == 'Response'
+
+    item('Position.Unknown', 'test')
+    report = handler.p3_ReportState(
+        {'header': {'name': 'ReportState', 'namespace': 'Alexa'}, 'endpoint': {'endpointId': device.id}}
+    )
+    prop = next(p for p in report['context']['properties'] if p['namespace'] == 'Alexa.ModeController')
+    assert prop['instance'] == 'GarageDoor.Position'
+    assert prop['value'] == 'Position.Unknown'
+
+
+def test_mode_preset_validation_and_custom_override():
+    item = MockItem('Position.Down')
+    item.conf = {'alexa_mode_preset': 'garage_door'}
+    custom = controller_config(item, 'alexa_mode_config')
+    custom['instance'] = 'Custom.Position'
+    assert controller_config(item, 'alexa_mode_config')['instance'] == 'GarageDoor.Position'
+    item.conf['alexa_mode_config'] = custom
+    assert controller_config(item, 'alexa_mode_config')['instance'] == 'Custom.Position'
+    item.conf['alexa_mode_config'] = None
+    with pytest.raises(ValueError, match='must be a mapping'):
+        controller_config(item, 'alexa_mode_config')
+    del item.conf['alexa_mode_config']
+    item.conf['alexa_mode_preset'] = 'unknown'
+    with pytest.raises(ValueError, match='Unsupported alexa_mode_preset'):
+        controller_config(item, 'alexa_mode_config')
 
 
 def test_set_volume_maps_percentage_to_item_range():
