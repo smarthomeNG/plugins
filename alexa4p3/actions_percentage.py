@@ -22,7 +22,15 @@ def clamp_percentage(percent, range):
     return min(_max, max(_min, percent))
 
 
-@alexa('setPercentage', 'SetPercentageRequest', 'SetPercentageConfirmation', '', [], '2')
+@alexa(
+    'setPercentage',
+    'SetPercentageRequest',
+    'SetPercentageConfirmation',
+    '',
+    [],
+    '2',
+    item_attributes=('alexa_item_range',),
+)
 def set_percentage(self, payload):
     device_id = payload['appliance']['applianceId']
     items = self.items(device_id)
@@ -37,7 +45,15 @@ def set_percentage(self, payload):
     return self.respond()
 
 
-@alexa('incrementPercentage', 'IncrementPercentageRequest', 'IncrementPercentageConfirmation', '', [], '2')
+@alexa(
+    'incrementPercentage',
+    'IncrementPercentageRequest',
+    'IncrementPercentageConfirmation',
+    '',
+    [],
+    '2',
+    item_attributes=('alexa_item_range',),
+)
 def incr_percentage(self, payload):
     device_id = payload['appliance']['applianceId']
     items = self.items(device_id)
@@ -55,7 +71,15 @@ def incr_percentage(self, payload):
     return self.respond()
 
 
-@alexa('decrementPercentage', 'DecrementPercentageRequest', 'DecrementPercentageConfirmation', '', [], '2')
+@alexa(
+    'decrementPercentage',
+    'DecrementPercentageRequest',
+    'DecrementPercentageConfirmation',
+    '',
+    [],
+    '2',
+    item_attributes=('alexa_item_range',),
+)
 def decr_percentage(self, payload):
     device_id = payload['appliance']['applianceId']
     items = self.items(device_id)

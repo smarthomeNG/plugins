@@ -18,11 +18,12 @@ font-size: 12px;
 
 {% set logo_frame = false %}
 {% set use_bodytabs = true %}
-{% set tabcount = 4 %}
+{% set tabcount = 5 %}
 {% set tab1title =  _('Alexa-Devices') ~ "(" ~ item_count ~ ")" %}
 {% set tab2title =  _('Protocol')  %}
 {% set tab3title =  _('Test-functions') %}
 {% set tab4title =  _('Create CamProxy Settings') %}
+{% set tab5title =  _('Available Alexa actions') %}
 
 
 
@@ -48,8 +49,6 @@ font-size: 12px;
 
 {% block buttons %}
 {% endblock buttons %}
-
-{% set tabcount = 4 %}
 
 {% block bodytab1 %}
 <div class="table-responsive" id="AlexaDevices" style="margin-left: 2px; margin-right: 2px;" class="row">
@@ -640,6 +639,67 @@ function resizeCodeMirrors() {
  resizeCodeMirrors();
 </script>
 {% endblock bodytab4 %}
+
+{% block bodytab5 %}
+<div class="container-fluid py-3" id="action-catalog">
+    <p>{{ _('Actions and their action-specific item attributes') }}</p>
+    <details class="mb-3">
+        <summary>{{ _('Common device attributes') }}</summary>
+        <div class="table-responsive mt-2">
+            <table class="table table-striped">
+                <thead><tr><th scope="col">{{ _('Item attribute') }}</th><th scope="col">{{ _('Description') }}</th></tr></thead>
+                <tbody>
+                    {% for attribute in common_attributes %}
+                    <tr><td><code>{{ attribute.name | e }}</code></td><td>{{ attribute.description | e }}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </details>
+    <label for="action-catalog-filter">{{ _('Filter actions and attributes') }}</label>
+    <input id="action-catalog-filter" type="search" class="form-control mb-3">
+    <div class="table-responsive">
+        <table class="table table-striped table-hover">
+            <thead>
+                <tr>
+                    <th scope="col">{{ _('Action') }}</th>
+                    <th scope="col">{{ _('Version') }}</th>
+                    <th scope="col">{{ _('Namespace') }}</th>
+                    <th scope="col">{{ _('Related item attributes') }}</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for action in action_catalog %}
+                <tr class="action-catalog-entry">
+                    <th scope="row"><strong>{{ action.name | e }}</strong></th>
+                    <td>V{{ action.version | e }}</td>
+                    <td>{{ action.namespace | e if action.namespace else '' }}</td>
+                    <td>
+                        {% if action.attributes %}
+                        <ul class="mb-0 pl-3">
+                            {% for attribute in action.attributes %}
+                            <li><code>{{ attribute.name | e }}</code>{% if attribute.description %} — {{ attribute.description | e }}{% endif %}</li>
+                            {% endfor %}
+                        </ul>
+                        {% else %}
+                        {{ _('No action-specific attributes documented') }}
+                        {% endif %}
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+<script>
+document.getElementById('action-catalog-filter').addEventListener('input', function () {
+    const filter = this.value.trim().toLowerCase();
+    document.querySelectorAll('#action-catalog .action-catalog-entry').forEach(function (entry) {
+        entry.hidden = !entry.textContent.toLowerCase().includes(filter);
+    });
+});
+</script>
+{% endblock bodytab5 %}
 
 <!-- -->
 

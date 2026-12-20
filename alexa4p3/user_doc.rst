@@ -449,3 +449,5 @@ Auf Seite 4 kann interaktiv ein YAML-Eintrag für einen Alexa-Kamera erzeugt wer
 
 .. image:: assets/Alexa4P3_Seite4.jpg
    :class: screenshot
+
+Auf der Registerkarte „Alexa-Aktionen“ werden alle verfügbaren ``alexa_actions`` mit ihren zugehörigen Item-Attributen in einer Tabelle aufgeführt. Die Tabelle lässt sich nach Action oder Attribut filtern. Allgemeine Geräteattribute stehen oberhalb der Tabelle.

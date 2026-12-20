@@ -560,6 +560,19 @@ import cherrypy
 from jinja2 import Environment, FileSystemLoader
 
 
+_COMMON_ACTION_ATTRIBUTES = (
+    'alexa_actions',
+    'alexa_name',
+    'alexa_device',
+    'alexa_description',
+    'alexa_icon',
+    'alexa_alias',
+    'alexa_retrievable',
+    'alexa_proactivelyReported',
+    'alexa_types',
+)
+
+
 class WebInterface(SmartPluginWebIf):
     def __init__(self, webif_dir, plugin):
         """
@@ -606,6 +619,32 @@ class WebInterface(SmartPluginWebIf):
             alexa_items.append(newEntry)
             item_count += 1
         return item_count, alexa_items
+
+    def _action_catalog(self) -> tuple[list[dict[str, str]], list[dict[str, object]]]:
+        language = self.plugin.get_sh().get_defaultlanguage()
+        definitions = self.plugin.metadata.itemdefinitions
+
+        def attribute(name: str) -> dict[str, str]:
+            definition_name = (
+                'alexa_stream_(1)1(2)(3)' if name in ('alexa_stream_1', 'alexa_stream_2', 'alexa_stream_3') else name
+            )
+            definition = definitions.get(definition_name, {})
+            descriptions = definition.get('description', {})
+            return {
+                'name': name,
+                'description': descriptions.get(language) or descriptions.get('en') or descriptions.get('de', ''),
+            }
+
+        actions: list[dict[str, object]] = [
+            {
+                'name': action.name,
+                'version': action.payload_version,
+                'namespace': action.namespace,
+                'attributes': [attribute(name) for name in action.func.alexa_item_attributes],
+            }
+            for action in sorted(self.plugin.actions.actions.values(), key=lambda action: action.name.lower())
+        ]
+        return [attribute(name) for name in _COMMON_ACTION_ATTRIBUTES], actions
 
     @cherrypy.expose
     def get_proto_html(self, proto_Name=None):
@@ -662,6 +701,7 @@ class WebInterface(SmartPluginWebIf):
         tmpl = self.tplenv.get_template('index.html')
 
         item_count, alexa_items = self.get_alexa_items()
+        common_attributes, action_catalog = self._action_catalog()
         yaml_result = '\r\n'
 
         try:
@@ -693,4 +733,6 @@ class WebInterface(SmartPluginWebIf):
             yaml_result=yaml_result,
             payload_action=payload_action,
             state_log_lines=state_log_file,
+            common_attributes=common_attributes,
+            action_catalog=action_catalog,
         )

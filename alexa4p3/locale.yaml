@@ -33,6 +33,16 @@ plugin_translations:
     'Service Port':                  {'de': 'Service-Port', 'en': '=', 'fr': 'Port du service'}
     'used Actions':                  {'de': 'Verwendete Aktionen', 'en': '=', 'fr': 'Actions utilisées'}
     'implemented Actions':           {'de': 'Implementierte Aktionen', 'en': '=', 'fr': 'Actions implémentées'}
+    'Available Alexa actions':       {'de': 'Verfügbare Alexa-Aktionen', 'en': '=', 'fr': 'Actions Alexa disponibles'}
+    'Actions and their action-specific item attributes': {'de': 'Aktionen und ihre aktionsspezifischen Item-Attribute', 'en': '=', 'fr': 'Actions et attributs associés des items'}
+    'Action':                        {'de': 'Aktion', 'en': '=', 'fr': 'Action'}
+    'Version':                       {'de': 'Version', 'en': '=', 'fr': 'Version'}
+    'Namespace':                     {'de': 'Namensraum', 'en': '=', 'fr': 'Espace de noms'}
+    'Item attribute':                {'de': 'Item-Attribut', 'en': '=', 'fr': "Attribut de l'item"}
+    'Related item attributes':       {'de': 'Zugehörige Item-Attribute', 'en': '=', 'fr': 'Attributs associés des items'}
+    'Common device attributes':      {'de': 'Gemeinsame Geräteattribute', 'en': '=', 'fr': "Attributs communs de l'appareil"}
+    'Filter actions and attributes': {'de': 'Aktionen und Attribute filtern', 'en': '=', 'fr': 'Filtrer les actions et les attributs'}
+    'No action-specific attributes documented': {'de': 'Keine aktionsspezifischen Attribute dokumentiert', 'en': '=', 'fr': "Aucun attribut spécifique à l'action documenté"}
     'linked to Item':                {'de': 'Verknüpftes Item', 'en': '=', 'fr': "Lié à l'item"}
     'no data available':             {'de': 'Keine Daten verfügbar', 'en': '=', 'fr': 'Aucune donnée disponible'}
     'Create CamProxy Settings':      {'de': 'CamProxy-Einstellungen erstellen', 'en': '=', 'fr': 'Créer la configuration CamProxy'}
