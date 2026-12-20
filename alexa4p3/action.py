@@ -12,7 +12,18 @@ action_func_registry = []
 
 
 # action-func decorator
-def alexa(action_name, directive_type, response_type, namespace, properties, payload_version):
+def alexa(
+    action_name,
+    directive_type,
+    response_type,
+    namespace,
+    properties,
+    payload_version,
+    *,
+    item_attributes: tuple[str, ...] = (),
+):
+    """Register an action; item_attributes lists its action-specific item attributes for the web interface."""
+
     def store_metadata(func):
         func.alexa_action_name = action_name
         func.alexa_directive_type = directive_type
@@ -20,6 +31,7 @@ def alexa(action_name, directive_type, response_type, namespace, properties, pay
         func.alexa_namespace = namespace
         func.alexa_properties = properties
         func.alexa_payload_version = payload_version
+        func.alexa_item_attributes = item_attributes
 
         action_func_registry.append(func)
         return func

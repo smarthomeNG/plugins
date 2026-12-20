@@ -4,7 +4,15 @@ from .action import alexa
 DEFAULT_RANGE = (True, False)
 
 
-@alexa('getLockState', 'GetLockStateRequest', 'GetLockStateResponse', '', [], '2')
+@alexa(
+    'getLockState',
+    'GetLockStateRequest',
+    'GetLockStateResponse',
+    '',
+    [],
+    '2',
+    item_attributes=('alexa_item_turn_on', 'alexa_item_turn_off'),
+)
 def get_lock_state(self, payload):
     items = self.items(payload['appliance']['applianceId'])
 
@@ -17,7 +25,15 @@ def get_lock_state(self, payload):
     return self.respond({'lockState': current_lock_state, 'applianceResponseTimestamp': date.today().isoformat()})
 
 
-@alexa('setLockState', 'SetLockStateRequest', 'SetLockStateConfirmation', '', [], '2')
+@alexa(
+    'setLockState',
+    'SetLockStateRequest',
+    'SetLockStateConfirmation',
+    '',
+    [],
+    '2',
+    item_attributes=('alexa_item_turn_on', 'alexa_item_turn_off'),
+)
 def set_lock_state(self, payload):
     items = self.items(payload['appliance']['applianceId'])
     requested_state = payload['lockState']

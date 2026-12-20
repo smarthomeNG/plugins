@@ -93,6 +93,71 @@ Die folgenden Alexa-Payload-V3-Actions können über ``alexa_actions`` an Items 
 * ``SetMode`` und ``AdjustMode`` für ``Alexa.ModeController``.
 * ``TurnToggleOn`` und ``TurnToggleOff`` für ``Alexa.ToggleController``.
 * ``ReportMotionState`` zur Meldung eines Bewegungsmelders.
+* ``ReportBatteryLevel`` zur Abfrage eines Batterieladestands von 0 bis 100 Prozent.
+* ``ReportPower`` zur Abfrage einer Leistung in Watt.
+
+``ReportBatteryLevel`` meldet den Wert als schreibgeschützten ``Alexa.RangeController`` mit dem
+Namen „Ladestand“ (``de-DE``, ``en-US`` und ``en-GB``). Ein Zahlenwert außerhalb von 0 bis 100
+oder ein Item, das seit dem Start noch nicht aktualisiert wurde, wird nicht als Ladestand gemeldet.
+Die Abfrage meldet den letzten Itemwert; die Aktualität hängt von der Datenquelle ab.
+
+.. code:: yaml
+
+    battery_level:
+        type: num
+        alexa_name: Solarbatterie
+        alexa_description: Ladestand der Solarbatterie
+        alexa_icon: OTHER
+        alexa_actions: ReportBatteryLevel
+        alexa_retrievable: true
+
+Das Item muss den Ladezustand als Prozentwert liefern. Ein möglicher Sprachbefehl ist
+„Alexa, wie hoch ist der Ladestand von Solarbatterie?“; die Erkennung hängt von Alexa ab.
+
+``ReportPower`` meldet einen Zahlenwert als schreibgeschützten ``Alexa.RangeController`` mit dem
+Namen „Leistung in Watt“. Die Unter- und Obergrenze müssen zur Anlage passen und Vielfache der
+positiven Schrittweite ``alexa_power_precision`` sein. Die Schrittweite ist optional; ohne Angabe
+beträgt sie 0,01 Watt. Der Messwert wird auf die nächste Stufe gerundet:
+
+.. code:: yaml
+
+    solar_power:
+        type: num
+        alexa_name: Solaranlage
+        alexa_description: Aktuelle Solarleistung
+        alexa_icon: OTHER
+        alexa_actions: ReportPower
+        alexa_retrievable: true
+        alexa_power_min: -100
+        alexa_power_max: 30000
+        alexa_power_precision: 0.01
+        alexa_power_invert: false
+
+Mit ``alexa_power_invert: true`` wird für Alexa das Vorzeichen umgekehrt, ohne den Itemwert zu
+ändern. Die Unter- und Obergrenze beziehen sich auf den umgekehrten Wert.
+
+Vor der ersten Aktualisierung oder außerhalb der Grenzen ist der Wert nicht verfügbar. Die Abfrage
+meldet den letzten Itemwert; die Aktualität hängt von der Datenquelle ab. Alexa unterstützt für
+``RangeController`` keine Einheit Watt: Der Wert wird ohne Einheit übertragen. Ob Alexa „Watt“
+aus dem Namen ausspricht und die Frage „Alexa, wie hoch ist die Leistung in Watt von Solaranlage?“
+erkennt, hängt von Alexa ab.
+
+Mit „Gerät“ ist hier das Alexa-Gerät (Endpoint) gemeint, nicht das physische Gerät. Items mit
+derselben ``alexa_device``-ID gehören zum selben Alexa-Gerät. Ohne ``alexa_device`` erzeugt das
+Plugin die ID aus ``alexa_name`` (oder, falls nicht angegeben, aus ``name``); gleiche oder ähnlich
+geschriebene Namen können dabei dieselbe ID ergeben.
+
+Pro Alexa-Gerät darf je Mess-Action nur ein Item konfiguriert sein: Zum Beispiel können
+``ReportBatteryLevel`` und ``ReportPower`` zusammen auf einem Gerät liegen, aber nicht zwei
+``ReportPower``-Items. Sollen zwei Leistungswerte abgefragt werden, benötigen sie unterschiedliche
+Alexa-Geräte, etwa „Solaranlage“ und „Netzbilanz“. Bei mehrfach zugeordneten Items oder ungültigen
+Leistungsgrenzen wird die betreffende Messung nicht bekanntgegeben oder gemeldet; andere gültige
+Geräteeigenschaften bleiben verfügbar.
+
+Falls die Geräte-ID (``alexa_device``) mit der internen Mess-Instanz ``Battery.Charge`` oder
+``Power.Measurement`` übereinstimmt und das Gerät auch einen steuerbaren RangeController besitzt,
+verhindert das Plugin eine Überschneidung automatisch. Ändert sich dadurch die Mess-Instanz eines
+bestehenden Geräts, muss es in Alexa erneut gesucht werden.
 
 Für Lautstärke und andere Prozentwerte kann ``alexa_item_range`` den Zahlenbereich des Items
 festlegen. Bei Mute und Toggle legen ``alexa_item_turn_on`` und ``alexa_item_turn_off`` die
@@ -384,3 +449,5 @@ Auf Seite 4 kann interaktiv ein YAML-Eintrag für einen Alexa-Kamera erzeugt wer
 
 .. image:: assets/Alexa4P3_Seite4.jpg
    :class: screenshot
+
+Auf der Registerkarte „Alexa-Aktionen“ werden alle verfügbaren ``alexa_actions`` mit ihren zugehörigen Item-Attributen in einer Tabelle aufgeführt. Die Tabelle lässt sich nach Action oder Attribut filtern. Allgemeine Geräteattribute stehen oberhalb der Tabelle.
