@@ -6,7 +6,7 @@ plugin:
         fr: 'Reçoit les données du véhicule via BMW CarData Streaming'
     maintainer: psilo909
     state: develop
-    version: 1.0.0
+    version: 1.0.1
     sh_minversion: '2.0'
     py_minversion: '3.11'
     multi_instance: false
@@ -142,6 +142,14 @@ item_structs:
                 bmw_cardata_description_de: 'Ladeziel. BMW: 0-100 % in 10-%-Schritten; INVALID nicht als Zahl speicherbar.'
                 bmw_cardata_description_en: 'Target state of charge. BMW: 0-100% in 10% steps; INVALID cannot be stored as a number.'
                 bmw_cardata_description_fr: 'Charge cible. BMW : 0-100 % par pas de 10 % ; INVALID ne peut pas être stocké comme nombre.'
+            battery_management:
+                header:
+                    type: num
+                    bmw_cardata: vehicle.drivetrain.batteryManagement.header
+                    bmw_cardata_description_de: 'Ladestatus der Hochvoltbatterie. Der Wert gibt den zum Zeitpunkt der Datenerfassung aktuellen Ladestatus in Prozent an. BMW-Bereich: 0-100 %.'
+                    bmw_cardata_description_en: 'High-voltage battery charging status. The value indicates the current charge status at the time of data collection in percent. BMW range: 0-100%.'
+                    bmw_cardata_description_fr: 'État de charge de la batterie haute tension. La valeur indique l’état de charge actuel au moment de la collecte des données en pourcentage. Plage BMW : 0-100 %.'
+
         charging:
             status:
                 type: str

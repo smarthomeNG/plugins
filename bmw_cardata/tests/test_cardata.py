@@ -109,6 +109,7 @@ def test_motion_status_struct_receives_stream_values(plugin, status):
 
 def test_additional_struct_items_receive_stream_values(plugin):
     cases = [
+        ('battery.battery_management.header', 'vehicle.drivetrain.batteryManagement.header', 'num', 42.5),
         ('security.alarm_active', 'vehicle.vehicle.antiTheftAlarmSystem.alarm.isOn', 'bool', True),
         ('service.distance_to_next', 'vehicle.status.serviceDistance.next', 'num', 1000),
         ('navigation.destination_distance', 'vehicle.cabin.infotainment.navigation.destinationSet.distance', 'num', 20),
