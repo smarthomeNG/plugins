@@ -216,6 +216,13 @@ item_attributes:
             de: 'Schrittweite in Watt für ReportPower, Standardwert 0,01'
             en: 'Step size in watts for ReportPower, default 0.01'
 
+    alexa_power_invert:
+        type: bool
+        mandatory: False
+        description:
+            de: 'Vorzeichen für ReportPower umkehren, Standardwert False'
+            en: 'Invert the sign for ReportPower, default False'
+
     alexa_item_turn_on:
         type: str
         mandatory: False

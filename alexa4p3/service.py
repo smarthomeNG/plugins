@@ -61,6 +61,8 @@ def _measurement_range(action_name: str, conf: dict, source_count: int) -> tuple
         or precision <= 0
     ):
         raise MeasurementUnavailable('ReportPower requires a finite, positive alexa_power_precision')
+    if not isinstance(conf.get('alexa_power_invert', False), bool):
+        raise MeasurementUnavailable('ReportPower requires a boolean alexa_power_invert')
     step = Fraction(str(precision))
     if Fraction(str(minimum)) % step or Fraction(str(maximum)) % step:
         raise MeasurementUnavailable('ReportPower bounds must be multiples of alexa_power_precision')
@@ -700,8 +702,11 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
                                     isinstance(item_now, bool)
                                     or not isinstance(item_now, (int, float))
                                     or not math.isfinite(item_now)
-                                    or not minimum <= item_now <= maximum
                                 ):
+                                    raise MeasurementUnavailable(f'Invalid {myActionName} value: {item_now!r}')
+                                if myActionName == 'ReportPower' and Item.conf.get('alexa_power_invert', False):
+                                    item_now = -item_now
+                                if not minimum <= item_now <= maximum:
                                     raise MeasurementUnavailable(f'Invalid {myActionName} value: {item_now!r}')
                                 step = Fraction(str(precision))
                                 myValue = float(round(Fraction(item_now) / step) * step)

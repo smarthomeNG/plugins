@@ -131,6 +131,10 @@ beträgt sie 0,01 Watt. Der Messwert wird auf die nächste Stufe gerundet:
         alexa_power_min: -100
         alexa_power_max: 30000
         alexa_power_precision: 0.01
+        alexa_power_invert: false
+
+Mit ``alexa_power_invert: true`` wird für Alexa das Vorzeichen umgekehrt, ohne den Itemwert zu
+ändern. Die Unter- und Obergrenze beziehen sich auf den umgekehrten Wert.
 
 Vor der ersten Aktualisierung oder außerhalb der Grenzen ist der Wert nicht verfügbar. Die Abfrage
 meldet den letzten Itemwert; die Aktualität hängt von der Datenquelle ab. Alexa unterstützt für

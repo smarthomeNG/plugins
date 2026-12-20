@@ -273,6 +273,7 @@ def test_power_measurement_discovery_and_read_only_state(monkeypatch):
     Metadata(sh, 'alexa4p3', 'plugin')
     item = Item(sh, sh.items, 'solar_power', config, items_instance=sh.items)
     assert item.conf.pop('alexa_power_precision') == 0.01
+    assert item.conf['alexa_power_invert'] is False
     logger, proto, devices = Mock(), Mock(), AlexaDevices()
     actions = AlexaActions(sh, logger, devices, proto)
     plugin = SimpleNamespace(
@@ -405,6 +406,29 @@ def test_power_measurement_discovery_and_read_only_state(monkeypatch):
         assert response['event']['header']['name'] == 'StateReport'
         assert not any(p['namespace'] == 'Alexa.RangeController' for p in response['context']['properties'])
         logger.error.assert_called()
+
+    item.conf.update(
+        {'alexa_power_min': -100, 'alexa_power_max': 50, 'alexa_power_precision': 1, 'alexa_power_invert': True}
+    )
+    capabilities = handler.p3_discover_appliances()['event']['payload']['endpoints'][0]['capabilities']
+    power = next(cap for cap in capabilities if cap['interface'] == 'Alexa.RangeController')
+    assert power['configuration']['supportedRange'] == {'minimumValue': -100, 'maximumValue': 50, 'precision': 1}
+    for value, expected in ((100, -100), (25.6, -26), (0, 0), (-50, 50)):
+        item(value, 'mqtt')
+        prop = next(p for p in report()['context']['properties'] if p['namespace'] == 'Alexa.RangeController')
+        assert prop['value'] == expected
+        assert item() == value
+    for value in (101, -51):
+        item(value, 'mqtt')
+        assert report()['event']['header']['name'] == 'ErrorResponse'
+        assert item() == value
+
+    item.conf['alexa_power_invert'] = 'invalid'
+    logger.reset_mock()
+    endpoints = handler.p3_discover_appliances()['event']['payload']['endpoints']
+    assert not endpoints or not any(cap['interface'] == 'Alexa.RangeController' for cap in endpoints[0]['capabilities'])
+    assert report()['event']['header']['name'] == 'StateReport'
+    logger.error.assert_called()
 
 
 @pytest.mark.parametrize('action_name', ['ReportBatteryLevel', 'ReportPower'])
