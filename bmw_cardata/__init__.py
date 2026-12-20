@@ -309,6 +309,8 @@ class BmwCarData(SmartPlugin):
                     self._set_web_status('starting')
                     tokens, refresh_at = self._refresh(saved['refresh_token']) if saved else self._authorize()
                     saved = tokens
+                if self._stop_event.is_set():
+                    break
                 self._set_web_status('connecting')
                 self._stream(tokens, refresh_at)
             except (CarDataError, OSError, requests.RequestException) as error:
