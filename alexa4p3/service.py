@@ -12,6 +12,7 @@ import math
 import re
 import uuid
 from datetime import datetime, timezone
+from fractions import Fraction
 import colorsys
 
 from . import p3_tools as p3tools
@@ -26,15 +27,21 @@ DEFAULT_RANGE_LOGIC = (True, False)
 BATTERY_LEVEL_INSTANCE = 'Battery.Charge'
 POWER_MEASUREMENT_INSTANCE = 'Power.Measurement'
 MEASUREMENT_INSTANCES = {'ReportBatteryLevel': BATTERY_LEVEL_INSTANCE, 'ReportPower': POWER_MEASUREMENT_INSTANCE}
+DEFAULT_MEASUREMENT_PRECISION = 0.01
 
 
 class MeasurementUnavailable(ValueError):
     """A measurement is unavailable or invalid."""
 
 
-def _measurement_range(action_name: str, conf: dict) -> tuple[float, float]:
+def _measurement_range(action_name: str, conf: dict, source_count: int) -> tuple[float, float, float]:
+    if source_count != 1:
+        raise MeasurementUnavailable(
+            f'{action_name} is assigned to multiple items on the same Alexa device; '
+            'use a separate device for each measurement'
+        )
     if action_name == 'ReportBatteryLevel':
-        return 0, 100
+        return 0, 100, DEFAULT_MEASUREMENT_PRECISION
     minimum, maximum = conf.get('alexa_power_min'), conf.get('alexa_power_max')
     if (
         isinstance(minimum, bool)
@@ -46,7 +53,18 @@ def _measurement_range(action_name: str, conf: dict) -> tuple[float, float]:
         or minimum >= maximum
     ):
         raise MeasurementUnavailable('ReportPower requires finite alexa_power_min and alexa_power_max with min < max')
-    return minimum, maximum
+    precision = conf.get('alexa_power_precision', DEFAULT_MEASUREMENT_PRECISION)
+    if (
+        isinstance(precision, bool)
+        or not isinstance(precision, (int, float))
+        or not math.isfinite(precision)
+        or precision <= 0
+    ):
+        raise MeasurementUnavailable('ReportPower requires a finite, positive alexa_power_precision')
+    step = Fraction(str(precision))
+    if Fraction(str(minimum)) % step or Fraction(str(maximum)) % step:
+        raise MeasurementUnavailable('ReportPower bounds must be multiples of alexa_power_precision')
+    return minimum, maximum, precision
 
 
 ## Start - Definitions for global used Utterances from the global catalog
@@ -352,11 +370,10 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
                     if not myAction or not myAction.namespace:
                         continue
                     if myActionName in MEASUREMENT_INSTANCES:
-                        if len(device.items_for_action(myActionName)) != 1:
-                            self.logger.error('Alexa: multiple %s items for %s', myActionName, device.id)
-                            continue
                         try:
-                            minimum, maximum = _measurement_range(myActionName, Item.conf)
+                            minimum, maximum, precision = _measurement_range(
+                                myActionName, Item.conf, len(device.items_for_action(myActionName))
+                            )
                         except MeasurementUnavailable as error:
                             self.logger.error(
                                 'Alexa: invalid %s configuration for %s: %s', myActionName, device.id, error
@@ -365,7 +382,7 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
                         is_battery = myActionName == 'ReportBatteryLevel'
                         instance = MEASUREMENT_INSTANCES[myActionName]
                         configuration: dict[str, object] = {
-                            'supportedRange': {'minimumValue': minimum, 'maximumValue': maximum, 'precision': 0.01}
+                            'supportedRange': {'minimumValue': minimum, 'maximumValue': maximum, 'precision': precision}
                         }
                         if is_battery:
                             configuration['unitOfMeasure'] = 'Alexa.Unit.Percent'
@@ -619,9 +636,17 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
                     # check if capabilitie is alredy in
                     self.logger.debug('Alexa: ReportState for {}'.format(Item._name))
                     instance = None
+                    measurement_range = None
                     if myActionName in MEASUREMENT_INSTANCES:
-                        if len(AlexaItem.items_for_action(myActionName)) != 1:
-                            raise MeasurementUnavailable(f'Multiple {myActionName} items on the same endpoint')
+                        try:
+                            measurement_range = _measurement_range(
+                                myActionName, Item.conf, len(AlexaItem.items_for_action(myActionName))
+                            )
+                        except MeasurementUnavailable as error:
+                            self.logger.error(
+                                'Alexa: invalid %s configuration for %s: %s', myActionName, device_id, error
+                            )
+                            continue
                         instance = MEASUREMENT_INSTANCES[myActionName]
                     elif myAction.namespace == 'Alexa.RangeController':
                         instance = device_id
@@ -667,8 +692,8 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
                                 Item.property.name, myAction.namespace
                             )
                             item_now = Item()
-                            if myActionName in MEASUREMENT_INSTANCES:
-                                minimum, maximum = _measurement_range(myActionName, Item.conf)
+                            if measurement_range is not None:
+                                minimum, maximum, precision = measurement_range
                                 if Item.property.last_update_by.startswith('Init:'):
                                     raise MeasurementUnavailable(f'{myActionName} has not been updated')
                                 if (
@@ -678,7 +703,12 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
                                     or not minimum <= item_now <= maximum
                                 ):
                                     raise MeasurementUnavailable(f'Invalid {myActionName} value: {item_now!r}')
-                                myValue = round(item_now, 2)
+                                step = Fraction(str(precision))
+                                myValue = float(round(Fraction(item_now) / step) * step)
+                                if not minimum <= myValue <= maximum:
+                                    raise MeasurementUnavailable(
+                                        f'Rounded {myActionName} value out of range: {myValue!r}'
+                                    )
                             else:
                                 myValue = int(what_percentage(item_now, Item.alexa_range))
 

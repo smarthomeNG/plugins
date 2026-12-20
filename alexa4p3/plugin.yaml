@@ -209,6 +209,13 @@ item_attributes:
             de: 'Obergrenze in Watt für ReportPower'
             en: 'Maximum value in watts for ReportPower'
 
+    alexa_power_precision:
+        type: num
+        mandatory: False
+        description:
+            de: 'Schrittweite in Watt für ReportPower, Standardwert 0,01'
+            en: 'Step size in watts for ReportPower, default 0.01'
+
     alexa_item_turn_on:
         type: str
         mandatory: False
