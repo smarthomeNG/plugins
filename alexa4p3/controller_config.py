@@ -60,7 +60,8 @@ def controller_items(action: AlexaAction, directive: dict[str, Any], attribute: 
                 if name == action.name:
                     items.append(item)
     fields = ('instance', 'capabilityResources', 'configuration', 'semantics')
-    if configs and any(any(config.get(field) != configs[0].get(field) for field in fields) for config in configs[1:]):
+    settings = [{field: config[field] for field in fields if field in config} for config in configs]
+    if settings and any(config != settings[0] for config in settings[1:]):
         raise ValueError(f'Conflicting configuration for controller instance {instance}')
     if not items:
         raise ValueError(f'No item configured for controller instance {instance}')

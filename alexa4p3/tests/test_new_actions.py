@@ -1,3 +1,4 @@
+from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -107,6 +108,36 @@ def test_speaker_directives_and_report_state_use_alexa_payload():
     properties = {(p['namespace'], p['name']): p['value'] for p in report['context']['properties']}
     assert properties[('Alexa.Speaker', 'volume')] == 20
     assert properties[('Alexa.Speaker', 'muted')] is False
+
+
+def test_report_state_skips_playback_actions_without_properties():
+    playback = MockItem(0, 'test.tv.playback')
+    playback._name = 'playback'
+    playback.conf = {'alexa_actions': 'Play Stop'}
+    power = MockItem(1, 'test.tv.power')
+    power._name = 'power'
+    power.conf = {'alexa_actions': 'TurnOn'}
+    device = AlexaDevice('tv')
+    device.register('Play', playback)
+    device.register('Stop', playback)
+    device.register('TurnOn', power)
+    devices = AlexaDevices()
+    devices.put(device)
+    handler = AlexaRequestHandler.__new__(AlexaRequestHandler)
+    handler.devices = devices
+    handler.logger = Mock()
+    handler._proto = Mock()
+    handler.actions = AlexaActions(None, handler.logger, devices, handler._proto)
+
+    report = handler.p3_ReportState(
+        {'header': {'name': 'ReportState', 'namespace': 'Alexa'}, 'endpoint': {'endpointId': 'tv'}}
+    )
+
+    properties = {(prop['namespace'], prop['name']): prop['value'] for prop in report['context']['properties']}
+    assert properties[('Alexa.PowerController', 'powerState')] == 'ON'
+    assert ('Alexa.EndpointHealth', 'connectivity') in properties
+    assert not any(namespace.startswith('Alexa.Playback') for namespace, _ in properties)
+    assert all(name for _, name in properties)
 
 
 def test_select_input_sets_payload_value():
@@ -273,6 +304,75 @@ def test_conflicting_controller_configs_are_not_discovered_or_executed():
 
 
 @pytest.mark.parametrize('kind', ['mode', 'toggle'])
+@pytest.mark.parametrize('difference', ['resources', 'optional_field'])
+def test_report_state_excludes_conflicting_controller_instances(kind, difference):
+    resources = {'friendlyNames': [{'@type': 'asset', 'value': {'assetId': 'Alexa.Setting.Mode'}}]}
+    if kind == 'mode':
+        namespace, attribute = 'Alexa.ModeController', 'alexa_mode_config'
+        action, other_action, directive_name = 'SetMode', 'AdjustMode', 'SetMode'
+        value, payload = 'Speed.Low', {'mode': 'Speed.High'}
+        config = {
+            'instance': 'Fan.Conflict',
+            'capabilityResources': resources,
+            'configuration': {
+                'ordered': True,
+                'supportedModes': [
+                    {'value': 'Speed.Low', 'modeResources': resources},
+                    {'value': 'Speed.High', 'modeResources': resources},
+                ],
+            },
+        }
+    else:
+        namespace, attribute = 'Alexa.ToggleController', 'alexa_toggle_config'
+        action, other_action, directive_name = 'TurnToggleOn', 'TurnToggleOff', 'TurnOn'
+        value, payload = False, {}
+        config = {'instance': 'Fan.Conflict', 'capabilityResources': resources}
+    conflicting = deepcopy(config)
+    if difference == 'resources':
+        conflicting['capabilityResources'] = {
+            'friendlyNames': [{'@type': 'asset', 'value': {'assetId': 'Alexa.Setting.Oscillate'}}]
+        }
+    else:
+        conflicting['semantics'] = None
+    separate = deepcopy(config)
+    separate['instance'] = 'Fan.Valid'
+
+    device = AlexaDevice('fan')
+    device.name, device.description, device.icon = 'Fan', 'Fan', ['FAN']
+    for path, name, item_config in (
+        ('first', action, config),
+        ('second', other_action, conflicting),
+        ('valid', action, separate),
+    ):
+        item = MockItem(value, f'test.fan.{path}')
+        item._name = path
+        item.conf = {'alexa_actions': name, attribute: item_config}
+        device.register(name, item)
+    devices = AlexaDevices()
+    devices.put(device)
+    logger, proto = Mock(), Mock()
+    handler = AlexaRequestHandler.__new__(AlexaRequestHandler)
+    handler.devices = devices
+    handler.actions = AlexaActions(None, logger, devices, proto)
+    handler.logger = logger
+    handler._proto = proto
+    handler.respond = Mock()
+
+    capabilities = handler.p3_discover_appliances()['event']['payload']['endpoints'][0]['capabilities']
+    assert {c['instance'] for c in capabilities if c['interface'] == namespace} == {'Fan.Valid'}
+    report = handler.p3_ReportState(
+        {'header': {'name': 'ReportState', 'namespace': 'Alexa'}, 'endpoint': {'endpointId': 'fan'}}
+    )
+    properties = [p for p in report['context']['properties'] if p['namespace'] == namespace]
+    assert [p['instance'] for p in properties] == ['Fan.Valid']
+
+    header = {'namespace': namespace, 'name': directive_name, 'instance': 'Fan.Conflict', 'payloadVersion': '3'}
+    directive = {'header': header, 'endpoint': {'endpointId': 'fan'}, 'payload': payload}
+    handler.p3_handle_control(header, payload, directive)
+    assert handler.respond.call_args.args[0]['event']['header']['name'] == 'ErrorResponse'
+
+
+@pytest.mark.parametrize('kind', ['mode', 'toggle'])
 @pytest.mark.parametrize('same_action', [True, False])
 @pytest.mark.parametrize('missing_config', [True, False])
 def test_invalid_sibling_does_not_block_discovered_controller(kind, same_action, missing_config):
@@ -323,6 +423,10 @@ def test_invalid_sibling_does_not_block_discovered_controller(kind, same_action,
 
     capabilities = handler.p3_discover_appliances()['event']['payload']['endpoints'][0]['capabilities']
     assert any(c['interface'] == namespace and c.get('instance') == instance for c in capabilities)
+    report = handler.p3_ReportState(
+        {'header': {'name': 'ReportState', 'namespace': 'Alexa'}, 'endpoint': {'endpointId': 'fan'}}
+    )
+    assert [p['instance'] for p in report['context']['properties'] if p['namespace'] == namespace] == [instance]
     logger.reset_mock()
     header = {'namespace': namespace, 'name': directive_name, 'instance': instance, 'payloadVersion': '3'}
     directive = {'header': header, 'endpoint': {'endpointId': 'fan'}, 'payload': payload}

@@ -14,7 +14,7 @@ from datetime import datetime
 import colorsys
 
 from . import p3_tools as p3tools
-from .controller_config import controller_config
+from .controller_config import controller_config, controller_items
 
 
 ALEXA_Range_Controller = {}
@@ -544,6 +544,7 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
         differentNameSpace = ''
         myValue = None
         alreadyReportedControllers = set()
+        valid_controllers = {}
         # walk over all Items examp..: Item: OG.Flur.Spots.dimmen / Item: OG.Flur.Spots
         for Item in myItems:
             msg = ''
@@ -553,6 +554,8 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
             for myActionName in action_names:
                 try:
                     myAction = self.actions.by_name(myActionName)
+                    if not myAction.response_type:
+                        continue
                     differentNameSpace = ''
                     # all informations colletec (Namespace, ResponseTyp, .....
                     # check if capabilitie is alredy in
@@ -565,6 +568,20 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
                             else 'alexa_toggle_config'
                         )
                         instance = controller_config(Item, attribute)['instance']
+                        controller_key = (myAction.namespace, instance)
+                        if controller_key not in valid_controllers:
+                            try:
+                                controller_items(
+                                    myAction,
+                                    {'header': {'instance': instance}, 'endpoint': {'endpointId': device_id}},
+                                    attribute,
+                                )
+                            except ValueError:
+                                valid_controllers[controller_key] = False
+                                raise
+                            valid_controllers[controller_key] = True
+                        if not valid_controllers[controller_key]:
+                            continue
                     property_key = (myAction.namespace, myAction.response_type, instance)
                     if property_key not in alreadyReportedControllers:
                         myValue = None
@@ -747,12 +764,6 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
                                     print(err)
 
                             myValue = {'hue': myHSB[0], 'saturation': myHSB[1], 'brightness': myHSB[2]}
-                        elif myAction.namespace == 'Alexa.PlaybackController':
-                            msg = "calculating Value for Controller'{}' - Item : {} ".format(
-                                Item.property.name, myAction.namespace
-                            )
-                            differentNameSpace = 'Alexa.PlaybackStateReporter'
-                            myValue = {'state': 'PLAYING'}
                         if differentNameSpace == '':
                             differentNameSpace = myAction.namespace
 
