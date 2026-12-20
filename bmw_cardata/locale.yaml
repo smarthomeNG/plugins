@@ -25,6 +25,10 @@ plugin_translations:
         fr: "Définissez l'identifiant client et le VIN dans la configuration du plugin."
     'CarData Items': {'de': '=', 'en': 'CarData items', 'fr': 'Items CarData'}
     'Items aktualisieren': {'de': '=', 'en': 'Refresh items', 'fr': 'Actualiser les items'}
+    'Automatische Aktualisierung alle 5 Sekunden':
+        de: '='
+        en: 'Automatic refresh every 5 seconds'
+        fr: 'Actualisation automatique toutes les 5 secondes'
     'Items werden geladen...': {'de': '=', 'en': 'Loading items...', 'fr': 'Chargement des items...'}
     'Aktualisierung der Items fehlgeschlagen. Bitte erneut versuchen.':
         de: '='
