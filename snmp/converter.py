@@ -54,6 +54,7 @@ PRINTER_ERROR_BITS = (
 )
 
 _NUMBER_WITH_UNIT = re.compile(r'^\s*([-+]?(?:\d+(?:[.,]\d+)?|[.,]\d+)(?:[eE][-+]?\d+)?)\s*([%°µA-Za-z]\S*(?:\s.*)?)?$')
+_INTEGER = re.compile(r'[-+]?\d+')
 _HEX_TEXT = re.compile(r'^(?:[0-9a-fA-F]{2}[\s:.-]?)+$')
 _PADDING = '\x00' + string.whitespace
 
@@ -108,15 +109,18 @@ def _number(value: Any) -> int | float:
     match = _NUMBER_WITH_UNIT.match(text)
     if match is None:
         raise ConversionError(f'no number in {text!r}')
-    number = float(match.group(1).replace(',', '.'))
+    number_text = match.group(1).replace(',', '.')
     unit = (match.group(2) or '')[:1].lower()
+    if not unit and _INTEGER.fullmatch(number_text):
+        return int(number_text)
+    number = float(number_text)
     if unit in ('c', 'r'):
         return int(number)
     if unit == '%':
         return round(number / 100, 3)
     if unit in ('m', 'g', 't'):
         return round(number, 3)
-    if not unit and number.is_integer() and '.' not in match.group(1) and ',' not in match.group(1):
+    if not unit and number.is_integer() and '.' not in number_text:
         return int(number)
     return round(number, 2)
 

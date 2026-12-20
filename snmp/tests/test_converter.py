@@ -47,6 +47,14 @@ def test_value_with_exponent_or_without_leading_digit(raw, expected):
     assert convert(OctetString(raw), 'value') == expected
 
 
+@pytest.mark.parametrize('raw', [b'9007199254740993', b'-9007199254740993', b'18446744073709551615'])
+def test_value_keeps_large_integer_text_exact(raw):
+    result = convert(OctetString(raw), 'value')
+
+    assert isinstance(result, int)
+    assert result == int(raw)
+
+
 @pytest.mark.parametrize('value', [OctetString(b'abc'), OctetString(b''), IpAddress(ipaddress.IPv4Address('10.0.0.1'))])
 def test_value_without_number_raises(value):
     with pytest.raises(ConversionError):
