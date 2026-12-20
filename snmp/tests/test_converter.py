@@ -106,6 +106,12 @@ def test_ip_address(value, expected):
     assert convert(value, 'ip-address') == expected
 
 
+@pytest.mark.parametrize('raw', [b'2001:db8::ffff:1', b'fe80::12:3456:78'])
+def test_ip_address_text_of_16_characters(raw):
+    assert len(raw) == 16
+    assert convert(OctetString(raw), 'ip-address') == raw.decode()
+
+
 def test_ip_address_of_text_raises():
     with pytest.raises(ConversionError):
         convert(OctetString(b'printer'), 'ip-address')

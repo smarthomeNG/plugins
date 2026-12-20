@@ -153,12 +153,13 @@ def _mac_address(value: Any) -> str:
 def _ip_address(value: Any) -> str:
     if isinstance(value, (ipaddress.IPv4Address, ipaddress.IPv6Address)):
         return str(value)
-    if isinstance(value, bytes) and len(value) in (4, 16):
-        return str(ipaddress.ip_address(value))
     try:
         return str(ipaddress.ip_address(_string(value)))
     except ValueError:
-        raise ConversionError(f'{value!r} is no IP address') from None
+        pass
+    if isinstance(value, bytes) and len(value) in (4, 16):
+        return str(ipaddress.ip_address(value))
+    raise ConversionError(f'{value!r} is no IP address')
 
 
 def error_state_names(raw: bytes) -> list[str]:

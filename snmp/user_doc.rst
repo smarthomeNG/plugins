@@ -98,7 +98,7 @@ Legt fest, wie der Wert der OID umgewandelt wird. Ohne ``snmp_prop`` wird für I
    * - ``mac-address``
      - MAC-Adresse in der Form ``aa:bb:cc:dd:ee:ff``.
    * - ``ip-address``
-     - IP-Adresse, aus dem SNMP-Typ IpAddress oder aus 4 bzw. 16 Bytes.
+     - IP-Adresse, aus dem SNMP-Typ IpAddress, aus Text (z.B. ``192.168.2.94``) oder aus 4 bzw. 16 Bytes.
    * - ``error-state``
      - Fehlerzustand eines Druckers (``hrPrinterDetectedErrorState``, RFC 3805). Bei einem Item vom Typ
        ``str`` die Namen der gemeldeten Fehler, durch Komma getrennt (z.B. ``lowToner, doorOpen``), leer ohne
