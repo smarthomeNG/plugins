@@ -1,5 +1,6 @@
 import json
 from datetime import datetime, timedelta, timezone
+from html import unescape
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,6 +12,7 @@ import pytest
 from jinja2 import Environment, FileSystemLoader
 
 from lib import shyaml, translation
+from lib.item.item import Item
 from plugins.bmw_cardata import BmwCarData, CarDataError
 from plugins.bmw_cardata.webif import WebInterface
 from tests.mock.core import MockSmartHome
@@ -133,6 +135,7 @@ def test_index_renders_with_status_and_setup_instructions(webif):
     assert 'id="bmw-items-error"' in html
     assert 'bodytab_2' in html
     assert 'bmw-description-modal' not in html
+    assert '<th>Item-Typ</th>' in html
     assert '<th>Beschreibung</th>' in html
     assert cherrypy.response.headers['Cache-Control'] == 'no-store'
 
@@ -205,14 +208,23 @@ def test_webif_shows_registered_items_and_stream_updates(plugin, webif):
     assert [item['path'] for item in json.loads(webif.get_data_html())['items']] == ['bmw.battery']
 
 
+@pytest.mark.parametrize('item_type', ['bool', 'num', 'str', 'foo'])
+def test_webif_reports_actual_item_type(plugin, webif, item_type):
+    sh = plugin.get_sh()
+    item = Item(sh, sh, 'bmw.typed', {'type': item_type, 'bmw_cardata': 'vehicle.typed'})
+    plugin.parse_item(item)
+
+    assert json.loads(webif.get_data_html())['items'][0]['type'] == item_type
+
+
 @pytest.mark.parametrize(
     ('language', 'door_description', 'pressure_description'),
     [
-        ('de', 'Vordere Fahrertuer. Item: True = offen, False = geschlossen.', 'nicht als Zahl speicherbar'),
-        ('en', 'Front driver door. Item: True = open, False = closed.', 'cannot be stored as a number'),
+        ('de', 'Vordere Fahrertuer. BMW-Werte: true = offen, false = geschlossen.', 'nicht als Zahl speicherbar'),
+        ('en', 'Front driver door. BMW values: true = open, false = closed.', 'cannot be stored as a number'),
         (
             'fr',
-            'Porte avant conducteur. Item : True = ouverte, False = fermée.',
+            'Porte avant conducteur. Valeurs BMW : true = ouverte, false = fermée.',
             'ne peut pas être stocké comme nombre',
         ),
     ],
@@ -246,7 +258,7 @@ def test_webif_shows_received_door_value_and_description(plugin, webif):
 
     item = json.loads(webif.get_data_html())['items'][0]
     assert item['value'] == 'False'
-    assert 'False = geschlossen' in item['description']
+    assert 'false = geschlossen' in item['description']
 
 
 def test_webif_renders_french_interface_translations(webif):
@@ -267,6 +279,7 @@ def test_webif_renders_french_interface_translations(webif):
 
     assert 'Connexion BMW CarData' in html
     assert '<th>Descripteur</th>' in html
+    assert "<th>Type d'item</th>" in unescape(html)
     assert '<th>Valeur</th>' in html
     assert 'Ouvrir le catalogue BMW CarData' in html
     assert 'Items enregistrés' in html

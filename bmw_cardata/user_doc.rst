@@ -22,7 +22,7 @@ Die Seite zeigt den Verbindungsstatus sowie die konfigurierten CarData-Items
 mit ihren aktuellen Item-Werten und dem Zeitpunkt der letzten Item-Aktualisierung.
 Im Kopfbereich stehen der Stream-Status, die VIN, die Anzahl registrierter
 Items und die verwendete Uebertragung.
-Die Item-Liste befindet sich auf einem eigenen Reiter und zeigt die Beschreibung
+Die Item-Liste befindet sich auf einem eigenen Reiter und zeigt den Item-Typ und die Beschreibung
 in der konfigurierten SmartHomeNG-Sprache, sofern sie vorhanden ist.
 Der Aktualisieren-Knopf liest die aktuellen SmartHomeNG-Itemwerte erneut;
 er fordert keine neuen Fahrzeugdaten bei BMW an.

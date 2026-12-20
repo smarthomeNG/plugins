@@ -85,9 +85,9 @@ item_structs:
             alarm_active:
                 type: bool
                 bmw_cardata: vehicle.vehicle.antiTheftAlarmSystem.alarm.isOn
-                bmw_cardata_description_de: 'Status des ausgeloesten Diebstahlalarms. BMW-Werte: true, false; Item: True, False.'
-                bmw_cardata_description_en: 'Triggered anti-theft alarm status. BMW values: true, false; item: True, False.'
-                bmw_cardata_description_fr: "État de l'alarme antivol déclenchée. Valeurs BMW : true, false ; item : True, False."
+                bmw_cardata_description_de: 'Status des ausgeloesten Diebstahlalarms. BMW-Werte: true, false.'
+                bmw_cardata_description_en: 'Triggered anti-theft alarm status. BMW values: true, false.'
+                bmw_cardata_description_fr: "État de l'alarme antivol déclenchée. Valeurs BMW : true, false."
         lights:
             is_running_on:
                 type: str
@@ -176,15 +176,15 @@ item_structs:
             port_is_plugged:
                 type: bool
                 bmw_cardata: vehicle.powertrain.tractionBattery.charging.port.anyPosition.isPlugged
-                bmw_cardata_description_de: 'Ladekabel angeschlossen. BMW-Werte: true, false; Item: True, False.'
-                bmw_cardata_description_en: 'Charging cable plugged in. BMW values: true, false; item: True, False.'
-                bmw_cardata_description_fr: 'Câble de charge branché. Valeurs BMW : true, false ; item : True, False.'
+                bmw_cardata_description_de: 'Ladekabel angeschlossen. BMW-Werte: true, false.'
+                bmw_cardata_description_en: 'Charging cable plugged in. BMW values: true, false.'
+                bmw_cardata_description_fr: 'Câble de charge branché. Valeurs BMW : true, false.'
             port_flap_is_open:
                 type: bool
                 bmw_cardata: vehicle.powertrain.tractionBattery.charging.port.anyPosition.flap.isOpen
-                bmw_cardata_description_de: 'Ladeklappe offen. BMW-Werte: true, false; Item: True, False.'
-                bmw_cardata_description_en: 'Charging port flap open. BMW values: true, false; item: True, False.'
-                bmw_cardata_description_fr: 'Trappe de charge ouverte. Valeurs BMW : true, false ; item : True, False.'
+                bmw_cardata_description_de: 'Ladeklappe offen. BMW-Werte: true, false.'
+                bmw_cardata_description_en: 'Charging port flap open. BMW values: true, false.'
+                bmw_cardata_description_fr: 'Trappe de charge ouverte. Valeurs BMW : true, false.'
             grid_energy_total:
                 type: num
                 bmw_cardata: vehicle.drivetrain.electricEngine.charging.consumptionOverLifeTime.overall.gridEnergy
@@ -269,45 +269,45 @@ item_structs:
             front_driver:
                 type: bool
                 bmw_cardata: vehicle.cabin.door.row1.driver.isOpen
-                bmw_cardata_description_de: 'Vordere Fahrertuer. Item: True = offen, False = geschlossen.'
-                bmw_cardata_description_en: 'Front driver door. Item: True = open, False = closed.'
-                bmw_cardata_description_fr: 'Porte avant conducteur. Item : True = ouverte, False = fermée.'
+                bmw_cardata_description_de: 'Vordere Fahrertuer. BMW-Werte: true = offen, false = geschlossen.'
+                bmw_cardata_description_en: 'Front driver door. BMW values: true = open, false = closed.'
+                bmw_cardata_description_fr: 'Porte avant conducteur. Valeurs BMW : true = ouverte, false = fermée.'
             front_passenger:
                 type: bool
                 bmw_cardata: vehicle.cabin.door.row1.passenger.isOpen
-                bmw_cardata_description_de: 'Vordere Beifahrertuer. Item: True = offen, False = geschlossen.'
-                bmw_cardata_description_en: 'Front passenger door. Item: True = open, False = closed.'
-                bmw_cardata_description_fr: 'Porte avant passager. Item : True = ouverte, False = fermée.'
+                bmw_cardata_description_de: 'Vordere Beifahrertuer. BMW-Werte: true = offen, false = geschlossen.'
+                bmw_cardata_description_en: 'Front passenger door. BMW values: true = open, false = closed.'
+                bmw_cardata_description_fr: 'Porte avant passager. Valeurs BMW : true = ouverte, false = fermée.'
             rear_driver:
                 type: bool
                 bmw_cardata: vehicle.cabin.door.row2.driver.isOpen
-                bmw_cardata_description_de: 'Hintere Fahrertuer. Item: True = offen, False = geschlossen.'
-                bmw_cardata_description_en: 'Rear driver-side door. Item: True = open, False = closed.'
-                bmw_cardata_description_fr: 'Porte arrière côté conducteur. Item : True = ouverte, False = fermée.'
+                bmw_cardata_description_de: 'Hintere Fahrertuer. BMW-Werte: true = offen, false = geschlossen.'
+                bmw_cardata_description_en: 'Rear driver-side door. BMW values: true = open, false = closed.'
+                bmw_cardata_description_fr: 'Porte arrière côté conducteur. Valeurs BMW : true = ouverte, false = fermée.'
             rear_passenger:
                 type: bool
                 bmw_cardata: vehicle.cabin.door.row2.passenger.isOpen
-                bmw_cardata_description_de: 'Hintere Beifahrertuer. Item: True = offen, False = geschlossen.'
-                bmw_cardata_description_en: 'Rear passenger-side door. Item: True = open, False = closed.'
-                bmw_cardata_description_fr: 'Porte arrière côté passager. Item : True = ouverte, False = fermée.'
+                bmw_cardata_description_de: 'Hintere Beifahrertuer. BMW-Werte: true = offen, false = geschlossen.'
+                bmw_cardata_description_en: 'Rear passenger-side door. BMW values: true = open, false = closed.'
+                bmw_cardata_description_fr: 'Porte arrière côté passager. Valeurs BMW : true = ouverte, false = fermée.'
             hood:
                 type: bool
                 bmw_cardata: vehicle.body.hood.isOpen
-                bmw_cardata_description_de: 'Motorhaube. Item: True = offen, False = geschlossen.'
-                bmw_cardata_description_en: 'Hood status. Item: True = open, False = closed.'
-                bmw_cardata_description_fr: 'État du capot. Item : True = ouvert, False = fermé.'
+                bmw_cardata_description_de: 'Motorhaube. BMW-Werte: true = offen, false = geschlossen.'
+                bmw_cardata_description_en: 'Hood status. BMW values: true = open, false = closed.'
+                bmw_cardata_description_fr: 'État du capot. Valeurs BMW : true = ouvert, false = fermé.'
             trunk:
                 type: bool
                 bmw_cardata: vehicle.body.trunk.isOpen
-                bmw_cardata_description_de: 'Kofferraumklappe. Item: True = offen, False = geschlossen.'
-                bmw_cardata_description_en: 'Trunk lid status. Item: True = open, False = closed.'
-                bmw_cardata_description_fr: 'État du coffre. Item : True = ouvert, False = fermé.'
+                bmw_cardata_description_de: 'Kofferraumklappe. BMW-Werte: true = offen, false = geschlossen.'
+                bmw_cardata_description_en: 'Trunk lid status. BMW values: true = open, false = closed.'
+                bmw_cardata_description_fr: 'État du coffre. Valeurs BMW : true = ouvert, false = fermé.'
             trunk_locked:
                 type: bool
                 bmw_cardata: vehicle.body.trunk.isLocked
-                bmw_cardata_description_de: 'Kofferraumklappe verriegelt. BMW-Werte: true, false; Item: True, False.'
-                bmw_cardata_description_en: 'Trunk lid locked. BMW values: true, false; item: True, False.'
-                bmw_cardata_description_fr: 'Coffre verrouillé. Valeurs BMW : true, false ; item : True, False.'
+                bmw_cardata_description_de: 'Kofferraumklappe verriegelt. BMW-Werte: true, false.'
+                bmw_cardata_description_en: 'Trunk lid locked. BMW values: true, false.'
+                bmw_cardata_description_fr: 'Coffre verrouillé. Valeurs BMW : true, false.'
         windows:
             front_driver:
                 type: str

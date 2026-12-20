@@ -37,6 +37,7 @@ plugin_translations:
         fr: 'Les valeurs actuelles des items sont affichées ; une valeur initiale ne provient pas nécessairement du véhicule.'
     'Keine CarData Items konfiguriert.': {'de': '=', 'en': 'No CarData items configured.', 'fr': 'Aucun item CarData configuré.'}
     'Item': {'de': '=', 'en': 'Item', 'fr': 'Item'}
+    'Item-Typ': {'de': '=', 'en': 'Item type', 'fr': "Type d'item"}
     'Deskriptor': {'de': '=', 'en': 'Descriptor', 'fr': 'Descripteur'}
     'Wert': {'de': '=', 'en': 'Value', 'fr': 'Valeur'}
     'Letzte Item-Aktualisierung': {'de': '=', 'en': 'Last item update', 'fr': "Dernière mise à jour de l'item"}

@@ -46,6 +46,7 @@ class WebInterface(SmartPluginWebIf):
         items = [
             {
                 'path': item.property.path,
+                'type': item.property.type,
                 'descriptor': self.plugin.get_iattr_value(item.conf, 'bmw_cardata'),
                 'value': None if (value := item()) is None else str(value),
                 'last_update': item.last_update().strftime('%d.%m.%Y %H:%M:%S'),

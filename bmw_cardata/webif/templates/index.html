@@ -92,6 +92,7 @@
       const row = document.createElement('tr');
       for (const value of [
         item.path,
+        item.type,
         item.description || {{ _('Keine Beschreibung verfügbar.') | tojson }},
         item.descriptor,
         item.value,
@@ -173,6 +174,7 @@
         <thead>
           <tr>
             <th>{{ _('Item') }}</th>
+            <th>{{ _('Item-Typ') }}</th>
             <th>{{ _('Beschreibung') }}</th>
             <th>{{ _('Deskriptor') }}</th>
             <th>{{ _('Wert') }}</th>
