@@ -53,7 +53,7 @@ PRINTER_ERROR_BITS = (
     'overduePreventMaint',
 )
 
-_NUMBER_WITH_UNIT = re.compile(r'^\s*([-+]?\d+(?:[.,]\d+)?)\s*([%°µA-Za-z]\S*(?:\s.*)?)?$')
+_NUMBER_WITH_UNIT = re.compile(r'^\s*([-+]?(?:\d+(?:[.,]\d+)?|[.,]\d+)(?:[eE][-+]?\d+)?)\s*([%°µA-Za-z]\S*(?:\s.*)?)?$')
 _HEX_TEXT = re.compile(r'^(?:[0-9a-fA-F]{2}[\s:.-]?)+$')
 _PADDING = '\x00' + string.whitespace
 

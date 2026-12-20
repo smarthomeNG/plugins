@@ -31,6 +31,22 @@ def test_value_gives_number(value, expected):
     assert convert(value, 'value') == expected
 
 
+@pytest.mark.parametrize(
+    ('raw', 'expected'),
+    [
+        (b'1e3', 1000),
+        (b'1.2e3', 1200),
+        (b'-1.5E2', -150),
+        (b'.5', 0.5),
+        (b',5 %', 0.005),
+        (b'1e3 RPM', 1000),
+        (b'5 EUR', 5),
+    ],
+)
+def test_value_with_exponent_or_without_leading_digit(raw, expected):
+    assert convert(OctetString(raw), 'value') == expected
+
+
 @pytest.mark.parametrize('value', [OctetString(b'abc'), OctetString(b''), IpAddress(ipaddress.IPv4Address('10.0.0.1'))])
 def test_value_without_number_raises(value):
     with pytest.raises(ConversionError):
