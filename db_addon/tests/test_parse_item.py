@@ -66,6 +66,30 @@ class TestParseItem(TestDatabaseBase):
         self.assertEqual({}, config)
         self.assertIn("Parameter 'func'=median of item", '\n'.join(logs.output))
 
+    def test_year_current_keeps_the_other_parameters(self):
+        config = self.parsed(
+            'main.str', 'wachstumsgradtage', db_addon_params='year=current, threshold=5, variant=1, result=month'
+        )
+
+        self.assertEqual(
+            {'year': 'current', 'threshold': 5, 'variant': 1, 'result': 'month'},
+            {k: v for k, v in config['query_params'].items() if k != 'ignore_value_list'},
+        )
+
+    def test_unparsable_params_ignore_the_item(self):
+        with self.assertLogs(self.addon.logger, 'WARNING') as logs:
+            config = self.parsed('main.str', 'wachstumsgradtage', db_addon_params='year=letztes, threshold=5')
+
+        self.assertEqual({}, config)
+        self.assertIn("db_addon_params='year=letztes, threshold=5' could not be parsed", '\n'.join(logs.output))
+
+    def test_invalid_variant_ignores_the_item(self):
+        with self.assertLogs(self.addon.logger, 'WARNING') as logs:
+            config = self.parsed('main.str', 'wachstumsgradtage', db_addon_params='variant=modifiziert')
+
+        self.assertEqual({}, config)
+        self.assertIn("Parameter 'variant'=modifiziert of item", '\n'.join(logs.output))
+
     def test_missing_parameter_warning_names_the_missing_parameter(self):
         # an attribute of sub_cat 'onchange' whose timeframe does not translate
         unknown_timeframe = dict(ITEM_ATTRIBUTES['db_addon_fct']['verbrauch_heute'])

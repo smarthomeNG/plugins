@@ -475,11 +475,14 @@ class DatabaseAddOn(SmartPlugin):
             mandatory_params, optional_params, additional_params = item_attribute_dict['params']
 
             # get db_addon_params from item
-            db_addon_params = (
-                params_to_dict(self.get_iattr_value(item.conf, 'db_addon_params'))
-                or self.get_iattr_value(item.conf, 'db_addon_params_dict')
-                or {}
-            )
+            raw_db_addon_params = self.get_iattr_value(item.conf, 'db_addon_params')
+            db_addon_params = params_to_dict(raw_db_addon_params)
+            if raw_db_addon_params and db_addon_params is None:
+                self.logger.warning(
+                    f"Item '{item.property.path}' with {db_addon_fct=} ignored, since db_addon_params={raw_db_addon_params!r} could not be parsed."
+                )
+                return None
+            db_addon_params = db_addon_params or self.get_iattr_value(item.conf, 'db_addon_params_dict') or {}
 
             # check if all required params are given
             if not all(param in db_addon_params for param in mandatory_params):
@@ -511,7 +514,7 @@ class DatabaseAddOn(SmartPlugin):
                 )
                 return None
 
-            for param in ['start', 'end', 'threshold']:
+            for param in ['start', 'end', 'threshold', 'variant']:
                 if param in new_db_addon_params:
                     new_value = to_int(new_db_addon_params[param])
                     if new_value is None:
@@ -3484,6 +3487,8 @@ def params_to_dict(string: str) -> Union[Dict[str, Union[str, int]], None]:
         'month': int,
     }
     for key, value in res_dict.items():
+        if key == 'year' and value == 'current':
+            continue
         if key in known_keys and not isinstance(value, known_keys[key]):
             return None
 
