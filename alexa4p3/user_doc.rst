@@ -154,6 +154,11 @@ Alexa-Geräte, etwa „Solaranlage“ und „Netzbilanz“. Bei mehrfach zugeord
 Leistungsgrenzen wird die betreffende Messung nicht bekanntgegeben oder gemeldet; andere gültige
 Geräteeigenschaften bleiben verfügbar.
 
+Falls die Geräte-ID (``alexa_device``) mit der internen Mess-Instanz ``Battery.Charge`` oder
+``Power.Measurement`` übereinstimmt und das Gerät auch einen steuerbaren RangeController besitzt,
+verhindert das Plugin eine Überschneidung automatisch. Ändert sich dadurch die Mess-Instanz eines
+bestehenden Geräts, muss es in Alexa erneut gesucht werden.
+
 Für Lautstärke und andere Prozentwerte kann ``alexa_item_range`` den Zahlenbereich des Items
 festlegen. Bei Mute und Toggle legen ``alexa_item_turn_on`` und ``alexa_item_turn_off`` die
 Itemwerte für die Zustände fest. Für ``SelectInput`` muss ``alexa_inputs`` die unterstützten

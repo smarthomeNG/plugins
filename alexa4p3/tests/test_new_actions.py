@@ -582,6 +582,78 @@ def test_battery_level_and_writable_range_remain_separate():
     assert handler.respond.call_args.args[0]['event']['header']['name'] == 'ErrorResponse'
 
 
+@pytest.mark.parametrize('device_id', ['Battery.Charge', 'Power.Measurement'])
+@pytest.mark.parametrize(
+    'range_actions', [('SetRangeValue',), ('AdjustRangeValue',), ('SetRangeValue', 'AdjustRangeValue')]
+)
+def test_measurement_instance_does_not_collide_with_writable_range(device_id, range_actions):
+    register_shng_log_levels()
+    sh = MockSmartHome()
+    battery = Item(sh, sh.items, 'battery', {'type': 'num'}, items_instance=sh.items)
+    battery.conf['alexa_actions'] = 'ReportBatteryLevel'
+    battery(65, 'mqtt')
+    power = Item(sh, sh.items, 'power', {'type': 'num'}, items_instance=sh.items)
+    power.conf.update({'alexa_actions': 'ReportPower', 'alexa_power_min': -100, 'alexa_power_max': 30000})
+    power(-50, 'mqtt')
+    blind = MockItem(40, 'blind')
+    blind._name = 'blind'
+    blind.alexa_range = (0, 100)
+    blind.conf['alexa_actions'] = ' '.join(range_actions)
+    device = AlexaDevice(device_id)
+    device.name, device.description, device.icon = 'Blind', 'Blind', ['EXTERIOR_BLIND']
+    device.retrievable = True
+    device.register('ReportBatteryLevel', battery)
+    device.register('ReportPower', power)
+    for action in range_actions:
+        device.register(action, blind)
+    devices = AlexaDevices()
+    devices.put(device)
+    logger, proto = Mock(), Mock()
+    handler = AlexaRequestHandler.__new__(AlexaRequestHandler)
+    handler.devices, handler.actions, handler.logger, handler._proto = (
+        devices,
+        AlexaActions(sh, logger, devices, proto),
+        logger,
+        proto,
+    )
+    handler.respond = Mock()
+
+    capabilities = handler.p3_discover_appliances()['event']['payload']['endpoints'][0]['capabilities']
+    ranges = [c for c in capabilities if c['interface'] == 'Alexa.RangeController']
+    assert len(ranges) == len({c['instance'] for c in ranges}) == 3
+    measurements = {c['instance'] for c in ranges if c['properties'].get('nonControllable')}
+    assert len(measurements) == 2
+    assert device_id not in measurements
+    properties = handler.p3_ReportState(
+        {'header': {'name': 'ReportState', 'namespace': 'Alexa'}, 'endpoint': {'endpointId': device_id}}
+    )['context']['properties']
+    values = {p['instance']: p['value'] for p in properties if p['namespace'] == 'Alexa.RangeController'}
+    assert set(values) == measurements | {device_id}
+    assert values[device_id] == 40
+    assert sorted(values[instance] for instance in measurements) == [-50, 65]
+
+    for action, payload in [('SetRangeValue', {'rangeValue': 75}), ('AdjustRangeValue', {'rangeValueDelta': 5})]:
+        for instance in measurements | {device_id}:
+            header = {
+                'namespace': 'Alexa.RangeController',
+                'name': action,
+                'instance': instance,
+                'payloadVersion': '3',
+                'messageId': 'message',
+            }
+            handler.p3_handle_control(
+                header, payload, {'header': header, 'endpoint': {'endpointId': device_id}, 'payload': payload}
+            )
+            expected = 'Response' if instance == device_id and action in range_actions else 'ErrorResponse'
+            assert handler.respond.call_args.args[0]['event']['header']['name'] == expected
+    expected_blind = 75 if 'SetRangeValue' in range_actions else 40
+    if 'AdjustRangeValue' in range_actions:
+        expected_blind += 5
+    assert blind() == expected_blind
+    assert battery() == 65
+    assert power() == -50
+
+
 def test_set_volume_maps_percentage_to_item_range():
     item = MockItem(128)
     item.alexa_range = (0, 255)

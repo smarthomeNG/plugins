@@ -17,6 +17,7 @@ import colorsys
 
 from . import p3_tools as p3tools
 from .controller_config import controller_config, controller_items, input_controller_config
+from .device import AlexaDevice
 
 
 ALEXA_Range_Controller = {}
@@ -32,6 +33,13 @@ DEFAULT_MEASUREMENT_PRECISION = 0.01
 
 class MeasurementUnavailable(ValueError):
     """A measurement is unavailable or invalid."""
+
+
+def _measurement_instance(device: AlexaDevice, action_name: str) -> str:
+    instance = MEASUREMENT_INSTANCES[action_name]
+    if device.id == instance and any(device.supports_action(name) for name in ('SetRangeValue', 'AdjustRangeValue')):
+        return f'{instance}.Sensor'
+    return instance
 
 
 def _measurement_range(action_name: str, conf: dict, source_count: int) -> tuple[float, float, float]:
@@ -382,7 +390,7 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
                             )
                             continue
                         is_battery = myActionName == 'ReportBatteryLevel'
-                        instance = MEASUREMENT_INSTANCES[myActionName]
+                        instance = _measurement_instance(device, myActionName)
                         configuration: dict[str, object] = {
                             'supportedRange': {'minimumValue': minimum, 'maximumValue': maximum, 'precision': precision}
                         }
@@ -649,7 +657,7 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
                                 'Alexa: invalid %s configuration for %s: %s', myActionName, device_id, error
                             )
                             continue
-                        instance = MEASUREMENT_INSTANCES[myActionName]
+                        instance = _measurement_instance(AlexaItem, myActionName)
                     elif myAction.namespace == 'Alexa.RangeController':
                         instance = device_id
                     if myAction.namespace in ('Alexa.ModeController', 'Alexa.ToggleController'):
@@ -1035,8 +1043,8 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
                 ):
                     device = self.devices.get(device_id)
                     if any(
-                        header.get('instance') == instance and device.supports_action(name)
-                        for name, instance in MEASUREMENT_INSTANCES.items()
+                        header.get('instance') == _measurement_instance(device, name) and device.supports_action(name)
+                        for name in MEASUREMENT_INSTANCES
                     ) or not device.supports_action(action.name):
                         raise ValueError('Range controller is not controllable')
                 self._proto.addEntry('INFO   ', 'response Payload : {}'.format(json.dumps(mydirective)))
