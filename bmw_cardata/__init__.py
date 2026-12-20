@@ -237,13 +237,19 @@ class BmwCarData(SmartPlugin):
             self.logger.error('BMW MQTT connection refused: %s', result_code)
             client.disconnect()
             return
+        client.on_subscribe = self._on_subscribe
         result, _ = client.subscribe(f'{self._tokens["gcid"]}/{self._vin}')
         if result != mqtt.MQTT_ERR_SUCCESS:
             self.logger.error('BMW MQTT subscription failed: %s', result)
             client.disconnect()
-        else:
-            self.logger.info('Connected to BMW CarData stream')
-            self._set_web_status('connected')
+
+    def _on_subscribe(self, client, userdata, mid, granted_qos):
+        if not granted_qos or 0x80 in granted_qos:
+            self.logger.error('BMW MQTT subscription refused: %s', granted_qos)
+            client.disconnect()
+            return
+        self.logger.info('Connected to BMW CarData stream')
+        self._set_web_status('connected')
 
     def _on_message(self, client, userdata, message):
         if not self.alive:
