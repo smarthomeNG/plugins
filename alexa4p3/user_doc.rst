@@ -99,6 +99,8 @@ festlegen. Bei Mute und Toggle legen ``alexa_item_turn_on`` und ``alexa_item_tur
 Itemwerte für die Zustände fest. Für ``SelectInput`` muss ``alexa_inputs`` die unterstützten
 Alexa-Eingangsbezeichnungen enthalten, zum Beispiel ``['HDMI 1', 'HDMI 2']``. Channel- und
 Input-Werte werden direkt an das Item geschrieben; ``SkipChannels`` setzt numerische Sender voraus.
+Mehrere ``SelectInput``-Items eines Geräts müssen identische ``alexa_inputs``-Listen in gleicher
+Reihenfolge haben; andernfalls wird ``Alexa.InputController`` für das Gerät nicht bekanntgegeben.
 Für ``ChangeChannel`` werden Sendernummer und Rufzeichen unterstützt, nicht jedoch ausschließlich
 übermittelte Affiliate-Rufzeichen. Bei der Statusabfrage werden numerische Itemwerte als Sendernummer
 und andere Werte als Rufzeichen gemeldet.

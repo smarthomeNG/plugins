@@ -46,20 +46,22 @@ def controller_items(action: AlexaAction, directive: dict[str, Any], attribute: 
         raise ValueError('Controller instance must be a nonempty string')
     names = ('SetMode', 'AdjustMode') if attribute == 'alexa_mode_config' else ('TurnToggleOn', 'TurnToggleOff')
     device = action.devices.get(directive['endpoint']['endpointId'])
-    configs = [
-        controller_config(item, attribute)
-        for name in names
-        for item in device.items_for_action(name)
-        if controller_config(item, attribute)['instance'] == instance
-    ]
+    configs = []
+    items = []
+    for name in names:
+        for item in device.items_for_action(name):
+            try:
+                config = controller_config(item, attribute)
+            except ValueError as error:
+                action.logger.error('Alexa: invalid %s for %s: %s', attribute, item.property.path, error)
+                continue
+            if config['instance'] == instance:
+                configs.append(config)
+                if name == action.name:
+                    items.append(item)
     fields = ('instance', 'capabilityResources', 'configuration', 'semantics')
     if configs and any(any(config.get(field) != configs[0].get(field) for field in fields) for config in configs[1:]):
         raise ValueError(f'Conflicting configuration for controller instance {instance}')
-    items = [
-        item
-        for item in action.items(directive['endpoint']['endpointId'])
-        if controller_config(item, attribute)['instance'] == instance
-    ]
     if not items:
         raise ValueError(f'No item configured for controller instance {instance}')
     return items

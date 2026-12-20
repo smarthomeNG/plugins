@@ -133,6 +133,53 @@ def test_select_input_checks_all_items_before_writing():
     assert second() == 'HDMI 1'
 
 
+@pytest.mark.parametrize(
+    ('second_inputs', 'advertised'),
+    [(None, False), ([], False), (['HDMI 1', 2], False), (['HDMI 1'], False), (['HDMI 1', 'HDMI 2'], True)],
+)
+def test_input_discovery_requires_consistent_valid_lists(second_inputs, advertised):
+    first = MockItem('HDMI 1', 'test.tv.first')
+    first._name = 'first'
+    first.conf = {'alexa_actions': 'SelectInput', 'alexa_inputs': ['HDMI 1', 'HDMI 2']}
+    second = MockItem('HDMI 1', 'test.tv.second')
+    second._name = 'second'
+    second.conf = {'alexa_actions': 'SelectInput'}
+    if second_inputs is not None:
+        second.conf['alexa_inputs'] = second_inputs
+    power = MockItem(False, 'test.tv.power')
+    power._name = 'power'
+    power.conf = {'alexa_actions': 'TurnOn'}
+    device = AlexaDevice('tv')
+    device.name, device.description, device.icon = 'TV', 'TV', ['TV']
+    device.register('SelectInput', first)
+    device.register('SelectInput', second)
+    device.register('TurnOn', power)
+    devices = AlexaDevices()
+    devices.put(device)
+    logger, proto = Mock(), Mock()
+    handler = AlexaRequestHandler.__new__(AlexaRequestHandler)
+    handler.devices = devices
+    handler.actions = AlexaActions(None, logger, devices, proto)
+    handler.logger = logger
+    handler._proto = proto
+    handler.respond = Mock()
+
+    capabilities = handler.p3_discover_appliances()['event']['payload']['endpoints'][0]['capabilities']
+    input_capabilities = [cap for cap in capabilities if cap['interface'] == 'Alexa.InputController']
+    assert bool(input_capabilities) is advertised
+    assert any(cap['interface'] == 'Alexa.PowerController' for cap in capabilities)
+    if advertised:
+        assert input_capabilities[0]['inputs'] == [{'name': 'HDMI 1'}, {'name': 'HDMI 2'}]
+        header = {'namespace': 'Alexa.InputController', 'name': 'SelectInput', 'payloadVersion': '3'}
+        payload = {'input': 'HDMI 2'}
+        directive = {'header': header, 'endpoint': {'endpointId': 'tv'}, 'payload': payload}
+        handler.p3_handle_control(header, payload, directive)
+        assert first() == second() == 'HDMI 2'
+        assert handler.respond.call_args.args[0]['event']['header']['name'] == 'Response'
+    else:
+        logger.error.assert_called()
+
+
 def test_change_channel_accepts_channel_object():
     item = MockItem(1)
     action = make_action(p3_action.ChangeChannel, [item])
@@ -223,6 +270,68 @@ def test_conflicting_controller_configs_are_not_discovered_or_executed():
     assert first() is False
     assert second() is False
     assert handler.respond.call_args.args[0]['event']['header']['name'] == 'ErrorResponse'
+
+
+@pytest.mark.parametrize('kind', ['mode', 'toggle'])
+@pytest.mark.parametrize('same_action', [True, False])
+@pytest.mark.parametrize('missing_config', [True, False])
+def test_invalid_sibling_does_not_block_discovered_controller(kind, same_action, missing_config):
+    resources = {'friendlyNames': [{'@type': 'asset', 'value': {'assetId': 'Alexa.Setting.Mode'}}]}
+    if kind == 'mode':
+        namespace, attribute, instance = 'Alexa.ModeController', 'alexa_mode_config', 'Fan.Speed'
+        action, other_action, directive_name = 'SetMode', 'AdjustMode', 'SetMode'
+        value, expected, payload = 'Speed.Low', 'Speed.High', {'mode': 'Speed.High'}
+        config = {
+            'instance': instance,
+            'capabilityResources': resources,
+            'configuration': {
+                'ordered': True,
+                'supportedModes': [
+                    {'value': 'Speed.Low', 'modeResources': resources},
+                    {'value': 'Speed.High', 'modeResources': resources},
+                ],
+            },
+        }
+    else:
+        namespace, attribute, instance = 'Alexa.ToggleController', 'alexa_toggle_config', 'Fan.Oscillate'
+        action, other_action, directive_name = 'TurnToggleOn', 'TurnToggleOff', 'TurnOn'
+        value, expected, payload = False, True, {}
+        config = {'instance': instance, 'capabilityResources': resources}
+
+    valid = MockItem(value, 'test.fan.valid')
+    valid._name = 'valid'
+    valid.conf = {'alexa_actions': action, attribute: config}
+    sibling = MockItem(value, 'test.fan.invalid')
+    sibling._name = 'invalid'
+    sibling_action = action if same_action else other_action
+    sibling.conf = {'alexa_actions': sibling_action}
+    if not missing_config:
+        sibling.conf[attribute] = {'instance': instance}
+    device = AlexaDevice('fan')
+    device.name, device.description, device.icon = 'Fan', 'Fan', ['FAN']
+    device.register(action, valid)
+    device.register(sibling_action, sibling)
+    devices = AlexaDevices()
+    devices.put(device)
+    logger, proto = Mock(), Mock()
+    handler = AlexaRequestHandler.__new__(AlexaRequestHandler)
+    handler.devices = devices
+    handler.actions = AlexaActions(None, logger, devices, proto)
+    handler.logger = logger
+    handler._proto = proto
+    handler.respond = Mock()
+
+    capabilities = handler.p3_discover_appliances()['event']['payload']['endpoints'][0]['capabilities']
+    assert any(c['interface'] == namespace and c.get('instance') == instance for c in capabilities)
+    logger.reset_mock()
+    header = {'namespace': namespace, 'name': directive_name, 'instance': instance, 'payloadVersion': '3'}
+    directive = {'header': header, 'endpoint': {'endpointId': 'fan'}, 'payload': payload}
+    handler.p3_handle_control(header, payload, directive)
+
+    assert valid() == expected
+    assert sibling() == value
+    assert handler.respond.call_args.args[0]['event']['header']['name'] == 'Response'
+    logger.error.assert_called()
 
 
 def test_generic_controller_discovery_dispatch_and_state():

@@ -315,6 +315,7 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
             controllers = {}
             conflicting_controllers = set()
             input_config = None
+            invalid_input_config = False
             myItems = device.backed_items()
             for Item in myItems:
                 # Get all  Actions for this item
@@ -368,13 +369,18 @@ class AlexaRequestHandler(BaseHTTPRequestHandler):
                             or not all(isinstance(value, str) and value for value in inputs)
                         ):
                             self.logger.error('Alexa: %s requires a nonempty alexa_inputs list', Item.property.path)
+                            invalid_input_config = True
                             continue
                         if input_config is not None and input_config != inputs:
                             self.logger.error('Alexa: conflicting alexa_inputs for %s', device.id)
+                            invalid_input_config = True
                             continue
                         input_config = inputs
                     myNameSpace.setdefault(myAction.namespace, set()).add(myAction.response_type)
                 # End - Check Namespaces
+
+            if invalid_input_config:
+                myNameSpace.pop('Alexa.InputController', None)
 
             if myNameSpace or controllers:
                 mycapabilities.extend(controllers.values())
