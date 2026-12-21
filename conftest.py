@@ -9,20 +9,44 @@ test_*.py-named file anywhere in a plugin (e.g. internal dev scripts like
 smartmeter/dlms_test.py), which can fail to import if its dependencies aren't installed,
 even though it was never meant to run under pytest.
 
+Plugins whose requirements.txt names packages missing from the environment are skipped and listed
+at the end of the run, so one missing package does not abort the tests of all other plugins. With
+CI set, or for plugins named in SHNG_TEST_REQUIRED_PLUGINS (space separated, set by the pre-push
+hook to the pushed plugins), they are only listed and their tests run.
+
 Also provides fixtures shared by several plugins' tests (``modbus_server``).
 """
 
 import asyncio
 import functools
+import importlib.metadata
+import os
 import pathlib
 import socket
+import sys
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
+from packaging.requirements import InvalidRequirement, Requirement
 
 PLUGINS_DIR = pathlib.Path(__file__).resolve().parent
+
+
+@dataclass
+class MissingPackages:
+    """Plugins with packages missing from the environment; values are the package names."""
+
+    skipped: dict[str, list[str]] = field(default_factory=dict)
+    collected: dict[str, list[str]] = field(default_factory=dict)
+
+
+_MISSING_PACKAGES = pytest.StashKey[MissingPackages]()
+
+
+def pytest_configure(config):
+    config.stash[_MISSING_PACKAGES] = MissingPackages()
 
 
 def _is_superseded(parts):
@@ -48,16 +72,81 @@ def _requirements_files():
     return Requirements_files(version=bin.shngversion.get_shng_version(), for_tests=True)
 
 
+def _is_plugin_dir(path: pathlib.Path) -> bool:
+    """Return True if path is the directory of a plugin in this repository."""
+    return path.is_dir() and path.parent.resolve() == PLUGINS_DIR and (path / 'plugin.yaml').is_file()
+
+
+def _plugin_dir_of(path: pathlib.Path) -> pathlib.Path | None:
+    """Return the directory of the plugin that path is or lies in, None outside of plugins."""
+    return next((directory for directory in (path, *path.parents) if _is_plugin_dir(directory)), None)
+
+
+def _is_installed(package: str) -> bool:
+    """Return True if any version of the package is installed."""
+    try:
+        importlib.metadata.version(package)
+    except importlib.metadata.PackageNotFoundError:
+        return False
+    return True
+
+
+@functools.cache
+def _missing_packages(plugin_dir: pathlib.Path) -> list[str]:
+    """
+    Return the packages of the plugin's requirements.txt that are not installed.
+
+    Requirements for other Python versions or platforms are ignored, as are lines that only pip
+    understands. An installed package counts as present whatever its version.
+    """
+    req_file = plugin_dir / 'requirements.txt'
+    if not req_file.is_file():
+        return []
+    missing = []
+    for line in req_file.read_text(encoding='utf-8').splitlines():
+        try:
+            req = Requirement(line.split('#')[0].strip())
+        except InvalidRequirement:
+            continue
+        if (req.marker is None or req.marker.evaluate()) and not _is_installed(req.name):
+            missing.append(req.name)
+    return missing
+
+
+def _skipped_for_missing_packages(plugin_dir: pathlib.Path, config: pytest.Config) -> bool:
+    """Record the plugin if it has tests and lacks packages; return True if its tests are to be skipped."""
+    missing = _missing_packages(plugin_dir)
+    if not missing or not any((plugin_dir / 'tests').glob('**/test_*.py')):
+        return False
+    required = os.environ.get('SHNG_TEST_REQUIRED_PLUGINS', '').split()
+    must_run = bool(os.environ.get('CI')) or plugin_dir.name in required
+    found = config.stash[_MISSING_PACKAGES]
+    (found.collected if must_run else found.skipped)[plugin_dir.name] = missing
+    return not must_run
+
+
+def pytest_terminal_summary(terminalreporter, config):
+    """List the plugins with missing packages and the commands that install them."""
+    found = config.stash[_MISSING_PACKAGES]
+    if not found.skipped and not found.collected:
+        return
+    terminalreporter.section('missing plugin requirements', yellow=True)
+    for label, plugins in (('NOT TESTED', found.skipped), ('MISSING PACKAGES', found.collected)):
+        for plugin, packages in sorted(plugins.items()):
+            terminalreporter.line(f'{label}: {plugin} (missing: {", ".join(packages)})', yellow=True)
+    terminalreporter.line('Install them from the SmartHomeNG directory:')
+    terminalreporter.line(f'  {sys.executable} tools/build_test_requirements.py')
+    terminalreporter.line(f'  {sys.executable} -m pip install -r requirements/test_plugins.txt')
+
+
 def _excluded_by_version_bounds(path):
     """
-    Return True if path is a plugin directory whose plugin.yaml sh_/py_ min/max version bounds
+    Return True if path, a plugin directory, has a plugin.yaml whose sh_/py_ min/max version bounds
     exclude the running SmartHomeNG or Python version.
 
     Uses the check that tools/build_test_requirements.py applies, so a plugin without installed
     requirements is not collected either. A plugin.yaml that cannot be loaded excludes nothing.
     """
-    if not path.is_dir() or path.parent.resolve() != PLUGINS_DIR or not (path / 'plugin.yaml').is_file():
-        return False
     use_it, reason = _requirements_files()._test_plugin_versions(str(path / 'requirements.txt'))
     return not use_it and reason != ''
 
@@ -93,7 +182,11 @@ def pytest_ignore_collect(collection_path, config):
         )
         return None if explicitly_requested else True
 
-    if _excluded_by_version_bounds(collection_path):
+    if _is_plugin_dir(collection_path) and _excluded_by_version_bounds(collection_path):
+        return True
+
+    plugin_dir = _plugin_dir_of(collection_path)
+    if plugin_dir is not None and _skipped_for_missing_packages(plugin_dir, config):
         return True
 
     if collection_path.is_file() and 'tests' not in parts:

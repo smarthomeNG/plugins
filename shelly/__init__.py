@@ -40,7 +40,7 @@ class Shelly(MqttPlugin):
     the update functions for the items
     """
 
-    PLUGIN_VERSION = '2.1.1'
+    PLUGIN_VERSION = '2.2.0'
 
     def __init__(self, sh):
         """
@@ -121,7 +121,8 @@ class Shelly(MqttPlugin):
 
         # Gen 1 API
         for shelly_id in list(self.shelly_devices):
-            # for Gen1 devices
+            if self.shelly_devices[shelly_id].get('gen') != '1':
+                continue
             topic = 'shellies/' + shelly_id + '/command'
             self.publish_topic(topic, 'update')
             # self.publish_topic(topic, 'announce')
@@ -192,7 +193,10 @@ class Shelly(MqttPlugin):
         )
         self.add_item(item, mapping=item_mapping, config_data_dict=config_data)
 
-        return self.update_item
+        if (shelly_group.startswith('switch:') and config_data['shelly_attr'] == 'output') or shelly_group.startswith(
+            ('color:', 'white:', 'light:')
+        ):
+            return self.update_item
 
     def parse_item_old(self, item):
         """
@@ -282,7 +286,11 @@ class Shelly(MqttPlugin):
                 payload_type = item.property.type  # should be bool
                 self.add_subscription(topic, payload_type, bool_values, item=item)
 
-            return self.update_item
+            if shelly_type not in ('shellyht', 'shellydw2', 'shellyflood', 'shellyplussmoke') and shelly_attr in (
+                'relay',
+                None,
+            ):
+                return self.update_item
 
     def parse_logic(self, logic):
         """
@@ -311,11 +319,12 @@ class Shelly(MqttPlugin):
             # code to execute if the plugin is not stopped
             # and only, if the item has not been changed by this this plugin:
             config_data = self.get_item_config(item)
-            try:
-                device_data = self.shelly_devices.get(config_data['shelly_id'], None)
-            except Exception:
+            device_data = self.shelly_devices.get(config_data.get('shelly_id'))
+            if device_data is None:
+                shelly_id = self.get_iattr_value(item.conf, 'shelly_id')
                 self.logger.warning(
-                    f'update_item: Exception occurred. Shelly ID not known yet. Cannot update item {item.id()}'
+                    f'Device with id {shelly_id} was not discovered yet '
+                    f'(for {item.property.path}, caller={caller}, source={source})'
                 )
                 return
 
@@ -1276,6 +1285,8 @@ class Shelly(MqttPlugin):
 
             elif property == 'charger':
                 self.update_items_from_status(shelly_id, 'sensor', property, sub_property)
+            elif property in ['flood', 'rain_sensor']:
+                self.update_items_from_status(shelly_id, 'sensor', property, sub_property, 'info')
             elif property == 'bat':
                 self.update_items_from_status(shelly_id, 'sensor', 'battery', sub_property['value'], 'info')
                 self.update_items_from_status(shelly_id, 'sensor', 'voltage', sub_property['voltage'], 'info')
@@ -1471,6 +1482,7 @@ class Shelly(MqttPlugin):
                 'vibration',
                 'lux',
                 'illumination',
+                'flood',
                 'battery',
                 'error',
                 'charger',
