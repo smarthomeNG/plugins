@@ -135,7 +135,7 @@ class AVM(SmartPlugin):
     Main class of the Plugin. Does all plugin specific stuff
     """
 
-    PLUGIN_VERSION = '2.2.8'
+    PLUGIN_VERSION = '2.2.9'
 
     # ToDo: FritzHome.handle_updated_item: implement 'saturation'
     # ToDo: FritzHome.handle_updated_item: implement 'unmapped_hue'
@@ -974,6 +974,8 @@ class FritzDevice:
         # call setting method
         cmd, args, wlan_index = _dispatcher[avm_data_type]
         self._set_fritz_device(cmd, args, wlan_index)
+        if avm_data_type == 'wlanconfig' and to_be_set_value:
+            self.set_wlan_time_remaining(index)
         if self.debug_log:
             self.logger.debug('Setting command successfully sent.')
 

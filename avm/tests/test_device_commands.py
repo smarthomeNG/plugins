@@ -90,6 +90,60 @@ class TestTr064Commands(unittest.TestCase):
 
         self.assertEqual(self.calls, [{'NewMACAddress': '00:11:22:33:44:55'}])
 
+    def test_enabling_wlan_refreshes_matching_guest_time(self):
+        switch = mock.Mock(return_value=True)
+        guest_time = mock.Mock()
+        other_guest_time = mock.Mock()
+        configs = {
+            switch: {'index': 3},
+            guest_time: {'index': 3, 'avm_data_type': 'wlan_guest_time_remaining'},
+            other_guest_time: {'index': 2, 'avm_data_type': 'wlan_guest_time_remaining'},
+        }
+        self.device._plugin_instance = SimpleNamespace(
+            get_item_config=configs.get,
+            get_tr064_items=lambda: [guest_time, other_guest_time],
+            get_fullname=lambda: 'avm',
+        )
+        service = SimpleNamespace(
+            SetEnable=lambda **kwargs: self.calls.append(('set', kwargs)),
+            X_AVM_DE_GetWLANExtInfo=lambda: self.calls.append(('poll',)) or {'NewX_AVM_DE_TimeRemain': 120},
+        )
+        self.device.client = SimpleNamespace(LANDevice=SimpleNamespace(WLANConfiguration={3: service}))
+        self.device._data_cache['LANDevice_WLANConfiguration_X_AVM_DE_GetWLANExtInfo_NewWLAN_3'] = {
+            'NewX_AVM_DE_TimeRemain': 10
+        }
+
+        self.device.handle_updated_item(switch, 'wlanconfig', 0)
+
+        self.assertEqual(self.calls, [('set', {'NewEnable': 1}), ('poll',)])
+        guest_time.assert_called_once_with(120, 'avm')
+        other_guest_time.assert_not_called()
+
+    def test_wlan_refresh_skips_missing_or_unavailable_guest_time(self):
+        switch = mock.Mock(return_value=True)
+        guest_time = mock.Mock()
+        configs = {switch: {'index': 3}, guest_time: {'index': 3, 'avm_data_type': 'wlan_guest_time_remaining'}}
+        items = []
+        self.device._plugin_instance = SimpleNamespace(
+            get_item_config=configs.get, get_tr064_items=lambda: items, get_fullname=lambda: 'avm'
+        )
+        service = SimpleNamespace(
+            SetEnable=lambda **kwargs: self.calls.append(('set', kwargs)),
+            X_AVM_DE_GetWLANExtInfo=lambda: self.calls.append(('poll',)) or {},
+        )
+        self.device.client = SimpleNamespace(LANDevice=SimpleNamespace(WLANConfiguration={3: service}))
+
+        self.device.handle_updated_item(switch, 'wlanconfig', 0)
+        items.append(guest_time)
+        self.device.handle_updated_item(switch, 'wlanconfig', 0)
+        switch.return_value = False
+        self.device.handle_updated_item(switch, 'wlanconfig', 0)
+
+        self.assertEqual(
+            self.calls, [('set', {'NewEnable': 1}), ('set', {'NewEnable': 1}), ('poll',), ('set', {'NewEnable': 0})]
+        )
+        guest_time.assert_not_called()
+
 
 class TestAhaRequests(unittest.TestCase):
     def setUp(self):
