@@ -10,13 +10,13 @@ import cherrypy
 from lib.model.smartplugin import SmartPluginWebIf
 
 if TYPE_CHECKING:
-    from .. import BmwCarData
+    from .. import CarData
 
 
 class WebInterface(SmartPluginWebIf):
     """Display the connection state, BMW device authorization and items."""
 
-    def __init__(self, webif_dir: str, plugin: BmwCarData) -> None:
+    def __init__(self, webif_dir: str, plugin: CarData) -> None:
         """Initialize the template environment for the plugin.
 
         :param webif_dir: Directory containing the web interface.
@@ -42,12 +42,12 @@ class WebInterface(SmartPluginWebIf):
         """
         cherrypy.response.headers['Content-Type'] = 'application/json'
         cherrypy.response.headers['Cache-Control'] = 'no-store'
-        description_attribute = f'bmw_cardata_description_{self.plugin.get_sh().get_defaultlanguage().lower()}'
+        description_attribute = f'cardata_description_{self.plugin.get_sh().get_defaultlanguage().lower()}'
         items = [
             {
                 'path': item.property.path,
                 'type': item.property.type,
-                'descriptor': self.plugin.get_iattr_value(item.conf, 'bmw_cardata'),
+                'descriptor': self.plugin.get_iattr_value(item.conf, 'cardata'),
                 'value': None if (value := item()) is None else str(value),
                 'last_update': item.last_update().strftime('%d.%m.%Y %H:%M:%S'),
                 'description': self.plugin.get_iattr_value(item.conf, description_attribute, ''),

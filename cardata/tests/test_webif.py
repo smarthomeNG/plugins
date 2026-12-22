@@ -13,8 +13,8 @@ from jinja2 import Environment, FileSystemLoader
 
 from lib import shyaml, translation
 from lib.item.item import Item
-from plugins.bmw_cardata import BmwCarData, CarDataError
-from plugins.bmw_cardata.webif import WebInterface
+from plugins.cardata import CarData, CarDataError
+from plugins.cardata.webif import WebInterface
 from tests.mock.core import MockSmartHome
 from tests.plugin_contract._mockitem import MockItem
 from tests.plugin_contract.base import make_plugin_instance
@@ -22,7 +22,7 @@ from tests.plugin_contract.base import make_plugin_instance
 
 @pytest.fixture
 def plugin():
-    return make_plugin_instance(BmwCarData, MockSmartHome(), {'client_id': 'test-client', 'vin': 'WBA12345678901234'})
+    return make_plugin_instance(CarData, MockSmartHome(), {'client_id': 'test-client', 'vin': 'WBA12345678901234'})
 
 
 @pytest.fixture
@@ -33,10 +33,7 @@ def webif(plugin):
     root = Path(__file__).resolve().parents[3]
     webif.tplenv = Environment(
         loader=FileSystemLoader(
-            [
-                root / 'plugins' / 'bmw_cardata' / 'webif' / 'templates',
-                root / 'modules' / 'http' / 'webif' / 'gtemplates',
-            ]
+            [root / 'plugins' / 'cardata' / 'webif' / 'templates', root / 'modules' / 'http' / 'webif' / 'gtemplates']
         ),
         autoescape=lambda name: name == 'index.html',
     )
@@ -141,7 +138,7 @@ def test_index_renders_with_status_and_setup_instructions(webif):
 
 
 def test_header_displays_vehicle_and_registered_item_count(plugin, webif):
-    plugin.parse_item(MockItem('bmw.door', {'bmw_cardata': 'vehicle.door'}))
+    plugin.parse_item(MockItem('bmw.door', {'cardata': 'vehicle.door'}))
     html = webif.index()
 
     assert '<td class="py-1" id="bmw-header-status">-</td>' in html
@@ -170,13 +167,9 @@ def test_index_links_to_localized_bmw_catalogue(plugin, webif, language, url):
 def test_webif_shows_registered_items_and_stream_updates(plugin, webif):
     door = MockItem(
         'bmw.door',
-        {
-            'bmw_cardata': 'vehicle.door',
-            'bmw_cardata_description_de': 'Tuerstatus',
-            'bmw_cardata_description_en': 'Door status',
-        },
+        {'cardata': 'vehicle.door', 'cardata_description_de': 'Tuerstatus', 'cardata_description_en': 'Door status'},
     )
-    battery = MockItem('bmw.battery', {'bmw_cardata': 'vehicle.battery'})
+    battery = MockItem('bmw.battery', {'cardata': 'vehicle.battery'})
     plugin.parse_item(door)
     plugin.parse_item(battery)
     updated = datetime(2026, 12, 20, 17, 38, 15, 123456, tzinfo=timezone(timedelta(hours=1)))
@@ -211,7 +204,7 @@ def test_webif_shows_registered_items_and_stream_updates(plugin, webif):
 @pytest.mark.parametrize('item_type', ['bool', 'num', 'str', 'foo'])
 def test_webif_reports_actual_item_type(plugin, webif, item_type):
     sh = plugin.get_sh()
-    item = Item(sh, sh, 'bmw.typed', {'type': item_type, 'bmw_cardata': 'vehicle.typed'})
+    item = Item(sh, sh, 'bmw.typed', {'type': item_type, 'cardata': 'vehicle.typed'})
     plugin.parse_item(item)
 
     assert json.loads(webif.get_data_html())['items'][0]['type'] == item_type
@@ -251,7 +244,7 @@ def test_webif_shows_received_door_value_and_description(plugin, webif):
     plugin.get_sh().set_defaultlanguage('de')
     plugin.alive = True
     message = SimpleNamespace(
-        payload=json.dumps({'vin': 'WBA12345678901234', 'data': {door['bmw_cardata']: {'value': False}}}).encode()
+        payload=json.dumps({'vin': 'WBA12345678901234', 'data': {door['cardata']: {'value': False}}}).encode()
     )
 
     plugin._on_message(None, None, message)
@@ -271,11 +264,11 @@ def test_webif_renders_french_interface_translations(webif):
         patch.object(translation, '_fallback_language_order', []),
     ):
         translation.load_translations(
-            'plugin', from_dir=str(Path('plugins') / 'bmw_cardata'), translation_id='bmw_cardata_test'
+            'plugin', from_dir=str(Path('plugins') / 'cardata'), translation_id='cardata_test'
         )
-        webif.tplenv.globals['_'] = lambda text: translation.translate(text, plugin_translations='bmw_cardata_test')
+        webif.tplenv.globals['_'] = lambda text: translation.translate(text, plugin_translations='cardata_test')
         html = webif.index()
-        assert translation.translate('Verbunden', plugin_translations='bmw_cardata_test') == 'Connecté'
+        assert translation.translate('Verbunden', plugin_translations='cardata_test') == 'Connecté'
 
     assert 'Connexion BMW CarData' in html
     assert '<th>Descripteur</th>' in html

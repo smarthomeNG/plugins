@@ -32,10 +32,10 @@ class CarDataError(Exception):
     """Report a CarData authentication or streaming error."""
 
 
-class BmwCarData(SmartPlugin):
+class CarData(SmartPlugin):
     """Expose BMW CarData stream descriptors as read-only items."""
 
-    PLUGIN_VERSION = '1.0.2'
+    PLUGIN_VERSION = '2.0.0'
     ALLOW_MULTIINSTANCE = False
 
     def __init__(self, sh=None, **kwargs):
@@ -74,7 +74,7 @@ class BmwCarData(SmartPlugin):
         self.alive = True
         self._stop_event.clear()
         self._set_web_status('starting')
-        self._thread = threading.Thread(target=self._worker, name='bmw_cardata')
+        self._thread = threading.Thread(target=self._worker, name='cardata')
         self._thread.start()
 
     def stop(self):
@@ -90,8 +90,8 @@ class BmwCarData(SmartPlugin):
 
     def parse_item(self, item):
         """Register an item for its BMW telemetry descriptor."""
-        if self.has_iattr(item.conf, 'bmw_cardata'):
-            descriptor = self.get_iattr_value(item.conf, 'bmw_cardata')
+        if self.has_iattr(item.conf, 'cardata'):
+            descriptor = self.get_iattr_value(item.conf, 'cardata')
             if not isinstance(descriptor, str) or not descriptor.startswith('vehicle.'):
                 self.logger.error('Invalid BMW CarData descriptor for item %s', item)
                 return

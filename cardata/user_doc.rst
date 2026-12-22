@@ -1,9 +1,23 @@
-bmw_cardata
-===========
+cardata
+========
 
 Das Plugin liest Fahrzeugdaten ueber den BMW CarData Stream und stellt sie
 als SmartHomeNG-Items bereit. Es sendet keine Fahrzeugbefehle. Die
 Verfuegbarkeit einzelner Werte haengt vom Fahrzeug und von BMW ab.
+
+Umstellung von bmw_cardata
+--------------------------
+
+In der Plugin-Konfiguration ``plugin_name: bmw_cardata`` durch
+``plugin_name: cardata`` ersetzen. In Item-Dateien ``bmw_cardata.vehicle``
+durch ``cardata.vehicle`` und die Attribute ``bmw_cardata`` sowie
+``bmw_cardata_description_de``, ``bmw_cardata_description_en`` und
+``bmw_cardata_description_fr`` durch die entsprechenden Namen mit
+``cardata`` ersetzen. Ein spezifischer Logger heisst nun ``plugins.cardata``.
+
+Die BMW-Freigabe ist erneut erforderlich. Die alte Token-Datei unter
+``var/plugin_data/bmw_cardata/tokens.json`` wird nicht uebernommen und bleibt
+unveraendert bestehen; sie enthaelt weiterhin ein Geheimnis.
 
 Voraussetzungen
 ---------------
@@ -37,7 +51,7 @@ werden; insbesondere sollte die HTTP-Authentifizierung aktiviert und die
 Verbindung abgesichert sein.
 
 Das Plugin speichert
-den erneuerbaren Zugangstoken unter ``var/plugin_data/bmw_cardata/tokens.json``.
+den erneuerbaren Zugangstoken unter ``var/plugin_data/cardata/tokens.json``.
 Diese Datei enthaelt ein Geheimnis und muss durch die Zugriffsrechte des
 Betriebssystems vor anderen Benutzern und Backups geschuetzt werden. Sie
 darf nicht veroeffentlicht werden.
@@ -54,8 +68,8 @@ Konfiguration
 
 .. code-block:: yaml
 
-    bmw_cardata:
-        plugin_name: bmw_cardata
+    cardata:
+        plugin_name: cardata
         client_id: '<CarData-Client-ID>'
         vin: '<Fahrzeug-Identifizierungsnummer>'
 
@@ -64,7 +78,7 @@ Die mitgelieferte Item-Struktur kann in einer Item-Datei eingebunden werden:
 .. code-block:: yaml
 
     bmw:
-        struct: bmw_cardata.vehicle
+        struct: cardata.vehicle
 
 Sie enthaelt unter anderem Bewegungsstatus, Kilometerstand, elektrische Reichweite, Batterie,
 Ladestatus, Inspektionstermin, Standort, Tueren, Fenster, Klimatisierung und Reifendruck. Die
@@ -87,7 +101,7 @@ Entfernungen, Hoehe und elektrischer Verbrauch koennen je nach Fahrzeug in
 unterschiedlichen Einheiten geliefert werden. ``charging.time_remaining_estimate``
 und ``charging.time_remaining`` bezeichnen unterschiedliche BMW-Deskriptoren.
 
-Jedes Item bezeichnet mit ``bmw_cardata`` einen im BMW-Portal aktivierten
+Jedes Item bezeichnet mit ``cardata`` einen im BMW-Portal aktivierten
 technischen Deskriptor. Der Wert wird unveraendert uebernommen; Typ und Einheit
 muessen zum gewaehlten Datenpunkt passen. Beispiel:
 
@@ -96,39 +110,39 @@ muessen zum gewaehlten Datenpunkt passen. Beispiel:
     bmw:
         odometer:
             type: num
-            bmw_cardata: vehicle.vehicle.travelledDistance
+            cardata: vehicle.vehicle.travelledDistance
         latitude:
             type: num
-            bmw_cardata: vehicle.cabin.infotainment.navigation.currentLocation.latitude
+            cardata: vehicle.cabin.infotainment.navigation.currentLocation.latitude
         longitude:
             type: num
-            bmw_cardata: vehicle.cabin.infotainment.navigation.currentLocation.longitude
+            cardata: vehicle.cabin.infotainment.navigation.currentLocation.longitude
         battery:
             type: num
-            bmw_cardata: vehicle.powertrain.electric.battery.stateOfCharge.displayed
+            cardata: vehicle.powertrain.electric.battery.stateOfCharge.displayed
         electric_range:
             type: num
-            bmw_cardata: vehicle.drivetrain.electricEngine.remainingElectricRange
+            cardata: vehicle.drivetrain.electricEngine.remainingElectricRange
         charging:
             type: str
-            bmw_cardata: vehicle.drivetrain.electricEngine.charging.status
+            cardata: vehicle.drivetrain.electricEngine.charging.status
         driver_door:
             type: bool
-            bmw_cardata: vehicle.cabin.door.row1.driver.isOpen
+            cardata: vehicle.cabin.door.row1.driver.isOpen
         driver_window:
             type: str
-            bmw_cardata: vehicle.cabin.window.row1.driver.status
+            cardata: vehicle.cabin.window.row1.driver.status
         climate:
             type: str
-            bmw_cardata: vehicle.cabin.hvac.preconditioning.status.comfortState
+            cardata: vehicle.cabin.hvac.preconditioning.status.comfortState
 
 Weitere Deskriptoren und ihre Einheiten stehen im
 `BMW CarData Katalog <https://www.bmw.de/de-de/mybmw/public/cardata-telematic-catalogue/>`_.
 Die Wertebereiche in den Struct-Beschreibungen stammen aus diesem Katalog;
 die tatsaechlich empfangenen Werte koennen davon abweichen.
 Fuer selbst konfigurierte Items koennen optionale Beschreibungen ueber die
-Attribute ``bmw_cardata_description_de``, ``bmw_cardata_description_en``
-und ``bmw_cardata_description_fr`` angegeben werden.
+Attribute ``cardata_description_de``, ``cardata_description_en``
+und ``cardata_description_fr`` angegeben werden.
 Werte wie ``INVALID`` oder Zustandscodes werden nicht in Boolean-Werte
 umgerechnet. Der ausgewaehlte Item-Typ muss die gelieferten Werte aufnehmen
 koennen.

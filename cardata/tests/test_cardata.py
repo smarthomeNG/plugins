@@ -12,7 +12,7 @@ import pytest
 from lib import shyaml
 from lib.config import add_struct_to_item_template
 from lib.item.item import Item
-from plugins.bmw_cardata import BmwCarData, CarDataError
+from plugins.cardata import CarData, CarDataError
 from tests.mock.core import MockSmartHome
 from tests.plugin_contract._mockitem import MockItem
 from tests.plugin_contract.base import BasePluginContractTest, make_plugin_instance
@@ -23,27 +23,39 @@ VIN = 'WBA12345678901234'
 PARAMETERS = {'client_id': 'test-client', 'vin': VIN}
 
 
-class TestBmwCarDataContract(BasePluginContractTest, YamlPluginContractTest):
-    PLUGIN_CLASS = BmwCarData
+class TestCarDataContract(BasePluginContractTest, YamlPluginContractTest):
+    PLUGIN_CLASS = CarData
     PLUGIN_INIT_PARAMS = PARAMETERS
-    ITEM_ATTR_SETS = [{'bmw_cardata': 'vehicle.vehicle.travelledDistance'}]
+    ITEM_ATTR_SETS = [{'cardata': 'vehicle.vehicle.travelledDistance'}]
 
 
 @pytest.fixture
 def plugin():
-    return make_plugin_instance(BmwCarData, MockSmartHome(), PARAMETERS)
+    return make_plugin_instance(CarData, MockSmartHome(), PARAMETERS)
+
+
+def test_renamed_plugin_requires_new_authorization(plugin, tmp_path):
+    old_token = tmp_path / 'plugin_data' / 'bmw_cardata' / 'tokens.json'
+    old_token.parent.mkdir(parents=True)
+    old_token.write_text(json.dumps({'client_id': 'test-client', 'refresh_token': 'old-token'}), encoding='utf-8')
+
+    with patch.object(plugin.get_sh(), 'get_vardir', return_value=str(tmp_path)):
+        assert plugin._token_path() == tmp_path / 'plugin_data' / 'cardata' / 'tokens.json'
+        assert plugin._load_tokens() is None
+
+    assert old_token.exists()
 
 
 def test_vehicle_struct_expands_and_stream_updates_its_items(plugin):
     metadata = shyaml.yaml_load(str(Path(__file__).parents[1] / 'plugin.yaml'), ordered=True)
     template = OrderedDict()
     add_struct_to_item_template(
-        'bmw', 'bmw_cardata.vehicle', template, {'bmw_cardata.vehicle': metadata['item_structs']['vehicle']}, ''
+        'bmw', 'cardata.vehicle', template, {'cardata.vehicle': metadata['item_structs']['vehicle']}, ''
     )
     vehicle = template['bmw']
 
     def item_definitions(node):
-        if 'bmw_cardata' in node:
+        if 'cardata' in node:
             yield node
         else:
             for value in node.values():
@@ -51,8 +63,8 @@ def test_vehicle_struct_expands_and_stream_updates_its_items(plugin):
 
     definitions = list(item_definitions(vehicle))
     assert definitions
-    assert all(item['bmw_cardata_description_de'] and item['bmw_cardata_description_en'] for item in definitions)
-    assert all(item['bmw_cardata_description_fr'] for item in definitions)
+    assert all(item['cardata_description_de'] and item['cardata_description_en'] for item in definitions)
+    assert all(item['cardata_description_fr'] for item in definitions)
     charge = MockItem('bmw.battery.state_of_charge', vehicle['battery']['state_of_charge'])
     door = Item(plugin.get_sh(), plugin.get_sh(), 'bmw.doors.front_driver', vehicle['doors']['front_driver'])
     inspection = MockItem('bmw.service.inspection_date_legal', vehicle['service']['inspection_date_legal'])
@@ -90,7 +102,7 @@ def test_motion_status_struct_receives_stream_values(plugin, status):
     metadata = shyaml.yaml_load(str(Path(__file__).parents[1] / 'plugin.yaml'), ordered=True)
     template = OrderedDict()
     add_struct_to_item_template(
-        'bmw', 'bmw_cardata.vehicle', template, {'bmw_cardata.vehicle': metadata['item_structs']['vehicle']}, ''
+        'bmw', 'cardata.vehicle', template, {'cardata.vehicle': metadata['item_structs']['vehicle']}, ''
     )
     definition = template['bmw']['is_moving']
     assert definition['type'] == 'str'
@@ -169,7 +181,7 @@ def test_additional_struct_items_receive_stream_values(plugin):
     metadata = shyaml.yaml_load(str(Path(__file__).parents[1] / 'plugin.yaml'), ordered=True)
     template = OrderedDict()
     add_struct_to_item_template(
-        'bmw', 'bmw_cardata.vehicle', template, {'bmw_cardata.vehicle': metadata['item_structs']['vehicle']}, ''
+        'bmw', 'cardata.vehicle', template, {'cardata.vehicle': metadata['item_structs']['vehicle']}, ''
     )
     sh = plugin.get_sh()
     items = {}
@@ -177,7 +189,7 @@ def test_additional_struct_items_receive_stream_values(plugin):
         definition = template['bmw']
         for segment in path.split('.'):
             definition = definition[segment]
-        assert definition['bmw_cardata'] == descriptor
+        assert definition['cardata'] == descriptor
         assert definition['type'] == item_type
         item = Item(sh, sh, f'bmw.{path}', definition)
         plugin.parse_item(item)
@@ -201,8 +213,8 @@ def test_additional_struct_items_receive_stream_values(plugin):
 
 
 def test_stream_updates_only_matching_vehicle_and_descriptor(plugin):
-    item = MockItem('bmw.charge', {'bmw_cardata': 'vehicle.battery'})
-    other = MockItem('bmw.other', {'bmw_cardata': 'vehicle.other'})
+    item = MockItem('bmw.charge', {'cardata': 'vehicle.battery'})
+    other = MockItem('bmw.other', {'cardata': 'vehicle.other'})
     plugin.parse_item(item)
     plugin.parse_item(other)
     plugin.alive = True
@@ -218,7 +230,7 @@ def test_stream_updates_only_matching_vehicle_and_descriptor(plugin):
 
 
 def test_stopped_plugin_ignores_messages(plugin):
-    item = MockItem('bmw.charge', {'bmw_cardata': 'vehicle.battery'})
+    item = MockItem('bmw.charge', {'cardata': 'vehicle.battery'})
     plugin.parse_item(item)
     message = SimpleNamespace(payload=json.dumps({'vin': VIN, 'data': {'vehicle.battery': {'value': 50}}}).encode())
     plugin._on_message(None, None, message)
@@ -226,7 +238,7 @@ def test_stopped_plugin_ignores_messages(plugin):
 
 
 def test_stream_connects_subscribes_and_delivers_items(plugin):
-    item = MockItem('bmw.charge', {'bmw_cardata': 'vehicle.battery'})
+    item = MockItem('bmw.charge', {'cardata': 'vehicle.battery'})
     plugin.parse_item(item)
     plugin.alive = True
     tokens = {'gcid': 'account', 'id_token': 'token'}
@@ -241,7 +253,7 @@ def test_stream_connects_subscribes_and_delivers_items(plugin):
         return 0
 
     client.loop.side_effect = loop
-    with patch('plugins.bmw_cardata.mqtt.Client', return_value=client):
+    with patch('plugins.cardata.mqtt.Client', return_value=client):
         plugin._stream(tokens, time.monotonic() + 3600)
     client.username_pw_set.assert_called_once_with('account', 'token')
     client.tls_set.assert_called_once()
