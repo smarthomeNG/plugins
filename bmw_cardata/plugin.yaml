@@ -5,6 +5,7 @@ plugin:
         en: 'Receives vehicle data through BMW CarData streaming'
         fr: 'Reçoit les données du véhicule via BMW CarData Streaming'
     maintainer: psilo909
+    tester: psilo909
     state: develop
     version: 1.0.1
     sh_minversion: '2.0'
@@ -12,6 +13,8 @@ plugin:
     multi_instance: false
     restartable: true
     classname: BmwCarData
+    keywords: bmw cardata connectedcar
+    support: https://knx-user-forum.de/forum/supportforen/smarthome-py/2117819-supportthread-zum-bmw-cardata-plugin
 
 parameters:
     client_id:
