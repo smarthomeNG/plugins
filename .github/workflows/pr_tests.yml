@@ -1,0 +1,31 @@
+name: PR Tests
+
+on:
+  pull_request:
+    branches:
+      - master
+      - develop
+    types: [opened, synchronize, reopened]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+      - name: Run unit tests
+        run: pytest
+      - name: Save PR metadata
+        if: github.event.pull_request.head.repo.fork
+        run: |
+          mkdir -p pr-meta
+          printf '%s\n' "${{ github.event.pull_request.number }}" > pr-meta/pr_number
+          printf '%s\n' "${{ github.event.pull_request.head.sha }}" > pr-meta/head_sha
+          printf '%s\n' "${{ github.event.pull_request.base.ref }}" > pr-meta/base_ref
+          printf '%s\n' "${{ github.event.pull_request.head.ref }}" > pr-meta/head_ref
+      - uses: actions/upload-artifact@v4
+        if: github.event.pull_request.head.repo.fork
+        with:
+          name: sonar-pr-meta
+          path: pr-meta
