@@ -35,7 +35,7 @@ class CarDataError(Exception):
 class BmwCarData(SmartPlugin):
     """Expose BMW CarData stream descriptors as read-only items."""
 
-    PLUGIN_VERSION = '1.0.1'
+    PLUGIN_VERSION = '1.0.2'
     ALLOW_MULTIINSTANCE = False
 
     def __init__(self, sh=None, **kwargs):

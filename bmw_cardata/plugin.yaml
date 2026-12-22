@@ -7,7 +7,7 @@ plugin:
     maintainer: psilo909
     tester: psilo909
     state: develop
-    version: 1.0.1
+    version: 1.0.2
     sh_minversion: '2.0'
     py_minversion: '3.11'
     multi_instance: false
