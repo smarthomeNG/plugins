@@ -120,6 +120,7 @@ jobs:
             -Dsonar.host.url=https://sonarcloud.io
             -Dsonar.organization=smarthomeng-1
             -Dsonar.projectKey=smarthomeNG_plugins
+            -Dsonar.scanner.autoconfig.enabled=false
             -Dsonar.sources=.
             -Dsonar.tests=.
             -Dsonar.test.inclusions=**/tests/**,**/conftest.py
