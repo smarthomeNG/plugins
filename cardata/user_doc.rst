@@ -5,20 +5,6 @@ Das Plugin liest Fahrzeugdaten ueber den BMW CarData Stream und stellt sie
 als SmartHomeNG-Items bereit. Es sendet keine Fahrzeugbefehle. Die
 Verfuegbarkeit einzelner Werte haengt vom Fahrzeug und von BMW ab.
 
-Umstellung von bmw_cardata
---------------------------
-
-In der Plugin-Konfiguration ``plugin_name: bmw_cardata`` durch
-``plugin_name: cardata`` ersetzen. In Item-Dateien ``bmw_cardata.vehicle``
-durch ``cardata.vehicle`` und die Attribute ``bmw_cardata`` sowie
-``bmw_cardata_description_de``, ``bmw_cardata_description_en`` und
-``bmw_cardata_description_fr`` durch die entsprechenden Namen mit
-``cardata`` ersetzen. Ein spezifischer Logger heisst nun ``plugins.cardata``.
-
-Die BMW-Freigabe ist erneut erforderlich. Die alte Token-Datei unter
-``var/plugin_data/bmw_cardata/tokens.json`` wird nicht uebernommen und bleibt
-unveraendert bestehen; sie enthaelt weiterhin ein Geheimnis.
-
 Voraussetzungen
 ---------------
 
