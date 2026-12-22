@@ -1,0 +1,210 @@
+{% extends "base_plugin.html" %}
+
+{% set tabcount = 2 %}
+{% set update_interval = 10000 %}
+{% set initial_update = true %}
+
+{% block pluginstyles %}
+<style>
+  .traffic-error { color: var(--bs-danger, #dc3545); }
+  .traffic-delay { color: var(--bs-warning-text-emphasis, #997404); }
+  .traffic-list { margin: 0; padding-left: 1.2em; }
+</style>
+{% endblock pluginstyles %}
+
+{% block pluginscripts %}
+<script>
+  function trafficCell(row, text, cls) {
+    var cell = document.createElement('td');
+    cell.textContent = text === null || text === undefined ? '' : String(text);
+    if (cls) cell.className = cls;
+    row.appendChild(cell);
+    return cell;
+  }
+
+  function trafficMinutes(seconds) {
+    return seconds === null || seconds === undefined ? '' : Math.round(seconds / 60) + ' min';
+  }
+
+  function trafficKilometers(meters) {
+    return meters === null || meters === undefined ? '' : (meters / 1000).toFixed(1) + ' km';
+  }
+
+  function trafficUpdate(route, button) {
+    button.disabled = true;
+    $.post('update', {route: route}, function (response) {
+      var answer = typeof response === 'string' ? JSON.parse(response) : response;
+      if (!answer.queued) button.disabled = false;
+    }).fail(function () {
+      button.disabled = false;
+    });
+  }
+
+  function handleUpdatedData(response, dataSet) {
+    var data = typeof response === 'string' ? JSON.parse(response) : response;
+    document.getElementById('traffic-requests').textContent = data.requests_today;
+    document.getElementById('traffic-route-count').textContent = data.routes.length;
+    var body = document.getElementById('traffic-routes-body');
+    body.textContent = '';
+    data.routes.forEach(function (route) {
+      var values = route.values || {};
+      var row = document.createElement('tr');
+      trafficCell(row, route.path);
+      trafficCell(row, route.origin === null ? '{{ _("Standort") }}' : route.origin);
+      trafficCell(row, route.destination === null ? '{{ _("Standort") }}' : route.destination);
+      trafficCell(row, route.mode + (route.avoid.length ? ' (' + route.avoid.join(', ') + ')' : ''));
+      trafficCell(row, trafficMinutes(values.travel_time));
+      trafficCell(row, trafficMinutes(values.travel_time_static));
+      trafficCell(row, values.delay ? '+' + trafficMinutes(values.delay) : '', 'traffic-delay');
+      trafficCell(row, trafficKilometers(values.distance));
+      trafficCell(row, values.summary);
+      trafficCell(row, route.last_update);
+      trafficCell(row, route.error, 'traffic-error');
+      var cell = document.createElement('td');
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn btn-shng btn-sm';
+      button.textContent = '{{ _("Abfragen") }}';
+      button.disabled = route.pending || !data.alive;
+      button.onclick = function () { trafficUpdate(route.path, button); };
+      cell.appendChild(button);
+      row.appendChild(cell);
+      body.appendChild(row);
+    });
+  }
+
+  function trafficList(id, entries) {
+    var list = document.getElementById(id);
+    list.textContent = '';
+    (entries || []).forEach(function (entry) {
+      var li = document.createElement('li');
+      li.textContent = entry;
+      list.appendChild(li);
+    });
+  }
+
+  function trafficQuery() {
+    var status = document.getElementById('traffic-query-status');
+    var result = document.getElementById('traffic-query-result');
+    result.style.display = 'none';
+    status.className = '';
+    status.textContent = '{{ _("Frage Route ab ...") }}';
+    $.post('query', {
+      origin: document.getElementById('traffic-query-origin').value,
+      destination: document.getElementById('traffic-query-destination').value,
+      mode: document.getElementById('traffic-query-mode').value
+    }, function (response) {
+      var answer = typeof response === 'string' ? JSON.parse(response) : response;
+      if (answer.error) {
+        status.className = 'traffic-error';
+        status.textContent = answer.error;
+        return;
+      }
+      status.textContent = '';
+      var values = answer.values;
+      document.getElementById('traffic-query-travel-time').textContent = trafficMinutes(values.travel_time);
+      document.getElementById('traffic-query-static').textContent = trafficMinutes(values.travel_time_static);
+      document.getElementById('traffic-query-delay').textContent = trafficMinutes(values.delay);
+      document.getElementById('traffic-query-distance').textContent = trafficKilometers(values.distance);
+      document.getElementById('traffic-query-summary').textContent = values.summary;
+      trafficList('traffic-query-warnings', values.warnings);
+      trafficList('traffic-query-instructions', values.instructions);
+      result.style.display = '';
+    }).fail(function () {
+      status.className = 'traffic-error';
+      status.textContent = '{{ _("Abfrage fehlgeschlagen") }}';
+    });
+  }
+</script>
+{% endblock pluginscripts %}
+
+{% block headtable %}
+<table class="table table-striped table-hover">
+  <tbody>
+    <tr>
+      <td class="py-1"><strong>{{ _('Schnittstelle') }}</strong></td>
+      <td class="py-1">Google Routes API</td>
+      <td class="py-1" width="50px"></td>
+      <td class="py-1"><strong>{{ _('Abfragen heute') }}</strong></td>
+      <td class="py-1" id="traffic-requests">-</td>
+    </tr>
+    <tr>
+      <td class="py-1"><strong>{{ _('Sprache') }}</strong></td>
+      <td class="py-1">{{ p.language }}</td>
+      <td></td>
+      <td class="py-1"><strong>{{ _('Timeout') }}</strong></td>
+      <td class="py-1">{{ p.timeout }} s</td>
+    </tr>
+  </tbody>
+</table>
+{% endblock headtable %}
+
+{% block buttons %}
+{% endblock %}
+
+{% set tab1title = "<strong>" ~ _('Routen') ~ "</strong> (<span id=traffic-route-count>0</span>)" %}
+{% block bodytab1 %}
+<div class="table-responsive">
+  <table class="table table-striped table-hover pluginList">
+    <thead>
+      <tr>
+        <th>{{ _('Item') }}</th>
+        <th>{{ _('Start') }}</th>
+        <th>{{ _('Ziel') }}</th>
+        <th>{{ _('Verkehrsmittel') }}</th>
+        <th>{{ _('Reisezeit') }}</th>
+        <th>{{ _('ohne Verkehr') }}</th>
+        <th>{{ _('Verzögerung') }}</th>
+        <th>{{ _('Entfernung') }}</th>
+        <th>{{ _('Route') }}</th>
+        <th>{{ _('Letzte Abfrage') }}</th>
+        <th>{{ _('Fehler') }}</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody id="traffic-routes-body"></tbody>
+  </table>
+</div>
+{% endblock bodytab1 %}
+
+{% set tab2title = "<strong>" ~ _('Route testen') ~ "</strong>" %}
+{% block bodytab2 %}
+<div class="p-2">
+  <p>{{ _('Fragt eine beliebige Route ab, ohne Items zu setzen. Start und Ziel sind Adressen oder Koordinaten "Breite, Länge"; ohne Start oder ohne Ziel gilt dort der Standort aus smarthome.yaml. Jede Abfrage zählt für das Kontingent des API-Keys.') }}</p>
+  <form class="mb-3" style="max-width: 40rem;" onsubmit="trafficQuery(); return false;">
+    <div class="input-group input-group-sm mb-1">
+      <span class="input-group-text" style="width: 8rem;">{{ _('Start') }}</span>
+      <input id="traffic-query-origin" type="text" class="form-control" placeholder="{{ _('Standort') }}">
+    </div>
+    <div class="input-group input-group-sm mb-1">
+      <span class="input-group-text" style="width: 8rem;">{{ _('Ziel') }}</span>
+      <input id="traffic-query-destination" type="text" class="form-control" placeholder="{{ _('Standort') }}">
+    </div>
+    <div class="input-group input-group-sm mb-1">
+      <span class="input-group-text" style="width: 8rem;">{{ _('Verkehrsmittel') }}</span>
+      <select id="traffic-query-mode" class="form-select">
+        <option value="drive">drive</option>
+        <option value="two_wheeler">two_wheeler</option>
+        <option value="bicycle">bicycle</option>
+        <option value="walk">walk</option>
+        <option value="transit">transit</option>
+      </select>
+      <button class="btn btn-shng btn-sm" type="submit">{{ _('Abfragen') }}</button>
+    </div>
+  </form>
+  <div id="traffic-query-status" class="mb-2"></div>
+  <div id="traffic-query-result" style="display: none;">
+    <table class="table table-striped table-hover" style="max-width: 40rem;">
+      <tbody>
+        <tr><td><strong>{{ _('Reisezeit') }}</strong></td><td id="traffic-query-travel-time"></td></tr>
+        <tr><td><strong>{{ _('ohne Verkehr') }}</strong></td><td id="traffic-query-static"></td></tr>
+        <tr><td><strong>{{ _('Verzögerung') }}</strong></td><td id="traffic-query-delay"></td></tr>
+        <tr><td><strong>{{ _('Entfernung') }}</strong></td><td id="traffic-query-distance"></td></tr>
+        <tr><td><strong>{{ _('Route') }}</strong></td><td id="traffic-query-summary"></td></tr>
+        <tr><td><strong>{{ _('Hinweise') }}</strong></td><td><ul id="traffic-query-warnings" class="traffic-list"></ul></td></tr>
+        <tr><td><strong>{{ _('Fahranweisungen') }}</strong></td><td><ol id="traffic-query-instructions" class="traffic-list"></ol></td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock bodytab2 %}
