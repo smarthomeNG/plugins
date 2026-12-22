@@ -1,0 +1,50 @@
+name: SonarQube (Fork PRs)
+
+on:
+  workflow_run:
+    workflows: ["PR Tests"]
+    types: [completed]
+
+jobs:
+  analyze-fork-pr:
+    if: >
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.pull_requests[0].head.repo.fork == true
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      - name: Download PR metadata
+        id: meta
+        uses: actions/download-artifact@v4
+        with:
+          name: sonar-pr-meta
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: pr-meta
+      - name: Checkout fork PR commit
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          repository: ${{ github.event.workflow_run.head_repository.full_name }}
+          ref: pr-meta/head_sha
+          fetch-depth: 0
+      - name: Cache SonarQube packages
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.sonar/cache
+          key: ${{ runner.os }}-sonar
+          restore-keys: ${{ runner.os }}-sonar
+      - name: SonarQube Scan
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          PR_KEY: pr-meta/pr_number
+          PR_BASE: pr-meta/base_ref
+          PR_BRANCH: pr-meta/head_ref
+        with:
+          args: >
+            -Dsonar.organization=smarthomeng-1
+            -Dsonar.projectKey=smarthomeNG_plugins
+            -Dsonar.pullrequest.key=${{ env.PR_KEY }}
+            -Dsonar.pullrequest.base=${{ env.PR_BASE }}
+            -Dsonar.pullrequest.branch=${{ env.PR_BRANCH }}
