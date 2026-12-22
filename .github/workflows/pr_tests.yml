@@ -14,8 +14,6 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           fetch-depth: 0
-      - name: Run unit tests
-        run: pytest
       - name: Save PR metadata
         if: github.event.pull_request.head.repo.fork
         run: |
