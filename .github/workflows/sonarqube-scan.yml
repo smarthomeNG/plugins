@@ -2,7 +2,14 @@ name: SonarQube (Fork PRs)
 
 # workflow_run uses this file from the default branch.
 # Decoration requires a SonarQube Cloud project bound to this GitHub repository.
+# To scan an existing PR, use Run workflow on master and enter its PR number.
 on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'Open fork PR number to scan (targets master or develop)'
+        required: true
+        type: string
   workflow_run:
     workflows: ["PR Tests"]
     types: [completed]
@@ -10,9 +17,10 @@ on:
 jobs:
   analyze-fork-pr:
     if: >
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.head_repository.fork == true
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.head_repository.fork == true)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -21,25 +29,47 @@ jobs:
       - name: Resolve and validate fork PR
         id: pr
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        env:
+          PR_NUMBER: ${{ inputs.pr_number }}
         with:
           script: |
-            const run = context.payload.workflow_run;
+            const manual = context.eventName === 'workflow_dispatch';
             const repository = `${context.repo.owner}/${context.repo.repo}`;
-            const prs = await github.paginate(github.rest.pulls.list, {
-              ...context.repo,
-              state: 'open',
-              head: `${run.head_repository.owner.login}:${run.head_branch}`,
-              per_page: 100,
-            });
+            let prs;
+            if (manual) {
+              const input = process.env.PR_NUMBER || '';
+              if (!/^[1-9][0-9]*$/.test(input) || !Number.isSafeInteger(Number(input))) {
+                throw new Error('PR number must be a positive integer.');
+              }
+              const { data: pr } = await github.rest.pulls.get({
+                ...context.repo,
+                pull_number: Number(input),
+              });
+              prs = [pr];
+            } else {
+              const run = context.payload.workflow_run;
+              prs = await github.paginate(github.rest.pulls.list, {
+                ...context.repo,
+                state: 'open',
+                head: `${run.head_repository.owner.login}:${run.head_branch}`,
+                per_page: 100,
+              });
+              prs = prs.filter(pr =>
+                pr.head.repo?.full_name === run.head_repository.full_name &&
+                pr.head.ref === run.head_branch &&
+                pr.head.sha === run.head_sha
+              );
+            }
             const matches = prs.filter(pr =>
+              pr.state === 'open' &&
               pr.head.repo?.fork === true &&
-              pr.head.repo.full_name === run.head_repository.full_name &&
-              pr.head.ref === run.head_branch &&
-              pr.head.sha === run.head_sha &&
               pr.base.repo.full_name === repository &&
               ['master', 'develop'].includes(pr.base.ref)
             );
             if (matches.length === 0) {
+              if (manual) {
+                throw new Error('Choose an open fork PR targeting master or develop.');
+              }
               core.notice('No matching open fork PR at this revision; it may have been updated or closed.');
               return;
             }
@@ -84,11 +114,15 @@ jobs:
         with:
           # project.settings cannot be combined with sonar.projectBaseDir.
           projectBaseDir: ''
+          # Sonar also excludes test-inclusion matches from the production scope.
           args: >
             -Dproject.settings=${{ runner.temp }}/sonar-fork.properties
             -Dsonar.host.url=https://sonarcloud.io
             -Dsonar.organization=smarthomeng-1
             -Dsonar.projectKey=smarthomeNG_plugins
+            -Dsonar.sources=.
+            -Dsonar.tests=.
+            -Dsonar.test.inclusions=**/tests/**,**/conftest.py
             -Dsonar.pullrequest.key=${{ steps.pr.outputs.number }}
             -Dsonar.pullrequest.base=${{ steps.pr.outputs.base }}
             -Dsonar.pullrequest.branch=${{ steps.pr.outputs.branch }}
