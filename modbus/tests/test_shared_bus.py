@@ -75,7 +75,8 @@ def test_lock_excludes_other_event_loops_without_blocking_its_own():
     async def this_thread():
         waiting = asyncio.create_task(hold(lock, log, 'this thread', ready))
         await settle()
-        assert log == [] and not waiting.done()
+        assert log == []
+        assert not waiting.done()
         release.set()
         await waiting
 
@@ -163,7 +164,8 @@ def test_stopping_the_instance_that_holds_the_bus_hands_it_on(tmp_path, simulato
         wait_until(lambda: simulator.requests)
         other.plugin._trigger_async_read()
         wait_until(lambda: other.plugin._scheduled_read_task is not None)
-        assert not finished(other.plugin) and len(simulator.requests) == 1
+        assert not finished(other.plugin)
+        assert len(simulator.requests) == 1
 
         stuck.plugin.stop()
 

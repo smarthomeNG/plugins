@@ -195,7 +195,8 @@ def test_failing_write_is_reported_once_and_keeps_the_connection(tmp_path, simul
     assert len(simulator.requests) == requests
     assert simulator.registers[0] == 1234
     assert len([x for x in rig.logs.messages() if x.startswith('write error')]) == 1
-    assert rig.plugin.connected and simulator.accepted == 1
+    assert rig.plugin.connected
+    assert simulator.accepted == 1
 
 
 def test_a_retry_does_not_overwrite_a_newer_value(tmp_path, simulator, started):
@@ -279,7 +280,8 @@ def test_an_unreachable_only_unit_keeps_the_connection_to_the_gateway(tmp_path, 
     poll(rig.plugin)
 
     assert len(simulator.requests) == 2
-    assert rig.plugin.connected and simulator.accepted == 1
+    assert rig.plugin.connected
+    assert simulator.accepted == 1
 
 
 @pytest.mark.parametrize('items', [SUNSPEC_AND_REGISTER, SUNSPEC_ONLY], ids=['with registers', 'SunSpec only'])
@@ -291,7 +293,8 @@ def test_unreachable_sunspec_unit_is_scanned_again(tmp_path, simulator, started,
     poll(rig.plugin)
 
     assert requests_to(simulator, 2) == 2
-    assert rig.plugin.connected and simulator.accepted == 1
+    assert rig.plugin.connected
+    assert simulator.accepted == 1
 
 
 def test_sunspec_listing_of_an_unreachable_unit_says_so(tmp_path, simulator, started):

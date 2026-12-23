@@ -35,7 +35,8 @@ def test_occurrences_beyond_the_first_are_counted_and_summed_up_after_the_window
     errors.flush()
 
     assert len(logged) == 4
-    assert logged[3].startswith('read error 7 [5 more') and '60 min' in logged[3]
+    assert logged[3].startswith('read error 7 [5 more')
+    assert '60 min' in logged[3]
 
 
 def test_different_errors_are_counted_apart():
