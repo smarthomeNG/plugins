@@ -19,13 +19,17 @@ class TestModbusTcpPauseItem(PauseItemContract, unittest.TestCase):
 class TestModbusTcpLegacyCorePauseItem(TestModbusTcpPauseItem):
     """Same instance contract on 1.11 cores without the new helper."""
 
-    def setUp(self):
-        super().setUp()
-        self.plugin._parameters['pause_item'] = ''  # a 1.11 core does not handle the pause item itself
+    def before_items(self, plugin):
+        plugin_class = type(plugin)
+        # Older cores did not wrap these methods when the plugin class was created.
+        for name in ('run', 'parse_item', 'update_item'):
+            method = getattr(plugin_class, name)
+            self.enterContext(patch.object(plugin_class, name, method.__wrapped__))
+
         self._helper_patch = patch.object(SmartPlugin, '_handle_pause_item')
         self._helper_patch.start()
-        delattr(SmartPlugin, '_handle_pause_item')
         self.addCleanup(self._helper_patch.stop)
+        delattr(SmartPlugin, '_handle_pause_item')
 
 
 if __name__ == '__main__':
