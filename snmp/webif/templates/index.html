@@ -29,7 +29,9 @@
 
   function handleUpdatedData(response, dataSet) {
     var data = typeof response === 'string' ? JSON.parse(response) : response;
-    snmpText('snmp-reachable', data.reachable === null ? '?' : (data.reachable ? '{{ _("Ja") }}' : '{{ _("Nein") }}'));
+    var reachable = '?';
+    if (data.reachable !== null) reachable = data.reachable ? '{{ _("Ja") }}' : '{{ _("Nein") }}';
+    snmpText('snmp-reachable', reachable);
     snmpText('snmp-last-poll', data.last_poll);
     snmpText('snmp-last-error', data.last_error);
     var body = document.getElementById('snmp-items-body');
@@ -137,7 +139,7 @@
 <div class="p-2">
   <p>{{ _('Fragt eine OID des Geräts ab (GET) oder alle OIDs darunter (WALK, höchstens 500 Werte). Bei GET zeigt die letzte Spalte, was jede Einstellung von snmp_prop aus dem Wert macht.') }}</p>
   <form class="input-group mb-3" style="max-width: 40rem;" onsubmit="snmpQuery('get'); return false;">
-    <input id="snmp-query-oid" type="text" class="form-control" placeholder="1.3.6.1.2.1.1.1.0">
+    <input id="snmp-query-oid" type="text" class="form-control" placeholder="1.3.6.1.2.1.1.1.0" aria-label="OID">
     <button class="btn btn-shng btn-sm" type="submit">GET</button>
     <button class="btn btn-shng btn-sm" type="button" onclick="snmpQuery('walk')">WALK</button>
   </form>

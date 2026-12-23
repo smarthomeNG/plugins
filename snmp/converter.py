@@ -53,7 +53,9 @@ PRINTER_ERROR_BITS = (
     'overduePreventMaint',
 )
 
-_NUMBER_WITH_UNIT = re.compile(r'^\s*([-+]?(?:\d+(?:[.,]\d+)?|[.,]\d+)(?:[eE][-+]?\d+)?)\s*([%°µA-Za-z]\S*(?:\s.*)?)?$')
+_NUMBER = re.compile(r'[-+]?(?:\d+(?:[.,]\d+)?|[.,]\d+)(?:[eE][-+]?\d+)?')
+#: what may follow a number
+_UNIT = re.compile(r'[%°µA-Za-z]\S*(?:\s.*)?')
 _INTEGER = re.compile(r'[-+]?\d+')
 _HEX_TEXT = re.compile(r'^(?:[0-9a-fA-F]{2}[\s:.-]?)+$')
 _PADDING = '\x00' + string.whitespace
@@ -106,11 +108,13 @@ def _number(value: Any) -> int | float:
     if isinstance(value, timedelta):
         return value.total_seconds()
     text = decode_text(value) if isinstance(value, bytes) else str(value)
-    match = _NUMBER_WITH_UNIT.match(text)
-    if match is None:
+    stripped = text.strip()
+    match = _NUMBER.match(stripped)
+    rest = stripped[match.end() :].lstrip() if match else ''
+    if match is None or (rest and not _UNIT.fullmatch(rest)):
         raise ConversionError(f'no number in {text!r}')
-    number_text = match.group(1).replace(',', '.')
-    unit = (match.group(2) or '')[:1].lower()
+    number_text = match.group().replace(',', '.')
+    unit = rest[:1].lower()
     if not unit and _INTEGER.fullmatch(number_text):
         return int(number_text)
     number = float(number_text)
