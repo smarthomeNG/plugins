@@ -99,6 +99,17 @@ class WebInterface(SmartPluginWebIf):
             webif_pagelength=pagelength,
         )
 
+    @staticmethod
+    def _item_data(item):
+        """Return value and times of an item for the auto-update of the web page."""
+        prop = item.property
+        val = prop.value
+        data = {'value': json.dumps(val) if isinstance(val, (dict, list)) else val}
+        for name in ('last_update', 'last_change'):
+            time = getattr(prop, name)
+            data[name] = time.strftime('%d.%m.%Y %H:%M:%S') if time else '-'
+        return data
+
     @cherrypy.expose
     def get_data_html(self, dataSet=None):
         """
@@ -115,14 +126,7 @@ class WebInterface(SmartPluginWebIf):
             }
 
             for item in self._get_items():
-                prop = item.property
-                val = prop.value
-
-                data['items'][prop.path] = {
-                    'value': json.dumps(val) if isinstance(val, (dict, list)) else val,
-                    'last_update': prop.last_update.strftime('%d.%m.%Y %H:%M:%S') if prop.last_update else '-',
-                    'last_change': prop.last_change.strftime('%d.%m.%Y %H:%M:%S') if prop.last_change else '-',
-                }
+                data['items'][item.property.path] = self._item_data(item)
 
             try:
                 return json.dumps(data)

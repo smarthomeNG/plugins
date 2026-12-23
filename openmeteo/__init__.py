@@ -483,6 +483,29 @@ class OpenMeteo(SmartPlugin):
             self.last_fetch_ts = int(time.time())
             self._update_items()
 
+    def _field_target(self, parts: list):
+        """
+        Find the field a matchstring of the sections current, hourly(_time) or daily(_time) asks for.
+
+        :param parts: parts of the matchstring
+        :return: tuple of field, valid fields and set of requested fields, None if the matchstring is invalid
+        """
+        section = parts[0]
+        if section == 'current':
+            targets = (self._valid_current_fields, self._need_current_fields)
+        elif section in ('hourly', 'hourly_time'):
+            targets = (self._valid_hourly_fields, self._need_hourly_fields)
+        elif section in ('daily', 'daily_time'):
+            targets = (self._valid_daily_fields, self._need_daily_fields)
+        else:
+            return None
+
+        is_time = section in ('hourly_time', 'daily_time')
+        expected_length = 2 if is_time or section == 'current' else 3
+        if len(parts) != expected_length:
+            return None
+        return ('time' if is_time else parts[-1], *targets)
+
     def _register_field_demand(self, matchstring: str) -> bool:
         """
         Checks a matchstring and registers the fields and days which have to be requested for it.
@@ -498,23 +521,10 @@ class OpenMeteo(SmartPlugin):
         if len(parts) == 1:
             return section in self._valid_location_fields
 
-        if section == 'current':
-            if len(parts) != 2:
-                return False
-            field, valid_fields, needed = parts[1], self._valid_current_fields, self._need_current_fields
-        elif section in ('hourly', 'hourly_time'):
-            field, valid_fields, needed = parts[-1], self._valid_hourly_fields, self._need_hourly_fields
-        elif section in ('daily', 'daily_time'):
-            field, valid_fields, needed = parts[-1], self._valid_daily_fields, self._need_daily_fields
-        else:
+        target = self._field_target(parts)
+        if target is None:
             return False
-
-        if section in ('hourly_time', 'daily_time'):
-            if len(parts) != 2:
-                return False
-            field = 'time'
-        elif section != 'current' and len(parts) != 3:
-            return False
+        field, valid_fields, needed = target
 
         # 'time' is part of every response and must not be requested
         if field != 'time' and field not in valid_fields:
@@ -743,19 +753,29 @@ class OpenMeteo(SmartPlugin):
                 self.logger.debug(f'No data for "{matchstring}", skipping item update')
                 continue
 
-            text = value
-            if value is None:
-                # e.g. no moonset on this day: clear text items, keep the value of other items
-                text = ''
-            elif self._wmo_default and matchstring in self._wmo_code_matchstrings:
-                text = self._get_wmo_text(value, self._wmo_default)
+            self._write_items(matchstring, items, value)
 
-            for item in items:
-                item_value = value if item.property.type == 'num' else text
-                if item_value is None or (value is None and item.property.type != 'str'):
-                    continue
-                item(item_value, self.get_fullname(), matchstring)
-                self.logger.debug(f'{item.property.path} = {item_value} ({matchstring})')
+    def _write_items(self, matchstring: str, items: list, value):
+        """
+        Write the value of a matchstring to its items.
+
+        :param matchstring: matchstring the value belongs to
+        :param items: items with this matchstring
+        :param value: value from the API response, may be None
+        """
+        text = value
+        if value is None:
+            # e.g. no moonset on this day: clear text items, keep the value of other items
+            text = ''
+        elif self._wmo_default and matchstring in self._wmo_code_matchstrings:
+            text = self._get_wmo_text(value, self._wmo_default)
+
+        for item in items:
+            item_value = value if item.property.type == 'num' else text
+            if item_value is None or (value is None and item.property.type != 'str'):
+                continue
+            item(item_value, self.get_fullname(), matchstring)
+            self.logger.debug(f'{item.property.path} = {item_value} ({matchstring})')
 
     def force_update(self):
         """

@@ -29,9 +29,6 @@
   .shng_effect_highlight {
     background-color: #FFFFE0;
   }
-  .shng_effect_standard {
-    background-color: none;
-  }
 </style>
 {% endblock pluginstyles %}
 
@@ -82,7 +79,7 @@
     $(document).ready( function () {
 		$(window).trigger('datatables_defaults');
 		try {
-		    itemtable = $('#itemtable').DataTable({
+		    const itemtable = $('#itemtable').DataTable({
             autoWidth: false,
             columnDefs: [
               	{ title: '', targets: [0], className: 'plus' },
@@ -95,7 +92,7 @@
           		].concat($.fn.dataTable.defaults.columnDefs)
         		});
 
-		    currenttable = $('#currenttable').DataTable({
+		    const currenttable = $('#currenttable').DataTable({
             autoWidth: false,
             columnDefs: [
               	{ title: '', targets: [0], className: 'plus' },
@@ -104,7 +101,7 @@
           		].concat($.fn.dataTable.defaults.columnDefs)
         		});
 
-			dailytable = $('#dailytable').DataTable({
+			const dailytable = $('#dailytable').DataTable({
             autoWidth: false,
             columnDefs: [
               	{ title: '', targets: [0], className: 'plus' },
@@ -118,7 +115,7 @@
           		].concat($.fn.dataTable.defaults.columnDefs)
         		});
 
-			maintable = $('#maintable').DataTable( {
+			const maintable = $('#maintable').DataTable( {
 			  columnDefs: [{ "targets": [2], "className": "value"}].concat($.fn.dataTable.defaults.columnDefs),
 			  });
 		}
@@ -135,26 +132,26 @@
 <table class="table table-striped table-hover">
 	<tbody>
 		<tr>
-			<td class="py-1"><strong>{{ _('Instance') }}</strong></td>
+			<th class="py-1" scope="row"><strong>{{ _('Instance') }}</strong></th>
 			<td class="py-1">{{ p.get_instance_name() }}</td>
 			<td class="py-1"></td>
-			<td class="py-1"><strong>{{ _('Cycle') }}</strong></td>
+			<th class="py-1" scope="row"><strong>{{ _('Cycle') }}</strong></th>
 			<td class="py-1">{{ (p._cycle | round(0) | int) ~ 's' if p._cycle else '-' }}</td>
 			<td class="py-1"></td>
 		</tr>
 		<tr>
-			<td class="py-1"><strong>{{ _('Status') }}</strong></td>
+			<th class="py-1" scope="row"><strong>{{ _('Status') }}</strong></th>
 			<td class="py-1" id="status">{{ 'alive' if p.alive else 'stopped' }}</td>
 			<td class="py-1"></td>
-			<td class="py-1"><strong>{{ _('Items') }}</strong></td>
+			<th class="py-1" scope="row"><strong>{{ _('Items') }}</strong></th>
 			<td class="py-1">{{ item_count }}</td>
 			<td class="py-1"></td>
 		</tr>
 		<tr>
-			<td class="py-1"><strong>{{ _('Last data fetch') }}</strong></td>
+			<th class="py-1" scope="row"><strong>{{ _('Last data fetch') }}</strong></th>
 			<td class="py-1" id="data_age">{{ last_fetch }}</td>
 			<td class="py-1"></td>
-			<td class="py-1"><strong>{{ _('Coordinates') }}</strong></td>
+			<th class="py-1" scope="row"><strong>{{ _('Coordinates') }}</strong></th>
 			<td class="py-1">{{ '%.4f' % p._lat }}, {{ '%.4f' % p._lon }}</td>
 			<td class="py-1"></td>
 		</tr>
@@ -182,6 +179,17 @@
 {% set tab1title = "<strong>Items</strong> (" ~ item_count ~ ")" %}
 {% block bodytab1 %}
     <table id="itemtable" class="table table-striped table-hover w-100" style="width:100%;">
+        <thead>
+            <tr>
+                <th></th>
+                <th>{{ _('Item') }}</th>
+                <th>{{ _('Typ') }}</th>
+                <th>{{ _('Matchstr') }}</th>
+                <th>{{ _('Wert') }}</th>
+                <th>{{ _('Letztes Update') }}</th>
+                <th>{{ _('Letzter Change') }}</th>
+            </tr>
+        </thead>
         <tbody>
             {% for item in items %}
              <tr>
@@ -207,6 +215,13 @@
 
   {% set cur = p._data.get('current', {}) %}
     <table id="currenttable" class="dataTableAdditional m-2">
+        <thead>
+            <tr>
+                <th></th>
+                <th>{{ _('Parameter') }}</th>
+                <th>{{ _('Value') }}</th>
+            </tr>
+        </thead>
         <tbody>
             {% for key in cur | sort %}
              <tr>
@@ -238,6 +253,18 @@
   {% set wcode = dly.get('weather_code', []) %}
 
 	<table id="dailytable" class="dataTableAdditional m-2">
+        <thead>
+            <tr>
+                <th></th>
+                <th>{{ _('Datum') }}</th>
+                <th>{{ _('Sonnenaufgang') }}</th>
+                <th>{{ _('Sonnenuntergang') }}</th>
+                <th>{{ _('T_min') }}</th>
+                <th>{{ _('T_max') }}</th>
+                <th>{{ _('Niederschlag') }}</th>
+                <th>{{ _('Wetter') }}</th>
+            </tr>
+        </thead>
 		<tbody>
 			{% for i in range(times | length) %}
 			{% set sr = sunrise[i] if i < sunrise | length else '-' %}
