@@ -1,4 +1,4 @@
-name: SonarQube (Fork PRs and master)
+name: SonarQube (PRs and master)
 
 # workflow_run uses this file from the default branch.
 # Decoration requires a SonarQube Cloud project bound to this GitHub repository.
@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       pr_number:
-        description: 'Open fork PR number to scan (targets master or develop)'
+        description: 'Open PR number to scan (targets master or develop)'
         required: true
         type: string
   workflow_run:
@@ -20,8 +20,7 @@ jobs:
     if: >
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' &&
-       ((github.event.workflow_run.event == 'pull_request' &&
-         github.event.workflow_run.head_repository.fork == true) ||
+       (github.event.workflow_run.event == 'pull_request' ||
         (github.event.workflow_run.event == 'workflow_dispatch' &&
          (github.event.workflow_run.head_branch == 'master' ||
           github.event.workflow_run.head_branch == 'develop'))))
@@ -98,15 +97,15 @@ jobs:
             }
             const matches = prs.filter(pr =>
               pr.state === 'open' &&
-              pr.head.repo?.fork === true &&
+              (pr.head.repo?.full_name === repository || pr.head.repo?.fork === true) &&
               pr.base.repo.full_name === repository &&
               ['master', 'develop'].includes(pr.base.ref)
             );
             if (matches.length === 0) {
               if (manual || dispatchedTests) {
-                throw new Error('Choose an open fork PR targeting master or develop.');
+                throw new Error('Choose an open PR targeting master or develop.');
               }
-              core.notice('No matching open fork PR at this revision; it may have been updated or closed.');
+              core.notice('No matching open PR at this revision; it may have been updated or closed.');
               return;
             }
             if (matches.length !== 1) {
