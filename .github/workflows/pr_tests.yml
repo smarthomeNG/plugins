@@ -7,6 +7,12 @@ on:
       - develop
     types: [opened, synchronize, reopened]
 
+permissions:
+  contents: read
+
+env:
+  COVERAGE_VERSION: '7.18.0'
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -27,3 +33,97 @@ jobs:
         with:
           name: sonar-pr-meta
           path: pr-meta
+
+  coverage:
+    if: github.event.pull_request.head.repo.fork
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.11', '3.12', '3.13', '3.14', '3.15']
+    steps:
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libudev-dev librrd-dev libpython3-dev libglib2.0 libxml2-dev libxslt1-dev
+          sudo apt-get install -y gcc --only-upgrade
+      - name: Checkout SmartHomeNG core
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          repository: smarthomeNG/smarthome
+          ref: develop
+          persist-credentials: false
+      - name: Checkout fork PR head
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: plugins
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          architecture: x64
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install setuptools
+          python -m pip install -r tests/requirements.txt
+          python tools/build_requirements.py
+          python -m pip install -r requirements/base.txt
+          python tools/build_test_requirements.py
+          python -m pip install -r requirements/test_plugins.txt
+          python -m pip install "coverage==$COVERAGE_VERSION"
+      - name: Run unit tests with coverage
+        working-directory: ./plugins
+        env:
+          COVERAGE_FILE: ${{ runner.temp }}/sonar-coverage.data
+        run: |
+          printf '[run]\nrelative_files = True\nsource = .\nbranch = True\n' > "$RUNNER_TEMP/sonar-coverage.ini"
+          python -m coverage run --rcfile="$RUNNER_TEMP/sonar-coverage.ini" -m pytest
+      - name: Upload coverage data
+        uses: actions/upload-artifact@v4
+        with:
+          name: sonar-python-coverage-data-${{ matrix.python-version }}
+          path: ${{ runner.temp }}/sonar-coverage.data
+          if-no-files-found: error
+
+  combine-coverage:
+    needs: coverage
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout fork PR head
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install coverage
+        run: python -m pip install "coverage==$COVERAGE_VERSION"
+      - name: Download coverage data
+        uses: actions/download-artifact@v4
+        with:
+          pattern: sonar-python-coverage-data-*
+          path: ${{ runner.temp }}/sonar-coverage-data
+      - name: Combine coverage and generate report
+        env:
+          COVERAGE_FILE: ${{ runner.temp }}/sonar-combined.data
+        run: |
+          shopt -s nullglob
+          files=("$RUNNER_TEMP"/sonar-coverage-data/sonar-python-coverage-data-*/sonar-coverage.data)
+          if [ "${#files[@]}" -ne 5 ]; then
+            echo "Expected coverage data from all five Python versions; found ${#files[@]}." >&2
+            exit 1
+          fi
+          printf '[run]\nrelative_files = True\nsource = .\nbranch = True\n' > "$RUNNER_TEMP/sonar-coverage.ini"
+          python -m coverage combine --rcfile="$RUNNER_TEMP/sonar-coverage.ini" "${files[@]}"
+          python -m coverage xml --rcfile="$RUNNER_TEMP/sonar-coverage.ini" -o "$RUNNER_TEMP/sonar-coverage.xml"
+      - name: Upload coverage for SonarQube
+        uses: actions/upload-artifact@v4
+        with:
+          name: sonar-python-coverage
+          path: ${{ runner.temp }}/sonar-coverage.xml
+          if-no-files-found: error

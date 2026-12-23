@@ -2,7 +2,7 @@ name: SonarQube (Fork PRs)
 
 # workflow_run uses this file from the default branch.
 # Decoration requires a SonarQube Cloud project bound to this GitHub repository.
-# To scan an existing PR, use Run workflow on master and enter its PR number.
+# Manual scans require a successful PR Tests run for the current PR head.
 on:
   workflow_dispatch:
     inputs:
@@ -23,6 +23,7 @@ jobs:
        github.event.workflow_run.head_repository.fork == true)
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     steps:
@@ -82,10 +83,31 @@ jobs:
                 !/^[a-zA-Z0-9/_.-]+$/.test(pr.head.ref)) {
               throw new Error('Invalid PR metadata or unsupported head branch name.');
             }
+            let runId = context.payload.workflow_run?.id;
+            if (manual) {
+              const { data } = await github.rest.actions.listWorkflowRuns({
+                ...context.repo,
+                workflow_id: 'pr_tests.yml',
+                event: 'pull_request',
+                status: 'success',
+                head_sha: pr.head.sha,
+                per_page: 100,
+              });
+              const run = data.workflow_runs.find(candidate =>
+                candidate.head_sha === pr.head.sha &&
+                candidate.head_branch === pr.head.ref &&
+                candidate.head_repository?.full_name === pr.head.repo.full_name
+              );
+              if (!run) {
+                throw new Error('No successful PR Tests run found for this fork PR head. Run PR Tests first.');
+              }
+              runId = run.id;
+            }
             core.setOutput('number', pr.number);
             core.setOutput('sha', pr.head.sha);
             core.setOutput('branch', pr.head.ref);
             core.setOutput('base', pr.base.ref);
+            core.setOutput('run_id', runId);
       - name: Prepare trusted scanner settings
         if: steps.pr.outputs.number != ''
         shell: bash
@@ -98,6 +120,14 @@ jobs:
           ref: ${{ steps.pr.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Download coverage report
+        if: steps.pr.outputs.number != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: sonar-python-coverage
+          path: ${{ runner.temp }}/sonar-coverage
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.pr.outputs.run_id }}
       - name: Cache SonarQube packages
         if: steps.pr.outputs.number != ''
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -124,6 +154,7 @@ jobs:
             -Dsonar.sources=.
             -Dsonar.tests=.
             -Dsonar.test.inclusions=**/tests/**,**/conftest.py
+            -Dsonar.python.coverage.reportPaths=${{ runner.temp }}/sonar-coverage/sonar-coverage.xml
             -Dsonar.pullrequest.key=${{ steps.pr.outputs.number }}
             -Dsonar.pullrequest.base=${{ steps.pr.outputs.base }}
             -Dsonar.pullrequest.branch=${{ steps.pr.outputs.branch }}
