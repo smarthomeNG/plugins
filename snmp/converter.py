@@ -53,7 +53,7 @@ PRINTER_ERROR_BITS = (
     'overduePreventMaint',
 )
 
-_NUMBER = re.compile(r'[-+]?(?:\d+(?:[.,]\d+)?|[.,]\d+)(?:[eE][-+]?\d+)?')
+_NUMBER = re.compile(r'[-+]?(?:\d*[.,])?\d+(?:[eE][-+]?\d+)?')
 #: what may follow a number
 _UNIT = re.compile(r'[%°µA-Za-z]\S*(?:\s.*)?')
 _INTEGER = re.compile(r'[-+]?\d+')
