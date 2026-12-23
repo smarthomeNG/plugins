@@ -348,16 +348,9 @@ class DatabaseAddOn(SmartPlugin):
                         'group': group,
                     }
 
-                # handle functions of sub_cat 'zaehler' in format 'serie_zaehlerstand_timeframe_start|group' like 'serie_zaehlerstand_tag_30d'
-                elif db_addon_fct_sub_cat == 'zaehler':
-                    timeframe = translate_timeframe(db_addon_fct_vars[2])
-                    start, group = split_sting_letters_numbers(db_addon_fct_vars[3])
-                    start = to_int(start)
-                    group = translate_timeframe(group)
-                    mandatory_params = {'timeframe': timeframe, 'start': start, 'group': group}
-
-                # handle functions of sub_cat 'verbrauch' in format 'serie_verbrauch_timeframe_start|group' like 'serie_verbrauch_tag_30d'
-                elif db_addon_fct_sub_cat == 'verbrauch':
+                # handle functions of sub_cat 'zaehler' and 'verbrauch' in format 'serie_zaehlerstand_timeframe_start|group'
+                # and 'serie_verbrauch_timeframe_start|group' like 'serie_zaehlerstand_tag_30d' or 'serie_verbrauch_tag_30d'
+                elif db_addon_fct_sub_cat in ('zaehler', 'verbrauch'):
                     timeframe = translate_timeframe(db_addon_fct_vars[2])
                     start, group = split_sting_letters_numbers(db_addon_fct_vars[3])
                     start = to_int(start)
@@ -579,7 +572,7 @@ class DatabaseAddOn(SmartPlugin):
 
             return None, None
 
-        def get_database_item() -> Union[Item, None]:
+        def get_database_item() -> Item | None:
             """
             Returns item from shNG config which is an item with database attribut valid for current db_addon item
             """
