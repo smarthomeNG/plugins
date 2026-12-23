@@ -88,24 +88,24 @@
 <table class="table table-striped table-hover">
   <tbody>
     <tr>
-      <td class="py-1"><strong>{{ _('Host') }}</strong></td>
+      <th class="py-1" scope="row"><strong>{{ _('Host') }}</strong></th>
       <td class="py-1">{{ p.host }}:{{ p.port }}</td>
-      <td class="py-1" width="50px"></td>
-      <td class="py-1"><strong>{{ _('Erreichbar') }}</strong></td>
+      <td class="py-1" style="width: 50px;"></td>
+      <th class="py-1" scope="row"><strong>{{ _('Erreichbar') }}</strong></th>
       <td class="py-1" id="snmp-reachable">-</td>
     </tr>
     <tr>
-      <td class="py-1"><strong>{{ _('SNMP-Version') }}</strong></td>
+      <th class="py-1" scope="row"><strong>{{ _('SNMP-Version') }}</strong></th>
       <td class="py-1">{{ p.version }}</td>
       <td></td>
-      <td class="py-1"><strong>{{ _('Letzte Abfrage') }}</strong></td>
+      <th class="py-1" scope="row"><strong>{{ _('Letzte Abfrage') }}</strong></th>
       <td class="py-1" id="snmp-last-poll">-</td>
     </tr>
     <tr>
-      <td class="py-1"><strong>{{ _('Zyklus') }}</strong></td>
+      <th class="py-1" scope="row"><strong>{{ _('Zyklus') }}</strong></th>
       <td class="py-1">{{ p.cycle }} s</td>
       <td></td>
-      <td class="py-1"><strong>{{ _('Letzter Fehler') }}</strong></td>
+      <th class="py-1" scope="row"><strong>{{ _('Letzter Fehler') }}</strong></th>
       <td class="py-1" id="snmp-last-error">-</td>
     </tr>
   </tbody>
