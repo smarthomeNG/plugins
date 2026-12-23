@@ -1,7 +1,7 @@
 name: PR Tests
 run-name: ${{ github.event_name == 'workflow_dispatch' && (inputs.target == 'master' && 'PR Tests manual master' || format('PR Tests manual PR {0}', inputs.pr_number)) || github.event.pull_request.title }}
 
-# Run manually from master or develop; choose master or supply a fork PR number.
+# Run manually from master or develop; choose master or supply a PR number.
 on:
   workflow_dispatch:
     inputs:
@@ -9,12 +9,13 @@ on:
         description: 'Source to test and analyze'
         required: true
         type: choice
-        default: fork_pr
+        default: pr
         options:
+          - pr
           - fork_pr
           - master
       pr_number:
-        description: 'Open fork PR number (required only for fork_pr)'
+        description: 'Open PR number (required for pr or the legacy fork_pr option)'
         required: false
         type: string
   pull_request:
@@ -53,7 +54,6 @@ jobs:
           path: pr-meta
 
   resolve-source:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.fork
     runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.source.outputs.sha }}
@@ -86,8 +86,8 @@ jobs:
                 core.setOutput('sha', branch.commit.sha);
                 return;
               }
-              if (process.env.TARGET !== 'fork_pr') {
-                throw new Error('Choose fork_pr or master.');
+              if (!['pr', 'fork_pr'].includes(process.env.TARGET)) {
+                throw new Error('Choose pr or master.');
               }
               if (!/^[1-9][0-9]*$/.test(input) || !Number.isSafeInteger(Number(input))) {
                 throw new Error('PR number must be a positive integer.');
@@ -97,11 +97,13 @@ jobs:
                 pull_number: Number(input),
               }));
             }
-            if (!pr || pr.state !== 'open' || pr.head.repo?.fork !== true ||
-                pr.base.repo.full_name !== `${context.repo.owner}/${context.repo.repo}` ||
+            const repository = `${context.repo.owner}/${context.repo.repo}`;
+            if (!pr || pr.state !== 'open' ||
+                (pr.head.repo?.full_name !== repository && pr.head.repo?.fork !== true) ||
+                pr.base.repo.full_name !== repository ||
                 !['master', 'develop'].includes(pr.base.ref) ||
                 !/^[0-9a-f]{40}$/.test(pr.head.sha)) {
-              throw new Error('Choose an open fork PR targeting master or develop.');
+              throw new Error('Choose an open PR targeting master or develop.');
             }
             core.setOutput('sha', pr.head.sha);
 
