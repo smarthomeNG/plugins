@@ -485,7 +485,7 @@ class Modbus(SmartPlugin):
         while self.alive:
             try:
                 regCount = await self._read_registers_once()
-                if regCount is None:
+                if not regCount:
                     await asyncio.sleep(self._read_idle_delay)
                     continue
 

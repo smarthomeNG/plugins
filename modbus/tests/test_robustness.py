@@ -300,3 +300,31 @@ def test_sunspec_listing_of_an_unreachable_unit_says_so(tmp_path, simulator, sta
     listing = rig.plugin.run_asyncio_coro(rig.plugin.scan_sunspec(2))
 
     assert 'cannot reach unit 2' in listing.error
+
+
+REGISTER_AND_SUNSPEC_ON_ONE_UNIT = """
+dev:
+    value:
+        type: num
+        modBusAddress: 0
+        modBusUnit: 2
+    sun:
+        type: num
+        modBusSunSpec: 103.W
+        modBusUnit: 2
+"""
+
+
+@pytest.mark.parametrize(
+    'items, unit',
+    [(SUNSPEC_ONLY, 2), (REGISTER_AND_SUNSPEC_ON_ONE_UNIT, 2), (ONE_VALUE, 7)],
+    ids=['SunSpec only', 'registers of a skipped unit', 'registers only'],
+)
+def test_continuous_mode_pauses_after_a_pass_that_read_nothing(tmp_path, simulator, started, items, unit):
+    simulator.gateway_errors = {unit: 10}
+    started(rig_for(tmp_path, simulator, cycle=-1, items=items))
+    wait_until(lambda: simulator.requests)
+
+    time.sleep(0.5)
+
+    assert len(simulator.requests) <= 2
