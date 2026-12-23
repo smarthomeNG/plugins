@@ -48,7 +48,7 @@ HANDLE_ATTR = 'attr_'
 class Zigbee2Mqtt(MqttPlugin):
     """Main class of the Plugin. Does all plugin specific stuff and provides the update functions for the items"""
 
-    PLUGIN_VERSION = '3.1.0'
+    PLUGIN_VERSION = '3.1.1'
 
     def __init__(self, sh, **kwargs):
         """Initializes the plugin."""
@@ -226,32 +226,26 @@ class Zigbee2Mqtt(MqttPlugin):
             list(self._items_read), source, accept=lambda item: self._get_z2m_topic_from_item(item) != 'bridge'
         )
 
-    def remove_item(self, item):
-        if item not in self._plg_item_dict:
-            return False
+    def unparse_item(self, item) -> None:
+        """
+        Drop the references to an item being removed.
 
-        mapping = self.get_item_mapping(item)
-        if mapping:
-            device, attr = mapping.split(MSEP)
+        A device without any other data is dropped too, except for the bridge, which always has an entry.
 
-            # remove references in plugin-internal storage
-            try:
-                del self._devices[device][attr]
-            except KeyError:
-                pass
-            if not self._devices[device]:
-                del self._devices[device]
+        :param item: item being removed
+        """
+        for device, entries in list(self._devices.items()):
+            for attr, entry in list(entries.items()):
+                if isinstance(entry, dict) and entry.get('item') is item:
+                    del entries[attr]
+                    if not entries and device != 'bridge':
+                        del self._devices[device]
 
-        try:
-            self._items_read.remove(item)
-        except ValueError:
-            pass
-        try:
-            self._items_write.remove(item)
-        except ValueError:
-            pass
+        for items in (self._items_read, self._items_write):
+            if item in items:
+                items.remove(item)
 
-        return super().remove_item(item)
+        super().unparse_item(item)
 
     def update_item(self, item, caller=None, source=None, dest=None):
         """
