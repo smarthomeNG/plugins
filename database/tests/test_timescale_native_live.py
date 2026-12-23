@@ -241,3 +241,35 @@ class TestMeterReadingsFromAggregates(TimescaleLiveTestBase):
 
     def test_oldest_data_includes_the_aggregate(self):
         self.assertEqual(self.day(self.DAYS - 1), self.plugin_._native_cagg_oldest('main.maxage'))
+
+
+class TestRatioAggregatesWithoutDuration(TimescaleLiveTestBase):
+    """PostgreSQL raises on a division by zero; a window without any duration has no value instead."""
+
+    def setUp(self):
+        super().setUp()
+        self.plugin_ = self.native_plugin()
+        self.id_ = self.create_item(self.plugin_, 'main.num')
+
+    def insert(self, time, duration, value):
+        self.plugin_.insertLog(self.id_, time=self.t(time), duration=self.t(duration), val=value, it='num')
+
+    def single(self, func, start, end):
+        return self.plugin_._single(func, start=self.t(start), end=self.t(end), item='main.num')
+
+    def test_a_row_without_duration_does_not_break_the_average(self):
+        self.insert(1, 0, 5)
+        self.insert(1.5, 2, 10)
+        self.assertEqual(10, self.single('avg', 1, 4))
+
+    def test_only_rows_without_duration_give_no_value(self):
+        self.insert(2, 0, 5)
+        with self.assertNoLogs(level='ERROR'):  # a failed query returns None as well
+            for func in ('avg', 'duty_cycle'):
+                self.assertIsNone(self.single(func, 1, 4), func)
+
+    def test_a_window_inside_a_gap_gives_no_value(self):
+        self.insert(1, 1, 5)
+        with self.assertNoLogs(level='ERROR'):  # a failed query returns None as well
+            for func in ('avg', 'duty_cycle'):
+                self.assertIsNone(self.single(func, 3, 4), func)

@@ -21,7 +21,7 @@ class Robot:
             self.__urlBeehive = 'https://beehive.neatocloud.com'
             self.__vendor = 'neato'
         elif vendor.lower() == 'vorwerk':
-            self.__urlBeehive = 'https://beehive.ksecosys.com/'
+            self.__urlBeehive = 'https://beehive.ksecosys.com'
             self.__vendor = 'vorwerk'
         else:
             self.logger.error('Robot: No or wrong vendor defined!')
@@ -33,7 +33,7 @@ class Robot:
         self._timeout = 10
         self._verifySSL = False
         self._token = token
-        self._clientIDHash = 'KY4YbVAvtgB7lp8vIbWQ7zLk3hssZlhR'
+        self._clientIDHash = 'FPSBig7ePFvAE6q99cEDROM8gYUTygkD'
         self._numberRobots = 0
         self._backendOnline = False
 
@@ -200,7 +200,7 @@ class Robot:
             if self.__secretKey == '':
                 self.logger.info('Robot: Secret key is invalid. Requesting new one via token')
                 self.__secretKey = self.get_secretKey_viaOauth()
-                self.logger.debug('Robot: SecretKey is {0}'.format(self.__secretKey))
+                # self.logger.debug('Robot: SecretKey is {0}'.format(self.__secretKey))
 
         if self.__secretKey == '':
             self.logger.debug('Robot: Still no valid secret key. Aborting update fct.')
@@ -552,7 +552,7 @@ class Robot:
         usedata = {
             'prompt': 'login',
             'grant_type': 'http://auth0.com/oauth/grant-type/passwordless/otp',
-            'scope': 'openid email profile read:current_user',
+            'scope': 'openid email profile read:current_user offline_access',
             'locale': 'en',
             'otp': str(code),
             'source': 'vorwerk_auth0',
@@ -576,8 +576,6 @@ class Robot:
             self.logger.error('Robot: Exception during token request: %s' % str(e))
             return ''
 
-        self.logger.info('Send token request command returned: {0}'.format(request_token_response.text))
-
         statusCode = request_token_response.status_code
         if statusCode == 200:
             self.logger.debug('Sending authentication token request successful')
@@ -586,20 +584,25 @@ class Robot:
             return ''
 
         responseJson = request_token_response.json()
+
         if 'id_token' in responseJson:
             id_token = responseJson['id_token']
-            self.logger.info('Robot: Authentication token is {0}'.format(id_token))
+            self.logger.info('Robot: Authentication id_token received')
             return id_token
 
     # read secretKey and robot specific data with the help of obtained oauth2 token:
     def get_secretKey_viaOauth(self):
         secretKey = ''
-        # self.logger.debug("Start function get secretKey via Oauth2")
-
+        url = self.__urlBeehive + '/users/me/robots'
+        self.logger.debug(f"Start function get secretKey via Oauth2 from url {url}")
+      
         try:
             request_robots_response = self._session.get(
-                self.__urlBeehive + '/dashboard',
-                headers={'Authorization': 'Auth0Bearer ' + str(self._token)},
+                url,
+                headers={
+                    'Authorization': 'Auth0Bearer ' + str(self._token),
+                    'Accept': 'application/vnd.neato.beehive.v1+json',
+                },
                 timeout=self._timeout,
                 verify=False,
             )
@@ -612,44 +615,71 @@ class Robot:
 
         statusCode = request_robots_response.status_code
         if statusCode != 200:
-            self.logger.warning('Error during secret token request: {0}'.format(statusCode))
+            
+            self.logger.warning(
+                'Error during secret token request: {0} | WWW-Authenticate: {1} | Body: {2}'.format(
+                    statusCode,
+                    request_robots_response.headers.get('WWW-Authenticate', 'none'),
+                    request_robots_response.text,
+                )
+            )
+
+            #self.logger.debug(
+            #    'Error during secret token request:\n'
+            #    'URL: %s\n'
+            #    'HTTP Status: %s\n'
+            #    'Reason: %s\n'
+            #    'WWW-Authenticate: %s\n'
+            #    'Response Headers: %s\n'
+            #    'Response Body: %s\n'
+            #    'Request Headers: %s',
+            #    request_robots_response.url,
+            #    statusCode,
+            #    request_robots_response.reason,
+            #    request_robots_response.headers.get('WWW-Authenticate', 'none'),
+            #    dict(request_robots_response.headers),
+            #    request_robots_response.text,
+            #    {
+            #        key: ('<redacted>' if key.lower() == 'authorization' else value)
+            #        for key, value in request_robots_response.request.headers.items()
+            #    }
+            #)
             return ''
 
-        responseJson = request_robots_response.json()
+        self._numberRobots = len(request_robots_response.json())
+        self.logger.debug(f"{self._numberRobots} robot(s) found")        
 
-        if 'robots' in responseJson:
-            robots = responseJson['robots']
-            self.logger.debug('{0} robots found'.format(len(robots)))
-            self._numberRobots = len(robots)
+        # Pick first robot in the list for use. Plugin not ready to handle multiple robots
+        responseJson = request_robots_response.json()[0]
 
-            # Pick first robot in robot list:
-            if 'nucleo_url' in robots[0]:
-                self.__urlNucleo = robots[0]['nucleo_url']
-                # self.logger.debug("NucleoUrl is {0}".format(self.__urlNucleo))
+        # Decode robot attributes:
+        if 'nucleo_url' in responseJson:
+            self.__urlNucleo = responseJson['nucleo_url']
+            # self.logger.debug("NucleoUrl is {0}".format(self.__urlNucleo))
 
-            if 'serial' in robots[0]:
-                self.serial = robots[0]['serial']
-                # self.logger.debug("Serial number via oauth2 is {0}".format(self.serial))
+        if 'serial' in responseJson:
+            self.serial = responseJson['serial']
+            # self.logger.debug("Serial number via oauth2 is {0}".format(self.serial))
 
-            if 'name' in robots[0]:
-                self.name = robots[0]['name']
-                # self.logger.debug("Name via oauth2 is {0}".format(self.name))
+        if 'name' in responseJson:
+            self.name = responseJson['name']
+            # self.logger.debug("Name via oauth2 is {0}".format(self.name))
 
-            if 'model' in robots[0]:
-                self.modelname = robots[0]['model']
+        if 'model' in responseJson:
+            self.modelname = responseJson['model']
                 # self.logger.debug("Model via oauth2 is {0}".format(self.modelname))
 
-            if 'firmware ' in robots[0]:
-                self.firmware = robots[0]['firmware']
-                # self.logger.debug("Firmware via oauth2 is {0}".format(self.firmware))
+        if 'firmware' in responseJson:
+            self.firmware = responseJson['firmware']
+            # self.logger.debug("Firmware via oauth2 is {0}".format(self.firmware))
 
-            if 'secret_key' in robots[0]:
-                secretKey = robots[0]['secret_key']
-                # self.logger.debug("Secret key via oauth2 is {0}".format(secretKey))
-                self.__secretKey = secretKey
-                return secretKey
+        if 'secret_key' in responseJson:
+            secretKey = responseJson['secret_key']
+            # self.logger.debug("Secret key via oauth2 is {0}".format(secretKey))
+            self.__secretKey = secretKey
+            return secretKey
         else:
-            # self.logger.debug("No section robot found when requesting secret key.")
+            self.logger.warning("No section robot found when requesting secret key.")
             self.logger.debug(f"Secret key request answer is {request_robots_response}")
 
         return ''

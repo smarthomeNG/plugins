@@ -8,7 +8,15 @@ def clamp_temp(temp, range):
     return min(_max, max(_min, temp))
 
 
-@alexa('setTargetTemperature', 'SetTargetTemperatureRequest', 'SetTargetTemperatureConfirmation', '', [], '2')
+@alexa(
+    'setTargetTemperature',
+    'SetTargetTemperatureRequest',
+    'SetTargetTemperatureConfirmation',
+    '',
+    [],
+    '2',
+    item_attributes=('alexa_item_range',),
+)
 def set_target_temp(self, payload):
     device_id = payload['appliance']['applianceId']
     items = self.items(device_id)
@@ -40,6 +48,7 @@ def set_target_temp(self, payload):
     '',
     [],
     '2',
+    item_attributes=('alexa_item_range',),
 )
 def incr_target_temp(self, payload):
     device_id = payload['appliance']['applianceId']
@@ -73,6 +82,7 @@ def incr_target_temp(self, payload):
     '',
     [],
     '2',
+    item_attributes=('alexa_item_range',),
 )
 def decr_target_temp(self, payload):
     device_id = payload['appliance']['applianceId']

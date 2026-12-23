@@ -67,6 +67,8 @@ class ClusterSpec:
     struct: StructSpec | None = None
 
 
+LINK_QUALITY_STRUCT = StructSpec('link_quality', 'Funkverbindung')
+
 _CLUSTER_SPECS = (
     # Core Spec, Basic Information cluster.
     ClusterSpec(
@@ -134,6 +136,16 @@ _CLUSTER_SPECS = (
         'PowerSource',
         {11: AttributeInfo('BatVoltage', 'num', 1000, 'V'), 12: AttributeInfo('BatPercentRemaining', 'num', 2, '%')},
         struct=StructSpec('battery', 'Batterie'),
+    ),
+    # Core Spec, Thread / Wi-Fi Network Diagnostics (root endpoint) - read by linkquality.py, validated on real devices.
+    ClusterSpec(
+        0x35,
+        'ThreadNetworkDiagnostics',
+        {1: AttributeInfo('RoutingRole', 'num'), 7: AttributeInfo('NeighborTable', 'list')},
+        struct=LINK_QUALITY_STRUCT,
+    ),
+    ClusterSpec(
+        0x36, 'WiFiNetworkDiagnostics', {4: AttributeInfo('RSSI', 'num', unit='dBm')}, struct=LINK_QUALITY_STRUCT
     ),
 )
 

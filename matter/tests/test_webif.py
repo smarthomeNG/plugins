@@ -13,11 +13,14 @@ import os
 import tempfile
 import unittest
 
+import markupsafe
+
 import lib.module
 from plugins.matter.server.ble import BleEnvironment
 from plugins.matter.tests.support import PluginHarness, connect_client, wait_for
 from plugins.matter.tests.test_server_role import NODE_3, MatterServerPeer
-from plugins.matter.webif import WebInterface
+from plugins.matter.linkquality import LinkQuality, Transport
+from plugins.matter.webif import WebInterface, link_display
 
 GTEMPLATES = os.path.join(os.path.dirname(lib.module.__file__), '..', 'modules', 'http', 'webif', 'gtemplates')
 HOSTILE = '<script>alert(1)</script>\'"'
@@ -102,6 +105,60 @@ class TestEscaping(_WebifTest):
 
         self.assertTrue(calls)
         self.assertFalse([line for line in calls if 'true' in line.split('shngInsertText(', 1)[1]])
+
+
+class TestStructuredValues(_WebifTest):
+    NEIGHBORS = [{'2': 27648, '6': -90}]
+
+    def setUp(self):
+        super().setUp()
+        self.peer.nodes = [{**NODE_3, 'attributes': {**NODE_3['attributes'], '0/53/7': self.NEIGHBORS}}]
+
+    def test_page_and_poll_show_a_list_value_as_the_same_json_text(self):
+        expected = '[{"2": 27648, "6": -90}]'
+
+        poll = json.loads(self.webif.get_data_html())['discovery']['3_0/53/7']
+        page = tab(self.webif._render_server({}), 3)
+
+        self.assertEqual(poll, expected)
+        self.assertIn(f'id="discovery_3_0/53/7_value">{markupsafe.escape(expected)}<', page)
+
+    def test_poll_keeps_plain_values_unchanged(self):
+        self.assertEqual(json.loads(self.webif.get_data_html())['discovery']['3_1/6/0'], True)
+
+
+class TestLinkQuality(_WebifTest):
+    def report_wifi_rssi(self):
+        self.peer.push({'event': 'attribute_updated', 'data': [3, '0/54/4', -69]})
+        self.assertTrue(wait_for(lambda: self.plugin.server.link_quality(3) is not None))
+
+    def test_devices_tab_shows_the_reported_link(self):
+        self.report_wifi_rssi()
+
+        html = tab(self.webif._render_server({}), 1)
+
+        self.assertIn('id="3_link_rssi">-69 dBm<', html)
+        self.assertIn('id="3_link_lqi">-<', html)
+
+    def test_device_without_a_report_shows_no_link(self):
+        html = tab(self.webif._render_server({}), 1)
+
+        self.assertIn('id="3_link_rssi">-<', html)
+        self.assertIn('id="3_link_last_heard">-<', html)
+
+    def test_poll_payload_carries_display_text_per_field(self):
+        self.report_wifi_rssi()
+
+        links = json.loads(self.webif.get_data_html())['links']
+
+        self.assertEqual(links['3']['rssi'], '-69 dBm')
+        self.assertEqual(links['3']['parent'], '-')
+        self.assertRegex(links['3']['last_heard'], r'^\d{2}:\d{2}:\d{2}$')
+
+    def test_last_heard_on_an_earlier_day_shows_the_date(self):
+        text = link_display(LinkQuality(Transport.THREAD, last_heard=0.0), now=400 * 86400.0)
+
+        self.assertRegex(text['last_heard'], r'^\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}$')
 
 
 class TestCreateItemButton(_WebifTest):

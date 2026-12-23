@@ -35,7 +35,7 @@ from .webif import WebInterface
 
 
 class PirateWeather(SmartPlugin):
-    PLUGIN_VERSION = '1.2.5'
+    PLUGIN_VERSION = '1.2.7'
 
     # https://api.pirateweather.net/forecast/[apikey]/[latitude],[longitude]
     _base_url = 'https://api.pirateweather.net/forecast/'
@@ -131,7 +131,8 @@ class PirateWeather(SmartPlugin):
             wrk = forecast
             sp = s.split('/')
             if s == 'flags/sources':
-                wrk = ', '.join(wrk['flags']['sources'])
+                sources = wrk.get('flags', {}).get('sources', [])
+                wrk = ', '.join(sources) if isinstance(sources, list) else ''
             elif s == 'alerts' or s == 'alerts_string':
                 if 'alerts' in wrk:
                     if s == 'alerts':
@@ -206,20 +207,19 @@ class PirateWeather(SmartPlugin):
         except Exception as e:
             self.logger.warning(f'get_forecast: Exception when sending GET request: {e}')
             return
+        if response.status_code >= 500:
+            self.logger.warning(
+                f'api.pirateweather.net: {self.get_http_response(response.status_code)} - Ignoring response.'
+            )
+            return
         try:
             json_obj = response.json()
         except Exception as e:
             self.logger.warning(f"get_forecast: Response '{response}' is no valid json format: {e}")
             return
         self.logger.info(f'get_forecast: json response={json_obj}')
-
-        if response.status_code >= 500:
-            self.logger.warning(
-                f'api.pirateweather.net: {self.get_http_response(response.status_code)} - Ignoring response.'
-            )
-            return
-
-        if json_obj['flags']['units'].lower() != self._units.lower():
+        flags_units = json_obj.get('flags', {}).get('units')
+        if flags_units and self._units and flags_units.lower() != self._units.lower():
             # Log data, if receiving data in other format than the requested units
             self.logger.notice(f'get_forecast: url sent={url_to_send}')
             self.logger.notice(f'get_forecast: Ignoring data in other units than requested: {json_obj}')

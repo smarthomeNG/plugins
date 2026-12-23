@@ -7,7 +7,9 @@ dispatch across roles, disabled-role handling, and per-role supervision.
 
 import asyncio
 import unittest
+from unittest.mock import patch
 
+from plugins.matter import Matter
 from plugins.matter.role import RoleConfigError, RoleState, RoleStatus
 from plugins.matter.server.sidecar import MatterServerSidecar
 from plugins.matter.tests.support import PluginHarness, connect_client, wait_for
@@ -81,6 +83,24 @@ class TestDisabledRole(unittest.TestCase):
         self.assertEqual(len(logs.output), 1)
         self.assertIn('disabled bridge role', logs.output[0])
         self.assertIn('plug.sw', logs.output[0])
+
+
+class TestServerListenAddress(unittest.TestCase):
+    def test_server_api_is_bound_to_and_reached_through_localhost_by_default(self):
+        harness = PluginHarness('', bridge_enabled=False)
+        self.addCleanup(harness.close)
+
+        self.assertEqual(harness.plugin.server.sidecar.settings.listen_addresses, ('127.0.0.1',))
+        self.assertEqual(harness.plugin.server.url, 'ws://127.0.0.1:5580/ws')
+
+    def test_network_reachable_api_is_warned_about(self):
+        with patch.object(Matter, 'logger') as logger:
+            harness = PluginHarness('', bridge_enabled=False, server_sidecar_listen_address=[])
+            self.addCleanup(harness.close)
+
+        warnings = [call.args[0] for call in logger.warning.call_args_list]
+        self.assertTrue(any('all interfaces' in text and 'without authentication' in text for text in warnings))
+        self.assertEqual(harness.plugin.server.sidecar.settings.listen_addresses, ())
 
 
 class _CrashOnceRole:

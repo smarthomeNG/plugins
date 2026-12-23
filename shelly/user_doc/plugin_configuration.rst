@@ -49,6 +49,12 @@ Aktueller Konfigurations Modus
 Weitere Gen1 Devices werden unterstützt, wenn sie analog zu Gen2 Devices konfiguriert werden. Dieser Modus ist
 für Gen1 Devices noch experimentell.
 
+Für Shelly Flood stehen in diesem Modus die Attribute ``flood`` und ``rain_sensor`` in der Gruppe ``sensor``
+zur Verfügung. ``flood`` wird sowohl über ``/sensor/flood`` als auch über ``/info`` aktualisiert;
+``rain_sensor`` wird aus ``/info`` gelesen und zeigt an, ob der Regenmodus aktiviert ist, nicht ob Wasser
+erkannt wurde. Im Regenmodus bleibt der Signalton aus und das Gerät meldet Änderungen der Wassererkennung.
+Der Struct ``shelly.shellyflood`` enthält ebenfalls ein ``rain_sensor``-Item für diesen Modus.
+
 Devices mit dem Gen2 und Gen3 API werden **ohne** Angabe von ``shelly_type`` konfiguriert. Die Information über den Typ des
 Devices erhält das Plugin vom Device.
 
@@ -169,6 +175,56 @@ Die Temperatur (in °C) wird von den verschiedenen Devices z.B. als **temp**, **
 **temperature['tC']** publiziert. Zur Vereinfachung, ist für alle diese Bezeichner der Attribut Name **temp**
 
 
+Shelly Plus Smoke
+~~~~~~~~~~~~~~~~~
+
+Der Shelly Plus Smoke wird im Gen2-Modus konfiguriert, also ohne ``shelly_type``.
+Der MQTT-Prefix des Devices muss ``shellies/gen2/<Client ID>`` sein. Die Client ID
+sollte der vom Device im RPC-Payload als ``src`` gesendeten ID entsprechen.
+MQTT-RPC-Benachrichtigungen müssen aktiviert sein, damit Zustandsänderungen über
+``events/rpc`` empfangen werden.
+
+In der Gruppe ``smoke:0`` werden die booleschen Attribute ``alarm`` (Rauchalarm)
+und ``mute`` (Alarm stummgeschaltet) gelesen. Beispiel:
+
+.. code-block:: yaml
+
+    rauchmelder:
+        alarm:
+            type: bool
+            shelly_id: 'AABBCC112233'
+            shelly_group: 'smoke:0'
+            shelly_attr: alarm
+        mute:
+            type: bool
+            shelly_id: 'AABBCC112233'
+            shelly_group: 'smoke:0'
+            shelly_attr: mute
+
+``shelly_id`` ist durch die vollständige MAC-Adresse des eigenen Devices zu ersetzen.
+Alternativ legt das Struct ``shelly.shellyplussmoke`` die Unteritems ``alarm``, ``mute``,
+``battery`` (Ladestand in Prozent), ``voltage`` (Batteriespannung in Volt),
+``ip`` (IP-Adresse als String) und
+``available_updates`` (Dictionary mit verfügbaren Firmware-Updates) an und
+übernimmt die MAC-Adresse vom übergeordneten Item. Die Batteriewerte stammen aus
+der Gruppe ``devicepower:0``. ``available_updates`` stammt aus der Gruppe ``sys``;
+ein leeres Dictionary ``{}`` bedeutet, dass keine Updates angeboten werden:
+
+.. code-block:: yaml
+
+    rauchmelder:
+        shelly_id: 'AABBCC112233'
+        struct: shelly.shellyplussmoke
+
+Das Webinterface zeigt Dictionary-Werte als JSON an; der Item-Typ bleibt ``dict``.
+``ip`` stammt aus ``wifi.sta_ip``. Fehlt das Feld in einer Teilmeldung, bleibt der
+zuletzt empfangene Item-Wert erhalten. Meldet das Device ``sta_ip: null``, wird
+der Item-Wert auf einen leeren String gesetzt.
+
+Der Plugin-Status ist keine Bestätigung, dass kein Rauch vorliegt: Das batteriebetriebene
+Device kann schlafen und ein Item enthält den zuletzt empfangenen Wert.
+
+
 Nicht unterstützte Status Attribute
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -222,6 +278,7 @@ Zur Vereinfachung der Einrichtung von Items sind für folgende Shelly Devices It
 - shellyht
 - shellyflood
 - shellyplusplug_s
+- shellyplussmoke
 - shellytrv
 
 Unter Verwendung der entsprechenden Vorlage kann die Einrichtung einfach durch Angabe der shally_id des

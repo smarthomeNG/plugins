@@ -68,13 +68,20 @@ plugin:
     state: ready
     keywords: iot yxc yamaha media musiccast
     support: https://knx-user-forum.de/forum/supportforen/smarthome-py/1174064-plugin-yamaha-musiccast-geräte-neuere-generation
-    version: 2.3.1                 # Plugin version
+    version: 2.4.1                 # Plugin version
     sh_minversion: '2.0.0'                   # minimum shNG version to use this plugin
     multi_instance: false          # plugin supports multi instance
     restartable: true
     classname: YamahaYXC              # class containing the plugin
 
 parameters:
+    pause_item:
+        type: str
+        default: ''
+        description:
+            de: 'Item, um die Ausführung des Plugins zu steuern'
+            en: 'item for controlling plugin execution'
+
     cycle:
         type: int
         default: 60

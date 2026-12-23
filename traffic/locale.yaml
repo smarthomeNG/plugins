@@ -1,0 +1,28 @@
+# translations for the web interface
+plugin_translations:
+    'Schnittstelle': {'de': '=', 'en': 'Interface'}
+    'Abfragen heute': {'de': '=', 'en': 'Requests today'}
+    'Sprache': {'de': '=', 'en': 'Language'}
+    'Timeout': {'de': '=', 'en': 'Timeout'}
+    'Routen': {'de': '=', 'en': 'Routes'}
+    'Route': {'de': '=', 'en': 'Route'}
+    'Item': {'de': '=', 'en': 'Item'}
+    'Start': {'de': '=', 'en': 'Origin'}
+    'Ziel': {'de': '=', 'en': 'Destination'}
+    'Standort': {'de': '=', 'en': 'Location'}
+    'Verkehrsmittel': {'de': '=', 'en': 'Travel mode'}
+    'Reisezeit': {'de': '=', 'en': 'Travel time'}
+    'ohne Verkehr': {'de': '=', 'en': 'without traffic'}
+    'Verzögerung': {'de': '=', 'en': 'Delay'}
+    'Entfernung': {'de': '=', 'en': 'Distance'}
+    'Hinweise': {'de': '=', 'en': 'Warnings'}
+    'Fahranweisungen': {'de': '=', 'en': 'Instructions'}
+    'Letzte Abfrage': {'de': '=', 'en': 'Last query'}
+    'Fehler': {'de': '=', 'en': 'Error'}
+    'Abfragen': {'de': '=', 'en': 'Query'}
+    'Route testen': {'de': '=', 'en': 'Test route'}
+    'Frage Route ab ...': {'de': '=', 'en': 'Querying route ...'}
+    'Abfrage fehlgeschlagen': {'de': '=', 'en': 'Query failed'}
+    'Fragt eine beliebige Route ab, ohne Items zu setzen. Start und Ziel sind Adressen oder Koordinaten "Breite, Länge"; ohne Start oder ohne Ziel gilt dort der Standort aus smarthome.yaml. Jede Abfrage zählt für das Kontingent des API-Keys.':
+        de: '='
+        en: 'Queries any route without setting items. Origin and destination are addresses or coordinates "latitude, longitude"; without an origin or a destination the location of smarthome.yaml is used there. Each query counts against the quota of the API key.'

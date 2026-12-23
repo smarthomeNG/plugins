@@ -284,3 +284,20 @@ def test_discovery_rows_skip_non_attribute_paths():
     node = {**SAMPLE_NODE, 'attributes': {'1/6/0': True, 'weird': 1}}
 
     assert [row['path'] for row in discovery_rows(node)] == ['1/6/0']
+
+
+def test_thread_device_gets_link_quality_next_to_its_battery_on_the_root_endpoint():
+    node = {'node_id': 8, 'available': True, 'attributes': {'0/47/12': 200, '0/53/7': [], '1/1026/0': 3542}}
+    items = build_suggested_items(node)
+    assert items['matter_node_8_ep0']['struct'] == ['matter.battery', 'matter.link_quality']
+
+
+def test_wifi_device_gets_link_quality():
+    node = {**SAMPLE_NODE, 'attributes': {**SAMPLE_NODE['attributes'], '0/54/4': -69}}
+    items = build_suggested_items(node)
+    assert items['matter_node_1_ep0']['struct'] == 'matter.link_quality'
+
+
+def test_link_quality_is_suggested_once_when_both_diagnostics_clusters_exist():
+    node = {'node_id': 2, 'available': True, 'attributes': {'0/53/7': [], '0/54/4': -50}}
+    assert build_suggested_items(node)['matter_node_2']['struct'] == 'matter.link_quality'

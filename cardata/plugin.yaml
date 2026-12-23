@@ -1,0 +1,442 @@
+plugin:
+    type: interface
+    description:
+        de: 'Empfängt Fahrzeugdaten ueber BMW CarData Streaming'
+        en: 'Receives vehicle data through BMW CarData streaming'
+        fr: 'Reçoit les données du véhicule via BMW CarData Streaming'
+    maintainer: psilo909
+    tester: psilo909
+    state: develop
+    version: 2.0.0
+    sh_minversion: '2.0'
+    py_minversion: '3.11'
+    multi_instance: false
+    restartable: true
+    classname: CarData
+    keywords: bmw cardata connectedcar
+    support: https://knx-user-forum.de/forum/supportforen/smarthome-py/2117819-supportthread-zum-cardata-plugin
+
+parameters:
+    client_id:
+        type: str
+        mandatory: true
+        description:
+            de: 'CarData Client-ID aus dem BMW Portal'
+            en: 'CarData client ID from the BMW portal'
+            fr: 'Identifiant client CarData du portail BMW'
+    vin:
+        type: str
+        mandatory: true
+        description:
+            de: 'Fahrzeug-Identifizierungsnummer'
+            en: 'Vehicle identification number'
+            fr: "Numéro d'identification du véhicule"
+
+item_attributes:
+    cardata:
+        type: str
+        description:
+            de: 'Technischer Deskriptor aus dem BMW CarData Katalog'
+            en: 'Technical descriptor from the BMW CarData catalogue'
+            fr: 'Descripteur technique du catalogue BMW CarData'
+    cardata_description_de:
+        type: str
+        description:
+            de: 'Deutsche Beschreibung des Datenpunkts fuer die Weboberfläche'
+            en: 'German description of the data point for the web interface'
+            fr: "Description allemande du point de données pour l'interface web"
+    cardata_description_en:
+        type: str
+        description:
+            de: 'Englische Beschreibung des Datenpunkts fuer die Weboberfläche'
+            en: 'English description of the data point for the web interface'
+            fr: "Description anglaise du point de données pour l'interface web"
+    cardata_description_fr:
+        type: str
+        description:
+            de: 'Französische Beschreibung des Datenpunkts fuer die Weboberfläche'
+            en: 'French description of the data point for the web interface'
+            fr: "Description française du point de données pour l'interface web"
+
+item_structs:
+    vehicle:
+        is_moving:
+            type: str
+            cardata: vehicle.isMoving
+            cardata_description_de: 'Bewegungsstatus. BMW-Katalog: ASN_isFalse, ASN_isTrue, ASN_isUnknown; Datentyp boolean.'
+            cardata_description_en: 'Motion status. BMW catalogue: ASN_isFalse, ASN_isTrue, ASN_isUnknown; datatype boolean.'
+            cardata_description_fr: 'État de mouvement. Catalogue BMW : ASN_isFalse, ASN_isTrue, ASN_isUnknown ; type boolean.'
+        odometer:
+            type: num
+            cardata: vehicle.vehicle.travelledDistance
+            cardata_description_de: 'Gesamtfahrstrecke. BMW-Bereich: 0-500000 km oder 0-310686 mi.'
+            cardata_description_en: 'Total distance travelled. BMW range: 0-500000 km or 0-310686 mi.'
+            cardata_description_fr: 'Distance totale parcourue. Plage BMW : 0-500000 km ou 0-310686 mi.'
+        electric_range:
+            type: num
+            cardata: vehicle.drivetrain.electricEngine.kombiRemainingElectricRange
+            cardata_description_de: 'Elektrische Restreichweite. BMW: 0-4000 km oder 0-2485 mi; INVALID nicht als Zahl speicherbar.'
+            cardata_description_en: 'Remaining electric range. BMW: 0-4000 km or 0-2485 mi; INVALID cannot be stored as a number.'
+            cardata_description_fr: "Autonomie électrique restante. BMW : 0-4000 km ou 0-2485 mi ; INVALID ne peut pas être stocké comme nombre."
+        electric_consumption:
+            type: num
+            cardata: vehicle.drivetrain.avgElectricRangeConsumption
+            cardata_description_de: 'Durchschnittlicher Verbrauch. BMW: 0-100 kWh/100 km oder 0,6213-62,1371 mi/kWh.'
+            cardata_description_en: 'Average consumption. BMW: 0-100 kWh/100 km or 0.6213-62.1371 mi/kWh.'
+            cardata_description_fr: 'Consommation moyenne. BMW : 0-100 kWh/100 km ou 0,6213-62,1371 mi/kWh.'
+        security:
+            alarm_active:
+                type: bool
+                cardata: vehicle.vehicle.antiTheftAlarmSystem.alarm.isOn
+                cardata_description_de: 'Status des ausgeloesten Diebstahlalarms. BMW-Werte: true, false.'
+                cardata_description_en: 'Triggered anti-theft alarm status. BMW values: true, false.'
+                cardata_description_fr: "État de l'alarme antivol déclenchée. Valeurs BMW : true, false."
+        lights:
+            is_running_on:
+                type: str
+                cardata: vehicle.body.lights.isRunningOn
+                cardata_description_de: 'Status der Fahrzeugbeleuchtung. BMW-Katalog: ASN_isFalse, ASN_isTrue, ASN_isUnknown; Datentyp boolean.'
+                cardata_description_en: 'Vehicle lights status. BMW catalogue: ASN_isFalse, ASN_isTrue, ASN_isUnknown; datatype boolean.'
+                cardata_description_fr: "État de l'éclairage. Catalogue BMW : ASN_isFalse, ASN_isTrue, ASN_isUnknown ; type boolean."
+        infotainment:
+            mobile_phone_connected:
+                type: str
+                cardata: vehicle.cabin.infotainment.isMobilePhoneConnected
+                cardata_description_de: 'Mobiltelefon-Verbindung. BMW-Katalog: ASN_isFalse, ASN_isTrue, ASN_isUnknown; Datentyp boolean.'
+                cardata_description_en: 'Mobile phone connection. BMW catalogue: ASN_isFalse, ASN_isTrue, ASN_isUnknown; datatype boolean.'
+                cardata_description_fr: 'Connexion du téléphone mobile. Catalogue BMW : ASN_isFalse, ASN_isTrue, ASN_isUnknown ; type boolean.'
+        teleservice:
+            status:
+                type: str
+                cardata: vehicle.channel.teleservice.status
+                cardata_description_de: 'Teleservice-Status. Werte: PENDING, IDLE, SUCCESSFUL, ERROR.'
+                cardata_description_en: 'Teleservice status. Values: PENDING, IDLE, SUCCESSFUL, ERROR.'
+                cardata_description_fr: 'État des téléservices. Valeurs : PENDING, IDLE, SUCCESSFUL, ERROR.'
+        service:
+            inspection_date_legal:
+                type: str
+                cardata: vehicle.status.serviceTime.inspectionDateLegal
+                cardata_description_de: 'Naechste gesetzliche Inspektion. BMW-Format: TT.MM.JJJJ hh:mm UTC oder MM/TT/JJJJ hh:mm UTC.'
+                cardata_description_en: 'Next legally required inspection. BMW format: DD.MM.YYYY hh:mm UTC or MM/DD/YYYY hh:mm UTC.'
+                cardata_description_fr: 'Prochain contrôle légal. Format BMW : JJ.MM.AAAA hh:mm UTC ou MM/JJ/AAAA hh:mm UTC.'
+            distance_to_next:
+                type: num
+                cardata: vehicle.status.serviceDistance.next
+                cardata_description_de: 'Entfernung zum Service. BMW-Bereich: 0-100000 km oder 0-62137 mi.'
+                cardata_description_en: 'Distance to service. BMW range: 0-100000 km or 0-62137 mi.'
+                cardata_description_fr: "Distance jusqu'à l'entretien. Plage BMW : 0-100000 km ou 0-62137 mi."
+        electrical_system:
+            battery_voltage:
+                type: num
+                cardata: vehicle.electricalSystem.battery.voltage
+                cardata_description_de: 'Spannung der Bordnetzbatterie. BMW-Bereich: 5-20 V.'
+                cardata_description_en: 'Electrical system battery voltage. BMW range: 5-20 V.'
+                cardata_description_fr: 'Tension de la batterie du réseau de bord. Plage BMW : 5-20 V.'
+        battery:
+            state_of_charge:
+                type: num
+                cardata: vehicle.powertrain.electric.battery.stateOfCharge.displayed
+                cardata_description_de: 'Angezeigter Ladezustand. BMW-Bereich: 0-100%.'
+                cardata_description_en: 'Displayed state of charge. BMW range: 0-100%.'
+                cardata_description_fr: 'État de charge affiché. Plage BMW : 0-100 %.'
+            target_state_of_charge:
+                type: num
+                cardata: vehicle.powertrain.electric.battery.stateOfCharge.target
+                cardata_description_de: 'Ladeziel. BMW: 0-100 % in 10-%-Schritten; INVALID nicht als Zahl speicherbar.'
+                cardata_description_en: 'Target state of charge. BMW: 0-100% in 10% steps; INVALID cannot be stored as a number.'
+                cardata_description_fr: 'Charge cible. BMW : 0-100 % par pas de 10 % ; INVALID ne peut pas être stocké comme nombre.'
+            battery_management:
+                header:
+                    type: num
+                    cardata: vehicle.drivetrain.batteryManagement.header
+                    cardata_description_de: 'Ladestatus der Hochvoltbatterie. Der Wert gibt den zum Zeitpunkt der Datenerfassung aktuellen Ladestatus in Prozent an. BMW-Bereich: 0-100 %.'
+                    cardata_description_en: 'High-voltage battery charging status. The value indicates the current charge status at the time of data collection in percent. BMW range: 0-100%.'
+                    cardata_description_fr: 'État de charge de la batterie haute tension. La valeur indique l’état de charge actuel au moment de la collecte des données en pourcentage. Plage BMW : 0-100 %.'
+
+        charging:
+            status:
+                type: str
+                cardata: vehicle.drivetrain.electricEngine.charging.status
+                cardata_description_de: 'Ladestatus. BMW-Werte: NOCHARGING, INITIALIZATION, CHARGINGACTIVE, CHARGINGPAUSED, CHARGINGENDED, CHARGINGERROR, CHARGINGINTERRUPTED, CHARGINGDISRUPTED, UNKNOWN.'
+                cardata_description_en: 'Charging status. BMW values: NOCHARGING, INITIALIZATION, CHARGINGACTIVE, CHARGINGPAUSED, CHARGINGENDED, CHARGINGERROR, CHARGINGINTERRUPTED, CHARGINGDISRUPTED, UNKNOWN.'
+                cardata_description_fr: 'État de charge. Valeurs BMW : NOCHARGING, INITIALIZATION, CHARGINGACTIVE, CHARGINGPAUSED, CHARGINGENDED, CHARGINGERROR, CHARGINGINTERRUPTED, CHARGINGDISRUPTED, UNKNOWN.'
+            high_voltage_status:
+                type: str
+                cardata: vehicle.drivetrain.electricEngine.charging.hvStatus
+                cardata_description_de: 'Hochvolt-Ladestatus. Werte: INVALID, CHARGING, ERROR, NOT_CHARGING, WAITING_FOR_CHARGING, FINISHED_FULLY_CHARGED, FINISHED_NOT_FULL.'
+                cardata_description_en: 'High-voltage charging status. Values: INVALID, CHARGING, ERROR, NOT_CHARGING, WAITING_FOR_CHARGING, FINISHED_FULLY_CHARGED, FINISHED_NOT_FULL.'
+                cardata_description_fr: 'État de charge haute tension. Valeurs : INVALID, CHARGING, ERROR, NOT_CHARGING, WAITING_FOR_CHARGING, FINISHED_FULLY_CHARGED, FINISHED_NOT_FULL.'
+            method:
+                type: str
+                cardata: vehicle.drivetrain.electricEngine.charging.method
+                cardata_description_de: 'Lademethode. Werte: AC_TYPE1PLUG, AC_TYPE2PLUG, NOCHARGING.'
+                cardata_description_en: 'Charging method. Values: AC_TYPE1PLUG, AC_TYPE2PLUG, NOCHARGING.'
+                cardata_description_fr: 'Méthode de charge. Valeurs : AC_TYPE1PLUG, AC_TYPE2PLUG, NOCHARGING.'
+            plug_status:
+                type: str
+                cardata: vehicle.body.chargingPort.status
+                cardata_description_de: 'Ladesteckverbindung. Werte: CONNECTED, DISCONNECTED, INVALID, -NA-.'
+                cardata_description_en: 'Charging plug connection. Values: CONNECTED, DISCONNECTED, INVALID, -NA-.'
+                cardata_description_fr: 'Connexion de la prise de charge. Valeurs : CONNECTED, DISCONNECTED, INVALID, -NA-.'
+            dc_plug_status:
+                type: str
+                cardata: vehicle.body.chargingPort.dcStatus
+                cardata_description_de: 'DC-Ladesteckverbindung. Werte: CONNECTED, DISCONNECTED, INVALID.'
+                cardata_description_en: 'DC charging plug connection. Values: CONNECTED, DISCONNECTED, INVALID.'
+                cardata_description_fr: 'Connexion de la prise de charge CC. Valeurs : CONNECTED, DISCONNECTED, INVALID.'
+            port_is_plugged:
+                type: bool
+                cardata: vehicle.powertrain.tractionBattery.charging.port.anyPosition.isPlugged
+                cardata_description_de: 'Ladekabel angeschlossen. BMW-Werte: true, false.'
+                cardata_description_en: 'Charging cable plugged in. BMW values: true, false.'
+                cardata_description_fr: 'Câble de charge branché. Valeurs BMW : true, false.'
+            port_flap_is_open:
+                type: bool
+                cardata: vehicle.powertrain.tractionBattery.charging.port.anyPosition.flap.isOpen
+                cardata_description_de: 'Ladeklappe offen. BMW-Werte: true, false.'
+                cardata_description_en: 'Charging port flap open. BMW values: true, false.'
+                cardata_description_fr: 'Trappe de charge ouverte. Valeurs BMW : true, false.'
+            grid_energy_total:
+                type: num
+                cardata: vehicle.drivetrain.electricEngine.charging.consumptionOverLifeTime.overall.gridEnergy
+                cardata_description_de: 'Gesamte Ladeenergie; nur PHEV. BMW-Bereich: 0-30000 kWh.'
+                cardata_description_en: 'Total charging energy; PHEV only. BMW range: 0-30000 kWh.'
+                cardata_description_fr: 'Énergie totale de charge ; PHEV uniquement. Plage BMW : 0-30000 kWh.'
+            mode:
+                type: str
+                cardata: vehicle.drivetrain.electricEngine.charging.chargingMode
+                cardata_description_de: 'Lademodus. Werte: NORMAL_PROGNOSE_BASED, STEP_BASED, PLC_MODE.'
+                cardata_description_en: 'Charging mode. Values: NORMAL_PROGNOSE_BASED, STEP_BASED, PLC_MODE.'
+                cardata_description_fr: 'Mode de charge. Valeurs : NORMAL_PROGNOSE_BASED, STEP_BASED, PLC_MODE.'
+            power:
+                type: num
+                cardata: vehicle.powertrain.electric.battery.charging.power
+                cardata_description_de: 'Ladeleistung in Watt. BMW-Katalog nennt 20-80 W; Bereich ungeprueft.'
+                cardata_description_en: 'Charging power in watts. BMW catalogue states 20-80 W; range unverified.'
+                cardata_description_fr: 'Puissance de charge en watts. Le catalogue BMW indique 20-80 W ; plage non vérifiée.'
+            ac_current:
+                type: num
+                cardata: vehicle.drivetrain.electricEngine.charging.acAmpere
+                cardata_description_de: 'Ladestrom. BMW: 0-25 A; -NA- nicht als Zahl speicherbar.'
+                cardata_description_en: 'AC charging current. BMW: 0-25 A; -NA- cannot be stored as a number.'
+                cardata_description_fr: 'Courant de charge alternatif. BMW : 0-25 A ; -NA- ne peut pas être stocké comme nombre.'
+            ac_voltage:
+                type: num
+                cardata: vehicle.drivetrain.electricEngine.charging.acVoltage
+                cardata_description_de: 'Ladespannung. BMW: 0-300 V; -NA- nicht als Zahl speicherbar.'
+                cardata_description_en: 'AC charging voltage. BMW: 0-300 V; -NA- cannot be stored as a number.'
+                cardata_description_fr: 'Tension de charge alternative. BMW : 0-300 V ; -NA- ne peut pas être stocké comme nombre.'
+            phases:
+                type: str
+                cardata: vehicle.drivetrain.electricEngine.charging.phaseNumber
+                cardata_description_de: 'Ladephasen. Werte: NO_CHARGING, 1-PHASES, 2-PHASES, 3-PHASES, INVALID.'
+                cardata_description_en: 'Charging phases. Values: NO_CHARGING, 1-PHASES, 2-PHASES, 3-PHASES, INVALID.'
+                cardata_description_fr: 'Phases de charge. Valeurs : NO_CHARGING, 1-PHASES, 2-PHASES, 3-PHASES, INVALID.'
+            time_remaining:
+                type: num
+                cardata: vehicle.drivetrain.electricEngine.charging.timeToFullyCharged
+                cardata_description_de: 'Zeit bis zur vollen Ladung. BMW: 0-65500 Minuten; INVALID nicht als Zahl speicherbar.'
+                cardata_description_en: 'Time until fully charged. BMW: 0-65500 minutes; INVALID cannot be stored as a number.'
+                cardata_description_fr: "Temps jusqu'à la charge complète. BMW : 0-65500 minutes ; INVALID ne peut pas être stocké comme nombre."
+            time_remaining_estimate:
+                type: num
+                cardata: vehicle.drivetrain.electricEngine.charging.timeRemaining
+                cardata_description_de: 'Geschaetzte verbleibende Ladezeit. BMW-Bereich: 0-200 Minuten.'
+                cardata_description_en: 'Estimated remaining charging time. BMW range: 0-200 minutes.'
+                cardata_description_fr: 'Temps de charge restant estimé. Plage BMW : 0-200 minutes.'
+        location:
+            latitude:
+                type: num
+                cardata: vehicle.cabin.infotainment.navigation.currentLocation.latitude
+                cardata_description_de: 'Geografische Breite. BMW-Bereich: -90 bis +90 Grad.'
+                cardata_description_en: 'Geographic latitude. BMW range: -90 to +90 degrees.'
+                cardata_description_fr: 'Latitude géographique. Plage BMW : -90 à +90 degrés.'
+            longitude:
+                type: num
+                cardata: vehicle.cabin.infotainment.navigation.currentLocation.longitude
+                cardata_description_de: 'Geografische Laenge. BMW-Bereich: -180 bis +180 Grad.'
+                cardata_description_en: 'Geographic longitude. BMW range: -180 to +180 degrees.'
+                cardata_description_fr: 'Longitude géographique. Plage BMW : -180 à +180 degrés.'
+            altitude:
+                type: foo
+                cardata: vehicle.cabin.infotainment.navigation.currentLocation.altitude
+                cardata_description_de: 'Hoehe. BMW-Bereich: -100 bis 6000 m oder -328 bis 19685 ft; -NA-.'
+                cardata_description_en: 'Altitude. BMW range: -100 to 6000 m or -328 to 19685 ft; -NA-.'
+                cardata_description_fr: 'Altitude. Plage BMW : -100 à 6000 m ou -328 à 19685 ft ; -NA-.'
+        navigation:
+            destination_distance:
+                type: num
+                cardata: vehicle.cabin.infotainment.navigation.destinationSet.distance
+                cardata_description_de: 'Entfernung zum Navigationsziel. BMW-Bereich: 0-100000 km oder 0-62137 mi.'
+                cardata_description_en: 'Distance to navigation destination. BMW range: 0-100000 km or 0-62137 mi.'
+                cardata_description_fr: "Distance jusqu'à la destination. Plage BMW : 0-100000 km ou 0-62137 mi."
+            arrival_time:
+                type: str
+                cardata: vehicle.cabin.infotainment.navigation.destinationSet.arrivalTime
+                cardata_description_de: 'Ankunftszeit am Navigationsziel. Format: hh:mm.'
+                cardata_description_en: 'Arrival time at the navigation destination. Format: hh:mm.'
+                cardata_description_fr: "Heure d'arrivée à la destination. Format : hh:mm."
+        doors:
+            front_driver:
+                type: bool
+                cardata: vehicle.cabin.door.row1.driver.isOpen
+                cardata_description_de: 'Vordere Fahrertuer. BMW-Werte: true = offen, false = geschlossen.'
+                cardata_description_en: 'Front driver door. BMW values: true = open, false = closed.'
+                cardata_description_fr: 'Porte avant conducteur. Valeurs BMW : true = ouverte, false = fermée.'
+            front_passenger:
+                type: bool
+                cardata: vehicle.cabin.door.row1.passenger.isOpen
+                cardata_description_de: 'Vordere Beifahrertuer. BMW-Werte: true = offen, false = geschlossen.'
+                cardata_description_en: 'Front passenger door. BMW values: true = open, false = closed.'
+                cardata_description_fr: 'Porte avant passager. Valeurs BMW : true = ouverte, false = fermée.'
+            rear_driver:
+                type: bool
+                cardata: vehicle.cabin.door.row2.driver.isOpen
+                cardata_description_de: 'Hintere Fahrertuer. BMW-Werte: true = offen, false = geschlossen.'
+                cardata_description_en: 'Rear driver-side door. BMW values: true = open, false = closed.'
+                cardata_description_fr: 'Porte arrière côté conducteur. Valeurs BMW : true = ouverte, false = fermée.'
+            rear_passenger:
+                type: bool
+                cardata: vehicle.cabin.door.row2.passenger.isOpen
+                cardata_description_de: 'Hintere Beifahrertuer. BMW-Werte: true = offen, false = geschlossen.'
+                cardata_description_en: 'Rear passenger-side door. BMW values: true = open, false = closed.'
+                cardata_description_fr: 'Porte arrière côté passager. Valeurs BMW : true = ouverte, false = fermée.'
+            hood:
+                type: bool
+                cardata: vehicle.body.hood.isOpen
+                cardata_description_de: 'Motorhaube. BMW-Werte: true = offen, false = geschlossen.'
+                cardata_description_en: 'Hood status. BMW values: true = open, false = closed.'
+                cardata_description_fr: 'État du capot. Valeurs BMW : true = ouvert, false = fermé.'
+            trunk:
+                type: bool
+                cardata: vehicle.body.trunk.isOpen
+                cardata_description_de: 'Kofferraumklappe. BMW-Werte: true = offen, false = geschlossen.'
+                cardata_description_en: 'Trunk lid status. BMW values: true = open, false = closed.'
+                cardata_description_fr: 'État du coffre. Valeurs BMW : true = ouvert, false = fermé.'
+            trunk_locked:
+                type: bool
+                cardata: vehicle.body.trunk.isLocked
+                cardata_description_de: 'Kofferraumklappe verriegelt. BMW-Werte: true, false.'
+                cardata_description_en: 'Trunk lid locked. BMW values: true, false.'
+                cardata_description_fr: 'Coffre verrouillé. Valeurs BMW : true, false.'
+        windows:
+            front_driver:
+                type: str
+                cardata: vehicle.cabin.window.row1.driver.status
+                cardata_description_de: 'Vorderes Fahrerfenster. Werte: CLOSED, INTERMEDIATE, OPEN, INVALID.'
+                cardata_description_en: 'Front driver window. Values: CLOSED, INTERMEDIATE, OPEN, INVALID.'
+                cardata_description_fr: 'Vitre avant conducteur. Valeurs : CLOSED, INTERMEDIATE, OPEN, INVALID.'
+            front_passenger:
+                type: str
+                cardata: vehicle.cabin.window.row1.passenger.status
+                cardata_description_de: 'Vorderes Beifahrerfenster. Werte: CLOSED, INTERMEDIATE, OPEN, INVALID.'
+                cardata_description_en: 'Front passenger window. Values: CLOSED, INTERMEDIATE, OPEN, INVALID.'
+                cardata_description_fr: 'Vitre avant passager. Valeurs : CLOSED, INTERMEDIATE, OPEN, INVALID.'
+            rear_driver:
+                type: str
+                cardata: vehicle.cabin.window.row2.driver.status
+                cardata_description_de: 'Hinteres Fahrerfenster. Werte: CLOSED, INTERMEDIATE, OPEN, INVALID.'
+                cardata_description_en: 'Rear driver-side window. Values: CLOSED, INTERMEDIATE, OPEN, INVALID.'
+                cardata_description_fr: 'Vitre arrière côté conducteur. Valeurs : CLOSED, INTERMEDIATE, OPEN, INVALID.'
+            rear_passenger:
+                type: str
+                cardata: vehicle.cabin.window.row2.passenger.status
+                cardata_description_de: 'Hinteres Beifahrerfenster. Werte: CLOSED, INTERMEDIATE, OPEN, INVALID.'
+                cardata_description_en: 'Rear passenger-side window. Values: CLOSED, INTERMEDIATE, OPEN, INVALID.'
+                cardata_description_fr: 'Vitre arrière côté passager. Valeurs : CLOSED, INTERMEDIATE, OPEN, INVALID.'
+        climate:
+            preconditioning:
+                type: str
+                cardata: vehicle.vehicle.preConditioning.activity
+                cardata_description_de: 'Vorklimatisierung. Werte: standby, heating, cooling, ventilation, inactive.'
+                cardata_description_en: 'Preconditioning activity. Values: standby, heating, cooling, ventilation, inactive.'
+                cardata_description_fr: 'Activité de préconditionnement. Valeurs : standby, heating, cooling, ventilation, inactive.'
+            comfort_state:
+                type: str
+                cardata: vehicle.cabin.hvac.preconditioning.status.comfortState
+                cardata_description_de: 'Komfortzustand. Werte: NOT_ACTIVE, COMFORT_HEATING, COMFORT_COOLING, COMFORT_VENTILATION, DEFROST, COMFORT_UNDEFINED.'
+                cardata_description_en: 'Preconditioning comfort state. Values: NOT_ACTIVE, COMFORT_HEATING, COMFORT_COOLING, COMFORT_VENTILATION, DEFROST, COMFORT_UNDEFINED.'
+                cardata_description_fr: 'État de confort du préconditionnement. Valeurs : NOT_ACTIVE, COMFORT_HEATING, COMFORT_COOLING, COMFORT_VENTILATION, DEFROST, COMFORT_UNDEFINED.'
+            remaining_running_time:
+                type: num
+                cardata: vehicle.cabin.hvac.preconditioning.status.remainingRunningTime
+                cardata_description_de: 'Vorklimatisierungsdauer. BMW-Bereich: 0-10000000 Sekunden.'
+                cardata_description_en: 'Remaining preconditioning time. BMW range: 0-10000000 seconds.'
+                cardata_description_fr: 'Durée restante du préconditionnement. Plage BMW : 0-10000000 secondes.'
+        tire_pressure:
+            front_left:
+                type: num
+                cardata: vehicle.chassis.axle.row1.wheel.left.tire.pressure
+                cardata_description_de: 'Reifendruck vorne links. BMW: 0-1000 kPa; -NA- nicht als Zahl speicherbar.'
+                cardata_description_en: 'Front left tire pressure. BMW: 0-1000 kPa; -NA- cannot be stored as a number.'
+                cardata_description_fr: 'Pression du pneu avant gauche. BMW : 0-1000 kPa ; -NA- ne peut pas être stocké comme nombre.'
+            front_right:
+                type: num
+                cardata: vehicle.chassis.axle.row1.wheel.right.tire.pressure
+                cardata_description_de: 'Reifendruck vorne rechts. BMW: 0-1000 kPa; -NA- nicht als Zahl speicherbar.'
+                cardata_description_en: 'Front right tire pressure. BMW: 0-1000 kPa; -NA- cannot be stored as a number.'
+                cardata_description_fr: 'Pression du pneu avant droit. BMW : 0-1000 kPa ; -NA- ne peut pas être stocké comme nombre.'
+            rear_left:
+                type: num
+                cardata: vehicle.chassis.axle.row2.wheel.left.tire.pressure
+                cardata_description_de: 'Reifendruck hinten links. BMW: 0-1000 kPa; -NA- nicht als Zahl speicherbar.'
+                cardata_description_en: 'Rear left tire pressure. BMW: 0-1000 kPa; -NA- cannot be stored as a number.'
+                cardata_description_fr: 'Pression du pneu arrière gauche. BMW : 0-1000 kPa ; -NA- ne peut pas être stocké comme nombre.'
+            rear_right:
+                type: num
+                cardata: vehicle.chassis.axle.row2.wheel.right.tire.pressure
+                cardata_description_de: 'Reifendruck hinten rechts. BMW: 0-1000 kPa; -NA- nicht als Zahl speicherbar.'
+                cardata_description_en: 'Rear right tire pressure. BMW: 0-1000 kPa; -NA- cannot be stored as a number.'
+                cardata_description_fr: 'Pression du pneu arrière droit. BMW : 0-1000 kPa ; -NA- ne peut pas être stocké comme nombre.'
+        tire_pressure_target:
+            front_left:
+                type: foo
+                cardata: vehicle.chassis.axle.row1.wheel.left.tire.pressureTarget
+                cardata_description_de: 'Soll-Reifendruck vorne links. BMW-Bereich: 0-1000 kPa oder -NA-.'
+                cardata_description_en: 'Front left target tire pressure. BMW range: 0-1000 kPa or -NA-.'
+                cardata_description_fr: 'Pression cible du pneu avant gauche. Plage BMW : 0-1000 kPa ou -NA-.'
+            front_right:
+                type: foo
+                cardata: vehicle.chassis.axle.row1.wheel.right.tire.pressureTarget
+                cardata_description_de: 'Soll-Reifendruck vorne rechts. BMW-Bereich: 0-1000 kPa oder -NA-.'
+                cardata_description_en: 'Front right target tire pressure. BMW range: 0-1000 kPa or -NA-.'
+                cardata_description_fr: 'Pression cible du pneu avant droit. Plage BMW : 0-1000 kPa ou -NA-.'
+            rear_left:
+                type: foo
+                cardata: vehicle.chassis.axle.row2.wheel.left.tire.pressureTarget
+                cardata_description_de: 'Soll-Reifendruck hinten links. BMW-Bereich: 0-1000 kPa oder -NA-.'
+                cardata_description_en: 'Rear left target tire pressure. BMW range: 0-1000 kPa or -NA-.'
+                cardata_description_fr: 'Pression cible du pneu arrière gauche. Plage BMW : 0-1000 kPa ou -NA-.'
+            rear_right:
+                type: foo
+                cardata: vehicle.chassis.axle.row2.wheel.right.tire.pressureTarget
+                cardata_description_de: 'Soll-Reifendruck hinten rechts. BMW-Bereich: 0-1000 kPa oder -NA-.'
+                cardata_description_en: 'Rear right target tire pressure. BMW range: 0-1000 kPa or -NA-.'
+                cardata_description_fr: 'Pression cible du pneu arrière droit. Plage BMW : 0-1000 kPa ou -NA-.'
+        tire_temperature:
+            front_left:
+                type: num
+                cardata: vehicle.chassis.axle.row1.wheel.left.tire.temperature
+                cardata_description_de: 'Reifentemperatur vorne links. BMW-Bereich: 0-50 Grad Celsius.'
+                cardata_description_en: 'Front left tire temperature. BMW range: 0-50 degrees Celsius.'
+                cardata_description_fr: 'Température du pneu avant gauche. Plage BMW : 0-50 degrés Celsius.'
+            front_right:
+                type: num
+                cardata: vehicle.chassis.axle.row1.wheel.right.tire.temperature
+                cardata_description_de: 'Reifentemperatur vorne rechts. BMW-Bereich: 0-50 Grad Celsius.'
+                cardata_description_en: 'Front right tire temperature. BMW range: 0-50 degrees Celsius.'
+                cardata_description_fr: 'Température du pneu avant droit. Plage BMW : 0-50 degrés Celsius.'
+            rear_left:
+                type: num
+                cardata: vehicle.chassis.axle.row2.wheel.left.tire.temperature
+                cardata_description_de: 'Reifentemperatur hinten links. BMW-Bereich: 0-50 Grad Celsius.'
+                cardata_description_en: 'Rear left tire temperature. BMW range: 0-50 degrees Celsius.'
+                cardata_description_fr: 'Température du pneu arrière gauche. Plage BMW : 0-50 degrés Celsius.'
+            rear_right:
+                type: num
+                cardata: vehicle.chassis.axle.row2.wheel.right.tire.temperature
+                cardata_description_de: 'Reifentemperatur hinten rechts. BMW-Bereich: 0-50 Grad Celsius.'
+                cardata_description_en: 'Rear right tire temperature. BMW range: 0-50 degrees Celsius.'
+                cardata_description_fr: 'Température du pneu arrière droit. Plage BMW : 0-50 degrés Celsius.'
+plugin_functions: NONE
+logic_parameters: NONE

@@ -18,6 +18,14 @@ die Dokumentation des jeweiligen Devices zu Rate ziehen.
 
 |
 
+Beim Start fordert das Plugin mit ``shellies/command`` eine Bekanntgabe (``announce``) aller Devices an.
+Ein Gen1-``update`` wird nur an bereits als Gen1 erkannte Devices gesendet, nicht an Gen2-/Gen3-Devices
+oder Devices, deren Generation noch unbekannt ist.
+
+Sensorwerte (z.B. Flut- und Rauchalarme) werden nur gelesen. Lokale Item-Aenderungen werden nicht
+als Steuerbefehle an diese Sensoren gesendet. Noch nicht erkannte Devices erzeugen nur bei
+Steuerbefehlen eine Warnung; diese nennt auch den Aufrufer und die Quelle der Item-Aenderung.
+
 Konfiguration
 =============
 

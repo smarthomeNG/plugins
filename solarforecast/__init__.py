@@ -37,7 +37,7 @@ DUMMY = {}
 
 
 class Solarforecast(SmartPlugin):
-    PLUGIN_VERSION = '1.9.7'
+    PLUGIN_VERSION = '1.10.0'
 
     def __init__(self, sh):
         """

@@ -23,6 +23,7 @@
 #
 #########################################################################
 
+import contextlib
 import csv
 import logging
 import re
@@ -69,6 +70,11 @@ from .constants import (
 )
 from .store import ItemStore, LogStore
 from .webif import WebInterface
+
+try:
+    from lib.cancellation import shield
+except ImportError:  # the core is older than lib.cancellation
+    shield = contextlib.nullcontext
 
 
 class Database(SmartPlugin):
@@ -1913,19 +1919,27 @@ class Database(SmartPlugin):
         """
         Dump data to database file
 
-        This method is periodically called by the sheduler of SmartHomeNG
+        This method is periodically called by the sheduler of SmartHomeNG, and by a series or single query
+        for the queried item. Only one dump runs at a time. A cancellation of the calling logic is deferred
+        until the dump has ended, so that buffered entries are written or restored.
 
-        :param finalize:
-        :param items:
-        :return:
+        :param finalize: also write the current value of every dumped item (plugin shutdown)
+        :param items: items to dump; all buffered items if None
         """
-        if not self._dump_lock.acquire(timeout=60):
-            self.logger.notice(
-                'Skipping dump, since an other database operation running! Data is buffered and dumped later.'
-            )
-            self.skipping_dump = True
-            return
+        with shield():
+            if not self._dump_lock.acquire(timeout=60):
+                self.logger.notice(
+                    'Skipping dump, since an other database operation running! Data is buffered and dumped later.'
+                )
+                self.skipping_dump = True
+                return
+            try:
+                self._dump_buffer(finalize, items)
+            finally:
+                self._dump_lock.release()
 
+    def _dump_buffer(self, finalize, items):
+        """Write the buffered entries of ``items``; the caller holds the dump lock, see :meth:`_dump`."""
         self.logger.debug('Starting dump')
 
         if self.skipping_dump:
@@ -1933,7 +1947,6 @@ class Database(SmartPlugin):
             self.skipping_dump = False
 
         if not self._initialize_db():
-            self._dump_lock.release()
             return
 
         if not self._orphanlist_built:
@@ -1962,7 +1975,6 @@ class Database(SmartPlugin):
                             self._db.last_verify_reason(), self._db.lock_holder_description()
                         )
                     )
-                    self._dump_lock.release()
                     return
 
                 #                if self.has_iattr(item.conf, 'database_acl'):
@@ -1970,8 +1982,7 @@ class Database(SmartPlugin):
                 #                    self.logger.info("_dump: Dumping item '{}', database_acl = {}".format(item, acl))
 
                 # On a lock timeout specifically, the whole method aborts
-                # (restore the buffer, log, release self._dump_lock,
-                # return) rather than just skipping this one item -
+                # (restore the buffer, log, return) rather than just skipping this one item -
                 # transaction() raises TimeoutError for exactly that case,
                 # caught separately below from any other failure during
                 # the actual dump work (logged, buffer restored, loop
@@ -2054,7 +2065,6 @@ class Database(SmartPlugin):
                                 len(self._buffer_mgr.items()), holder
                             )
                         )
-                    self._dump_lock.release()
                     return
                 except Exception as e:
                     if self._db.is_connection_error(e):
@@ -2064,7 +2074,6 @@ class Database(SmartPlugin):
                         self.logger.warning('Problem dumping {}: {}'.format(item.property.path, e), exc_info=True)
                     self._buffer_mgr.restore(item, entries)
         self.logger.debug('Dump completed')
-        self._dump_lock.release()
 
     # ------------------------------------------
     #    Database maintenance stuff

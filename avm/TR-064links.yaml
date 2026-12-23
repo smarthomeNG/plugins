@@ -736,6 +736,8 @@ WANConnectionDevice:
             NewLeaseDuration
         GetExternalIPAddress:
             NewExternalIPAddress
+        GetExternalIPv6Address:
+            NewExternalIPv6Address
     WANIPConnection:
         https://avm.de/fileadmin/user_upload/Global/Service/Schnittstellen/wanipconnSCPD.pdf
         GetInfo:
@@ -782,7 +784,8 @@ WANConnectionDevice:
             NewLeaseDuration
         GetExternalIPAddress:
             NewExternalIPAddress
-
+        GetExternalIPv6Address:
+            NewExternalIPv6Address
 
 Fritzdevice Attribute:
     - 'uptime'                      # r/o   InternetGatewayDevice, DeviceInfo, GetInfo, NewUpTime
@@ -962,7 +965,8 @@ WANConnectionDevice = {
             'GetStatusInfo': {},
             'GetGenericPortMappingEntry': {},
             'GetSpecificPortMappingEntry': {},
-            'GetExternalIPAddress': {}        
+            'GetExternalIPAddress': {},    
+            'GetExternalIPv6Address': {}       
         },
         'WANIPConnection': {
             'GetInfo': {},
@@ -970,6 +974,7 @@ WANConnectionDevice = {
             'GetStatusInfo': {},
             'GetGenericPortMappingEntry': {},
             'GetSpecificPortMappingEntry': {},
-            'GetExternalIPAddress': {}        
+            'GetExternalIPAddress': {},
+            'GetExternalIPv6Address': {}        
         },
     }

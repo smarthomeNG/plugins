@@ -59,7 +59,7 @@ class HueApiV2(SmartPlugin):
     the update functions for the items
     """
 
-    PLUGIN_VERSION = '3.0.2'  # (must match the version specified in plugin.yaml)
+    PLUGIN_VERSION = '3.1.0'  # (must match the version specified in plugin.yaml)
 
     hue_sensor_state_values = ['daylight', 'temperature', 'presence', 'lightlevel', 'status']
 

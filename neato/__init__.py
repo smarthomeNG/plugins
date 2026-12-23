@@ -30,7 +30,7 @@ from .robot import Robot
 
 
 class Neato(SmartPlugin):
-    PLUGIN_VERSION = '1.6.10'
+    PLUGIN_VERSION = '1.7.0'
     robot = 'None'
 
     def __init__(self, sh):

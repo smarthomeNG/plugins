@@ -48,6 +48,19 @@ Konfiguration des Plugins
 Diese Plugin Parameter und die Informationen zur Item-spezifischen Konfiguration des Plugins sind
 unter :doc:`/plugins_doc/config/avm` beschrieben.
 
+VPN-Status von Geräten
+---------------------
+
+Für Geräte, die als VPN-Peer mit der FRITZ!Box verbunden werden, kann bei den Items der Datentypen
+`network_device`, `device_vpn`, `device_connection_type` und `device_connection_location` das optionale
+Attribut `avm_vpn_hostname` gesetzt werden. Als Wert wird der `HostName` des Peers aus der TR-064-Hostliste
+verwendet. Der Peer ist in den VPN-Einstellungen der FRITZ!Box (WireGuard oder IPsec) zu finden; falls der
+Anzeigename abweicht, wird auch `FriendlyName` akzeptiert.
+
+Bei `network_device` gilt das Gerät als verbunden, wenn es lokal aktiv ist oder der zugeordnete VPN-Peer
+aktiv ist. `device_connection_location` liefert `local`, `remote` oder `offline`; `device_connection_type`
+liefert `VPN`, wenn das Gerät nicht lokal, sondern über den zugeordneten VPN-Peer verbunden ist.
+
 
 .. note::
 
@@ -148,6 +161,8 @@ TR064-Interface
 
 - wan_ip: WAN IP Adresse | Zugriff: ro | Item-Type: str
 
+- wan_ip_v6: WAN IPv6 Adresse | Zugriff: ro | Item-Type: str
+
 - wan_upstream: WAN Upstream Datenmenge | Zugriff: ro | Item-Type: num
 
 - wan_downstream: WAN Downstream Datenmenge | Zugriff: ro | Item-Type: num
@@ -205,6 +220,10 @@ TR064-Interface
 - device_connection_type: Verbindungstyp (Muss Child von "network_device" sein) | Zugriff: ro | Item-Type: str
 
 - device_hostname: Gerätename (Muss Child von "network_device" sein | Zugriff: ro | Item-Type: str
+
+- device_vpn: VPN-Verbindung des Gerätes (Muss Child von "network_device" sein) | Zugriff: ro | Item-Type: bool
+
+- device_connection_location: Erreichbarkeit des Gerätes: local, remote oder offline (Muss Child von "network_device" sein) | Zugriff: ro | Item-Type: str
 
 - connection_status: Verbindungsstatus (Muss Child von "network_device" sein) | Zugriff: ro | Item-Type: bool
 

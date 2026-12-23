@@ -1,3 +1,4 @@
 requests
 pyotp >= 2.6.0
 urllib3
+alexapy == 1.40.2

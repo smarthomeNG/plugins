@@ -1,86 +1,254 @@
+%YAML 1.1
+# vim: set encoding=utf-8 tabstop=4 softtabstop=4 shiftwidth=4 expandtab
+---
+
 # Metadata for the Smart-Plugin
 plugin:
     # Global plugin attributes
-    type: web                      # plugin type (gateway, interface, protocol, system, web)
+    type: web                       # plugin type (gateway, interface, protocol, system, web)
     description:
-        de: 'Abfrage der Reisezeit über die kostenlose Google Directions API. Für einen eigenen Key siehe https://developers.google.com/maps/documentation/directions/intro?hl=de#traffic-model.'
-        en: 'Get travel times and directions via the (free) Google Directions API. For your own key see https://developers.google.com/maps/documentation/directions/intro?hl=de#traffic-model.'
+        de: 'Reisezeit mit aktueller Verkehrslage und Routen über die Google Routes API'
+        en: 'Travel times with the current traffic and routes from the Google Routes API'
     maintainer: psilo909
-    tester: '?'                    # Who tests this plugin?
-    state: ready
-    keywords: google directions, travel times, routing information
-    documentation: http://smarthomeng.de/user/plugins_doc/config/traffic.html
+    state: develop
+    keywords: google routes traffic travel time routing
     support: https://knx-user-forum.de/forum/supportforen/smarthome-py/1048446-traffic-plugin-support-thread
 
-    version: 1.5.2                 # Plugin version
-    sh_minversion: '1.5'             # minimum shNG version to use this plugin
-#    sh_maxversion:                 # maximum shNG version to use this plugin (leave empty if latest)
-    multi_instance: False          # plugin supports multi instance
-    restartable: unknown
-    classname: Traffic             # class containing the plugin
+    version: 2.0.0                  # Plugin version
+    sh_minversion: '2.0.0'          # minimum shNG version to use this plugin
+    multi_instance: false           # plugin supports multi instance
+    restartable: true
+    classname: Traffic              # class containing the plugin
 
 parameters:
     # Definition of parameters to be configured in etc/plugin.yaml
+
+    pause_item:
+        type: str
+        default: ''
+        description:
+            de: 'Item, um die Ausführung des Plugins zu steuern'
+            en: 'item for controlling plugin execution'
+
     apikey:
         type: str
-        mandatory: True
+        mandatory: true
+        hide: true
         description:
-            de: 'Persönlicher API Key für die kostenlose "Google Directions API". Für einen eigenen Key siehe https://developers.google.com/maps/documentation/directions/intro?hl=de#traffic-model.'
-            en: 'For accessing the free "Google Directions API" you need a personal api key. For your own key see https://developers.google.com/maps/documentation/directions/intro?hl=de#traffic-model.'
+            de: 'API-Key eines Google-Cloud-Projekts, in dem die Routes API aktiviert ist'
+            en: 'API key of a Google Cloud project with the Routes API enabled'
 
     language:
         type: str
         default: 'de'
         description:
-            de: '(optional) Sprache, in der bspw. Routinganweisungen bezogen werden sollen. Default: deutsch.'
-            en: '(optional) Language to retrieve routing information. Default: German (de)'
+            de: 'Sprache der Fahranweisungen und Hinweise (Sprachcode wie "de" oder "en")'
+            en: 'Language of the instructions and warnings (language code like "de" or "en")'
 
+    timeout:
+        type: num
+        default: 10
+        valid_min: 1
+        valid_max: 60
+        description:
+            de: 'Sekunden, die auf eine Antwort der Routes API gewartet wird'
+            en: 'Seconds to wait for an answer of the Routes API'
 
-item_attributes: NONE
+item_attributes:
     # Definition of item attributes defined by this plugin
 
-item_structs: NONE
-  # Definition of item-structure templates for this plugin
+    traffic_destination:
+        type: str
+        description:
+            de: 'Ziel der Route: Adresse oder Koordinaten "Breite, Länge". Ohne Angabe der Standort aus smarthome.yaml (lat, lon). Ein Item mit traffic_destination oder traffic_origin legt eine Route fest; es und die Items darunter mit traffic_value erhalten ihre Werte.'
+            en: 'Destination of the route: address or coordinates "latitude, longitude". Without it the location of smarthome.yaml (lat, lon). An item with traffic_destination or traffic_origin defines a route; it and the items below it with traffic_value get its values.'
+
+    traffic_origin:
+        type: str
+        description:
+            de: 'Start der Route: Adresse oder Koordinaten "Breite, Länge". Ohne Angabe der Standort aus smarthome.yaml (lat, lon). Ein Item mit traffic_origin oder traffic_destination legt eine Route fest.'
+            en: 'Start of the route: address or coordinates "latitude, longitude". Without it the location of smarthome.yaml (lat, lon). An item with traffic_origin or traffic_destination defines a route.'
+
+    traffic_mode:
+        type: str
+        description:
+            de: 'Verkehrsmittel der Route, ohne Angabe "drive". Nur an einem Item, das eine Route festlegt (traffic_origin oder traffic_destination).'
+            en: 'Travel mode of the route, without it "drive". Only at an item defining a route (traffic_origin or traffic_destination).'
+        valid_list:
+          - 'drive'
+          - 'two_wheeler'
+          - 'bicycle'
+          - 'walk'
+          - 'transit'
+        valid_list_description:
+            de:
+              - 'Auto, mit Verkehrslage'
+              - 'Motorrad oder Roller, mit Verkehrslage'
+              - 'Fahrrad'
+              - 'zu Fuß'
+              - 'öffentliche Verkehrsmittel'
+            en:
+              - 'car, with traffic'
+              - 'motorcycle or scooter, with traffic'
+              - 'bicycle'
+              - 'walking'
+              - 'public transport'
+
+    traffic_avoid:
+        type: list
+        description:
+            de: 'Was die Route meidet: "tolls" (Maut), "highways" (Autobahnen), "ferries" (Fähren). Nur für drive und two_wheeler, nur an einem Item, das eine Route festlegt.'
+            en: 'What the route avoids: "tolls", "highways", "ferries". Only for drive and two_wheeler, only at an item defining a route.'
+
+    traffic_value:
+        type: str
+        description:
+            de: 'Wert der Route, den das Item erhält. Die Route ist am Item selbst oder am nächsten Item darüber mit traffic_origin oder traffic_destination festgelegt.'
+            en: 'Value of the route the item gets. The route is defined at the item itself or at the nearest item above it with traffic_origin or traffic_destination.'
+        valid_list:
+          - 'travel_time'
+          - 'travel_time_static'
+          - 'delay'
+          - 'distance'
+          - 'summary'
+          - 'warnings'
+          - 'instructions'
+          - 'instructions_html'
+          - 'error'
+          - 'update'
+        valid_list_description:
+            de:
+              - 'Reisezeit in Sekunden, bei drive und two_wheeler mit aktueller Verkehrslage (num)'
+              - 'Reisezeit in Sekunden ohne Verkehrslage (num)'
+              - 'Verzögerung durch die Verkehrslage in Sekunden (num)'
+              - 'Entfernung in Metern (num)'
+              - 'Kurzbeschreibung der Route, z.B. "A3" (str)'
+              - 'Hinweise zur Route (list)'
+              - 'Fahranweisungen (list)'
+              - 'Fahranweisungen als HTML (str)'
+              - 'Fehler der letzten Abfrage, leer wenn sie geklappt hat (str)'
+              - 'Abfrage starten: True fragt die Route ab, danach setzt das Plugin das Item auf False (bool)'
+            en:
+              - 'travel time in seconds, for drive and two_wheeler with the current traffic (num)'
+              - 'travel time in seconds without traffic (num)'
+              - 'delay by the traffic in seconds (num)'
+              - 'distance in meters (num)'
+              - 'short description of the route, e.g. "A3" (str)'
+              - 'warnings for the route (list)'
+              - 'instructions (list)'
+              - 'instructions as HTML (str)'
+              - 'error of the last query, empty if it worked (str)'
+              - 'start a query: True queries the route, afterwards the plugin sets the item to False (bool)'
+
+item_structs:
+    # Definition of item structs to be used for use with this plugin
+
+    route:
+        # values of a route; the item using the struct needs traffic_origin or traffic_destination
+
+        update:
+            remark: True fragt die Route ab, z.B. per UZSU, cycle oder crontab; danach setzt das Plugin False
+            type: bool
+            traffic_value: update
+            enforce_updates: true
+            visu_acl: rw
+
+        travel_time:
+            remark: Reisezeit in Sekunden, bei drive und two_wheeler mit aktueller Verkehrslage
+            type: num
+            traffic_value: travel_time
+            visu_acl: ro
+
+        travel_time_static:
+            remark: Reisezeit in Sekunden ohne Verkehrslage
+            type: num
+            traffic_value: travel_time_static
+            visu_acl: ro
+
+        delay:
+            remark: Verzögerung durch die Verkehrslage in Sekunden
+            type: num
+            traffic_value: delay
+            visu_acl: ro
+
+        distance:
+            remark: Entfernung in Metern
+            type: num
+            traffic_value: distance
+            visu_acl: ro
+
+        summary:
+            remark: Kurzbeschreibung der Route
+            type: str
+            traffic_value: summary
+            visu_acl: ro
+
+        warnings:
+            remark: Hinweise zur Route
+            type: list
+            traffic_value: warnings
+            visu_acl: ro
+
+        instructions:
+            remark: Fahranweisungen
+            type: list
+            traffic_value: instructions
+            visu_acl: ro
+
+        instructions_html:
+            remark: Fahranweisungen als HTML
+            type: str
+            traffic_value: instructions_html
+            visu_acl: ro
+
+        error:
+            remark: Fehler der letzten Abfrage, leer wenn sie geklappt hat
+            type: str
+            traffic_value: error
+            visu_acl: ro
 
 logic_parameters: NONE
-    # Definition of logic parameters defined by this plugin
+# Definition of logic parameters defined by this plugin
 
 plugin_functions:
+    # Definition of plugin functions defined by this plugin
 
     get_route_info:
         type: dict
         description:
-            de: 'Ermittelt Infos zu einer Fahrtroute via Google Directions.'
-            en: 'Returns information on a route via Google Directions.'
-
+            de: 'Fragt eine Route ab, wie in Version 1 des Plugins. Liefert u.a. distance (Meter), duration (Sekunden ohne Verkehrslage), duration_in_traffic (Sekunden, nur bei drive und two_wheeler), summary, warnings, instructions; leer, wenn es keine Route gibt, None bei Fehlern.'
+            en: 'Queries a route, as version 1 of the plugin did. Returns among others distance (meters), duration (seconds without traffic), duration_in_traffic (seconds, only for drive and two_wheeler), summary, warnings, instructions; empty if there is no route, None on errors.'
         parameters:
 
             origin:
                 type: str
                 description:
-                    de: "Startpunkt der Route, kann eine Adresse, Geokoordinaten, etc. sein."
-                    en: "Origin of your route, can be an address, geocoordinates, etc."
+                    de: 'Start der Route: Adresse, Koordinaten "Breite, Länge" oder ein Paar von Zahlen; None oder leer für den Standort aus smarthome.yaml'
+                    en: 'Start of the route: address, coordinates "latitude, longitude" or a pair of numbers; None or empty for the location of smarthome.yaml'
 
             destination:
                 type: str
                 description:
-                    de: "Ziel der Route, kann eine Adresse, Geokoordinaten, etc. sein."
-                    en: "Destination of your route, can be an address, geocoordinates, etc."
+                    de: 'Ziel der Route, wie origin'
+                    en: 'Destination of the route, like origin'
 
             alternatives:
                 type: bool
+                default: false
                 description:
-                    de: "Rückgabe alternativer Routen. Default: False"
-                    en: "Return alternative routes. Default: False."
+                    de: 'True liefert eine Liste mit den alternativen Routen'
+                    en: 'True returns a list with the alternative routes'
 
             departure_time:
                 type: str
+                default: 'now'
                 description:
-                    de: "Spezifiziert die gewünschte Abfahrtszeit als Timestamp (Sekunden seit 1.1.1970 UTC). Alternativ kann 'now' für den aktuellen Zeitpunkt gesetzt werden. Default: 'now'."
-                    en: "Specifies the desired time of departure. You can specify the time as an integer in seconds since midnight, January 1, 1970 UTC. Alternatively, you can specify a value of now, which sets the departure time to the current time (correct to the nearest second). Default: 'now'."
+                    de: '"now" oder die Abfahrtszeit in Sekunden seit dem 1.1.1970 (UTC); eine vergangene Zeit gilt als "now"'
+                    en: '"now" or the time of departure in seconds since 1970-01-01 (UTC); a time in the past means "now"'
 
             mode:
                 type: str
+                default: 'driving'
                 description:
-                    de: "Travel Mode, mögliche Werte 'driving', 'walking', 'bicycling', 'transit'. Default: 'driving'."
-                    en: "Travel Mode, possible values 'driving', 'walking', 'bicycling', 'transit'. Default: 'driving'."
+                    de: 'Verkehrsmittel: "driving", "walking", "bicycling", "transit" oder ein Wert von traffic_mode'
+                    en: 'Travel mode: "driving", "walking", "bicycling", "transit" or a value of traffic_mode'

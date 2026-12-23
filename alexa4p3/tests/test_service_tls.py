@@ -5,8 +5,73 @@ import ssl
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import Mock
 
-from plugins.alexa4p3.service import AlexaService
+from plugins.alexa4p3.device import AlexaDevice, AlexaDevices
+from plugins.alexa4p3.service import AlexaRequestHandler, AlexaService
+
+
+class TestAlexaMissingEndpoints(unittest.TestCase):
+    """Unknown endpoints receive a v3 error without executing a directive."""
+
+    def setUp(self):
+        self.handler = AlexaRequestHandler.__new__(AlexaRequestHandler)
+        self.handler.devices = AlexaDevices()
+        self.handler.logger = Mock(spec=logging.Logger)
+        self.handler._proto = Mock()
+        self.handler.actions = Mock()
+        self.handler.respond = Mock()
+
+    def test_unknown_endpoint_returns_v3_error(self):
+        for namespace, name in [('Alexa', 'ReportState'), ('Alexa.PowerController', 'TurnOn')]:
+            with self.subTest(directive=name):
+                self.handler.respond.reset_mock()
+                header = {
+                    'namespace': namespace,
+                    'name': name,
+                    'messageId': 'request-id',
+                    'correlationToken': 'request-correlation',
+                    'payloadVersion': '3',
+                }
+                directive = {'header': header, 'endpoint': {'endpointId': 'obsolete-device'}, 'payload': {}}
+
+                self.handler.p3_handle_control(header, {}, directive)
+
+                self.handler.respond.assert_called_once()
+                response = self.handler.respond.call_args.args[0]
+                self.assertEqual(set(response), {'event'})
+                event = response['event']
+                self.assertEqual(event['header']['namespace'], 'Alexa')
+                self.assertEqual(event['header']['name'], 'ErrorResponse')
+                self.assertEqual(event['header']['payloadVersion'], '3')
+                self.assertEqual(event['header']['correlationToken'], 'request-correlation')
+                self.assertNotEqual(event['header']['messageId'], 'request-id')
+                self.assertEqual(event['endpoint'], {'endpointId': 'obsolete-device'})
+                self.assertEqual(event['payload']['type'], 'NO_SUCH_ENDPOINT')
+                self.assertIn('obsolete-device', event['payload']['message'])
+                self.assertEqual(header['name'], name)
+                self.handler.actions.for_directive.assert_not_called()
+                self.handler.logger.warning.assert_called()
+
+    def test_known_endpoint_still_returns_state_report(self):
+        self.handler.devices.put(AlexaDevice('known-device'))
+        header = {
+            'namespace': 'Alexa',
+            'name': 'ReportState',
+            'messageId': 'request-id',
+            'correlationToken': 'request-correlation',
+            'payloadVersion': '3',
+        }
+        directive = {'header': header, 'endpoint': {'endpointId': 'known-device'}, 'payload': {}}
+
+        self.handler.p3_handle_control(header, {}, directive)
+
+        self.handler.respond.assert_called_once()
+        response = self.handler.respond.call_args.args[0]
+        self.assertEqual(response['event']['header']['name'], 'StateReport')
+        self.assertEqual(response['event']['endpoint']['endpointId'], 'known-device')
+        self.assertEqual(response['context']['properties'][0]['value'], {'value': 'OK'})
+        self.handler.logger.warning.assert_not_called()
 
 
 @unittest.skipIf(shutil.which('openssl') is None, 'openssl command not available')

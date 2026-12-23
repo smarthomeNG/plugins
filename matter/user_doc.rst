@@ -56,7 +56,23 @@ sie für matter-server unerreichbar, unabhängig von allem anderen in diesem Plu
 Konfiguration
 =============
 
-Siehe plugin.yaml für die vollständige Parameterliste. 
+Siehe plugin.yaml für die vollständige Parameterliste.
+
+matter-server-Dashboard
+-----------------------
+
+matter-server bietet unter ``http://<host>:<server_sidecar_port>/`` (Standard 5580) ein eigenes
+Web-Dashboard an, auf demselben Port wie seine WebSocket-API. Beide haben keine Anmeldung: wer sie
+erreicht, kann alle Matter-Geräte steuern, koppeln und entfernen. Deshalb bindet matter-server
+standardmäßig nur an ``127.0.0.1`` (``server_sidecar_listen_address``). Zugriff vom eigenen Rechner
+über einen SSH-Tunnel::
+
+   ssh -L 5580:127.0.0.1:5580 <shng-host>
+
+danach ``http://localhost:5580/`` öffnen. Wer das Dashboard direkt im LAN braucht, trägt zusätzlich die
+LAN-Adresse ein (z.B. ``[127.0.0.1, 192.168.1.5]``) und sichert den Port per Firewall ab; eine leere
+Liste bindet an alle Interfaces. Das Plugin warnt beim Start, sobald die Liste von ``127.0.0.1``
+abweicht.
 
 Item-Attribute
 --------------
@@ -79,6 +95,30 @@ und benötigt daher ``enforce_updates: true`` und ggf. einen ``autotimer``, der 
 0 zurücksetzt.
 
 ``matter_available`` (bool, read-only) gibt an, ob das Gerät für den matter-server erreichbar ist.
+
+``matter_link`` (num, read-only) liefert die Funkverbindung des Geräts aus seinen eigenen
+Diagnose-Clustern (Thread 0x35, WLAN 0x36). Wie ``matter_available`` braucht es nur ``matter_node``
+bzw. ``matter_alias``; das Struct ``matter.link_quality`` legt alle vier Werte an:
+
+- ``rssi``: mittlere Empfangsstärke in dBm
+- ``lqi``: Link-Qualität 0-3 (nur Thread)
+- ``parent``: RLOC16 des übergeordneten Thread-Routers - bei Endgeräten der Parent, bei Routern der
+  stärkste Router-Nachbar
+- ``last_heard``: Unix-Zeitstempel des letzten Funkkontakts
+
+Schlafende Thread-Geräte melden ihre Diagnosewerte selten, der Wert kann also Stunden alt sein.
+``last_heard`` zeigt, wie aktuell er ist. Für Werte, die beim Start nur aus dem Cache von matter-server
+stammen, ist der Messzeitpunkt unbekannt - ``last_heard`` bleibt dann leer, bis das Gerät selbst meldet
+oder neu eingelesen wird. Dieselben Werte zeigt der Geräte-Tab des Webif.
+
+Ist ``server_otbr_rest_url`` gesetzt, fragt das Plugin zusätzlich alle ``server_otbr_link_cycle``
+Sekunden (Standard 300) die Netzwerk-Diagnose des Border Routers und aller über ihn erreichbaren Router
+ab. Jeder Router misst die Verbindung zu seinen Kindern laufend; diese Werte sind aktuell und kosten die
+Batterie der Geräte nichts. Zugeordnet wird über die Thread-Adresse des Geräts. Ein Wert mit
+``last_heard`` wird nie durch einen älteren oder einen ohne Zeitstempel ersetzt - die seltenen
+Eigenmeldungen der Geräte überschreiben also keine aktuelle Messung des Routers. Bei Routern selbst
+(z.B. einem Thread-Zwischenstecker) misst der stärkste Router-Nachbar die Verbindung; ``last_heard``
+bleibt dort leer, weil der Border Router dafür keinen Zeitpunkt liefert.
 
 Geräte dauerhaft benennen: matter_alias
 ---------------------------------------
@@ -126,13 +166,43 @@ sonst wird das Item mit einer Fehlermeldung ignoriert:
 ``matter_expose_name`` (optional) legt den Namen fest, der dem anderen Controller angezeigt wird.
 Ohne ihn wird der vollständige Item-Pfad verwendet.
 
-Das Koppeln der bridge mit dem Fabric eines anderen Controllers (Apple Home, Google Home, ...) 
-benötigt den Code oder QR-Code des Bridge-Webinterfaces. Da die bridge nur ein Entwicklungs-/Test-
-Attestierungszertifikat (nicht CSA-zertifiziert) hat, zeigen die meisten Controller während der
-Kopplung eine Warnung "nicht zertifiziertes Zubehör" an.
-
 Änderungen an ``matter_expose_*``-Attributen werden üblicherweise innerhalb weniger Sekunden über
 matter an gekoppelte Controller verteilt. 
+
+Kopplung mit anderen Controllern
+--------------------------------
+
+Das Koppeln der bridge mit dem Fabric eines anderen Controllers (Apple Home, Google Home, ...)
+benötigt den Code oder QR-Code des Bridge-Webinterfaces (vorher dort den Kopplungsmodus
+aktivieren). Die bridge ist nicht CSA-zertifiziert: sie meldet sich mit der Test-Vendor-ID
+``bridge_vendor_id`` (Default ``0xFFF1``) und der Product-ID ``bridge_product_id`` (Default
+``0x8006``) und hat nur ein Test-Attestierungszertifikat. Wie ein Controller damit umgeht, ist je
+Ökosystem verschieden.
+
+**Apple Home** zeigt während der Kopplung eine Warnung "nicht zertifiziertes Zubehör" an, die
+bestätigt werden kann. Ab iOS 18 ist laut Apple keine Steuerzentrale (HomePod/Apple TV) für die
+Kopplung nötig; für Fernzugriff und Automationen weiterhin schon.
+
+**Google Home** stellt zwei Bedingungen, beide müssen erfüllt sein:
+
+1. **Ein Google-Hub für Matter.** Das Smartphone allein koppelt keine Matter-Geräte. Die App
+   listet als Hubs u.a. Google Home (Mini), Nest Mini, Nest Audio, Nest Hub (1./2. Generation),
+   Nest Hub Max, Nest Wifi Pro und Google TV Streamer. Fehlt ein Hub oder lässt er sich nicht
+   aktivieren, bricht die Einrichtung mit "Du brauchst einen Hub für Matter-Geräte, um dieses
+   Gerät mit Google Home einzurichten und zu bedienen" ab. Nicht jedes Google-TV-Gerät ist ein
+   Hub - ältere Streaming-Sticks fehlen in der Liste.
+2. **Eine Matter-Integration in der Google Home Developer Console.** Google koppelt Geräte mit
+   Test-Vendor-ID nur, wenn im selben Google-Konto, mit dem auch die Home-App angemeldet ist, ein
+   Projekt mit passender Matter-Integration existiert:
+
+   - https://console.home.google.com öffnen, Projekt anlegen
+   - Matter-Integration hinzufügen, Vendor-ID ``0xFFF1`` und Product-ID ``0x8006`` eintragen
+     (bzw. die Werte aus ``bridge_vendor_id``/``bridge_product_id``, hexadezimal)
+   - danach in der Home-App koppeln
+
+   Die Werte, die die bridge meldet, müssen mit denen der Integration übereinstimmen.
+   ``bridge_product_id`` kann dafür angepasst werden, sollte aber im Test-Bereich
+   ``0x8000``-``0x801F`` bleiben. Eine Änderung wirkt erst nach einem Neustart der bridge.
 
 Item-Structs
 ============
@@ -140,7 +210,13 @@ Item-Structs
 ``item_structs`` in ``plugin.yaml`` enthält generische Vorlagen pro Cluster (``switch``,
 ``electrical_power_measurement``, ``contact``, ``temperature_sensor``, ``humidity_sensor``,
 ``battery``) und darauf aufbauende Vorlagen für getestete Geräte. Am anwendenden Item werden
-``matter_node`` und ggf. ``matter_endpoint`` gesetzt. Gerätevorlagen bisher:
+``matter_node`` und ggf. ``matter_endpoint`` gesetzt.
+
+``switch``, ``contact``, ``temperature_sensor`` und ``humidity_sensor`` bringen ein Unteritem
+``online`` mit (bool, ``matter_available``), das anzeigt, ob das Gerät erreichbar ist. Für eigene
+Items gibt es dafür das Struct ``matter.online``.
+
+Gerätevorlagen bisher:
 
 - ``matter.shelly_plug_m_3gen_simple`` (OnOff-Schalter/Toggle + Verfügbarkeit)
 - ``matter.shelly_plug_m_3gen`` (zusätzlich mit Messung von Leistung/Spannung/Strom)

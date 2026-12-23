@@ -43,7 +43,7 @@ class Bark(SmartPlugin):
     logics and eval expressions call :meth:`notify`.
     """
 
-    PLUGIN_VERSION = '1.0.0'
+    PLUGIN_VERSION = '1.0.1'
     ALLOW_MULTIINSTANCE = True
 
     _TIMEOUT = 5
@@ -59,14 +59,10 @@ class Bark(SmartPlugin):
     def run(self) -> None:
         """Start the plugin."""
         self.alive = True
-        if self._pause_item is not None:
-            self._pause_item(False, self.get_fullname())
 
     def stop(self) -> None:
         """Stop the plugin."""
         self.alive = False
-        if self._pause_item is not None:
-            self._pause_item(True, self.get_fullname())
 
     def parse_item(self, item: Item) -> Callable[..., None] | None:
         """

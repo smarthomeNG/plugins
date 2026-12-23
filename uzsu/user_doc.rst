@@ -260,6 +260,7 @@ Jedes USZU Item wird als dict-Typ gespeichert. Darin enthalten sind einige allge
       -  ``exclude``: schließt Feiertage aus den gewählten Wochentagen aus (z.B. Mo-Fr, aber nicht an Feiertagen)
       -  ``include``: fügt Feiertage zu den gewählten Wochentagen hinzu
       -  ``only``: ignoriert die Auswahl der Wochentage und berücksichtigt nur Feiertage
+      -  ``restrict``: schaltet nur, wenn ein gewählter Tag zugleich ein Feiertag ist
 
    -  **scope**: ``all`` (Standard) berücksichtigt gesetzliche und selbst definierte Feiertage, ``public`` nur gesetzliche Feiertage.
 

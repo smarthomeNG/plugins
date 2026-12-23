@@ -10,7 +10,7 @@ plugin:
     keywords: Amazon Echo Alexa Voicecontrol Sprachsteuerung Show Spot FireTV
     #documentation: https://www.smarthomeng.de/user/plugins/alexa4p3/user_doc.html       # url of documentation
     support: https://knx-user-forum.de/forum/supportforen/smarthome-py/1021150-amazon-alexa-plugin
-    version: 2.0.0                   # Plugin version
+    version: 2.4.0                   # Plugin version
     sh_minversion: '1.5.2'             # minimum shNG version to use this plugin
     multi_instance: False            # plugin supports multi instance
     classname: Alexa4P3              # class containing the plugin
@@ -160,12 +160,68 @@ item_attributes:
             de: 'nur für Payload-V2 benötigt'
             en: 'only for Payload V2 needed'
 
+    alexa_inputs:
+        type: list
+        mandatory: False
+        description:
+            de: 'Liste der von Alexa.InputController unterstuetzten Eingangsquellen'
+            en: 'List of inputs supported by Alexa.InputController'
+
+    alexa_mode_config:
+        type: dict
+        mandatory: False
+        description:
+            de: 'Alexa.ModeController-Konfiguration mit Instance, Ressourcen und unterstuetzten Modi'
+            en: 'Alexa.ModeController configuration with instance, resources and supported modes'
+
+    alexa_mode_preset:
+        type: str
+        mandatory: False
+        description:
+            de: 'Vordefinierte ModeController-Konfiguration, z.B. garage_door'
+            en: 'Predefined ModeController configuration, e.g. garage_door'
+
+    alexa_toggle_config:
+        type: dict
+        mandatory: False
+        description:
+            de: 'Alexa.ToggleController-Konfiguration mit Instance und Ressourcen'
+            en: 'Alexa.ToggleController configuration with instance and resources'
+
     alexa_item_range:
         type: str
         mandatory: False
         description:
             de: 'Wertbereich in dem das Gerät eingestellt werden kann z.B. 0-255 oder 0-100, default ist 0-255'
             en: 'valuerange in which the device could be set to, example 0-255 or 0-100, default is 0-255'
+
+    alexa_power_min:
+        type: num
+        mandatory: False
+        description:
+            de: 'Untergrenze in Watt für ReportPower'
+            en: 'Minimum value in watts for ReportPower'
+
+    alexa_power_max:
+        type: num
+        mandatory: False
+        description:
+            de: 'Obergrenze in Watt für ReportPower'
+            en: 'Maximum value in watts for ReportPower'
+
+    alexa_power_precision:
+        type: num
+        mandatory: False
+        description:
+            de: 'Schrittweite in Watt für ReportPower, Standardwert 0,01'
+            en: 'Step size in watts for ReportPower, default 0.01'
+
+    alexa_power_invert:
+        type: bool
+        mandatory: False
+        description:
+            de: 'Vorzeichen für ReportPower umkehren, Standardwert False'
+            en: 'Invert the sign for ReportPower, default False'
 
     alexa_item_turn_on:
         type: str

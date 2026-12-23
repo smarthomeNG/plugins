@@ -25,6 +25,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 from dataclasses import dataclass
 
@@ -45,6 +46,34 @@ class ServerSidecarSettings:
     fabric_label: str = 'SmartHomeNG'
     # HCI id (e.g. '0' for hci0), needed for BLE commissioning of not-yet-networked Thread devices.
     bluetooth_adapter: str | None = None
+    # Addresses/interface names the WebSocket API and dashboard bind to; empty = all interfaces.
+    listen_addresses: tuple[str, ...] = ('127.0.0.1',)
+
+
+def connect_host(listen_addresses: tuple[str, ...]) -> str:
+    """
+    Host part of the URL the plugin reaches matter-server under, given its
+    listen addresses: a listed loopback address, loopback for all interfaces
+    (empty list or an unspecified address), else the first IP address.
+    Interface names are skipped - they only resolve on the sidecar's side.
+    """
+    addresses = []
+    for raw in listen_addresses:
+        try:
+            addresses.append(ipaddress.ip_address(raw))
+        except ValueError:
+            continue
+    for address in addresses:
+        if address.is_loopback:
+            return _url_host(address)
+    for address in addresses:
+        if address.is_unspecified:
+            return _url_host(ipaddress.ip_address('::1' if address.version == 6 else '127.0.0.1'))
+    return _url_host(addresses[0]) if addresses else '127.0.0.1'
+
+
+def _url_host(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> str:
+    return f'[{address}]' if address.version == 6 else str(address)
 
 
 class MatterServerSidecar(NodeSidecar):
@@ -103,4 +132,6 @@ class MatterServerSidecar(NodeSidecar):
             args += ['--primary-interface', settings.primary_interface]
         if settings.bluetooth_adapter:
             args += ['--bluetooth-adapter', settings.bluetooth_adapter]
+        for address in settings.listen_addresses:
+            args += ['--listen-address', address]
         return args

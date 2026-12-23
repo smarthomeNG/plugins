@@ -188,7 +188,7 @@ def build_suggested_items(
     node_id = node['node_id']
     structs_by_endpoint: dict[int, list] = {}
     for endpoint_id, cluster_ids in sorted(_clusters_by_endpoint(node).items()):
-        structs = [spec for spec in (cluster_struct(cluster_id) for cluster_id in sorted(cluster_ids)) if spec]
+        structs = list(dict.fromkeys(spec for spec in (cluster_struct(cid) for cid in sorted(cluster_ids)) if spec))
         if structs:
             structs_by_endpoint[endpoint_id] = structs
 

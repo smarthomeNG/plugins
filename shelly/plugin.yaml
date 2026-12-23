@@ -12,7 +12,7 @@ plugin:
 #    documentation: http://smarthomeng.de/user/plugins/mqtt2/user_doc.html
     support: https://knx-user-forum.de/forum/supportforen/smarthome-py/1451853-support-thread-für-das-shelly-plugin
 
-    version: 2.0.0                 # Plugin version
+    version: 2.2.0                 # Plugin version
     sh_minversion: '2.0.0'               # minimum shNG version to use this plugin
 #    sh_maxversion:                 # maximum shNG version to use this plugin (leave empty if latest)
     multi_instance: True           # plugin supports multi instance
@@ -218,6 +218,43 @@ item_structs:
             eval: round(sh...energy_wh() /1000, 4)
             eval_trigger: ..energy_wh
 
+    shellyplussmoke:
+        name: WLAN Rauchmelder (Shelly Plus Smoke)
+        alarm:
+            type: bool
+            shelly_id: ..:.
+            shelly_group: "smoke:0"
+            shelly_attr: alarm
+        mute:
+            type: bool
+            shelly_id: ..:.
+            shelly_group: "smoke:0"
+            shelly_attr: mute
+        battery:
+            type: num
+            description: Battery charge in percent
+            shelly_id: ..:.
+            shelly_group: "devicepower:0"
+            shelly_attr: battery
+        voltage:
+            type: num
+            description: Battery voltage in Volt
+            shelly_id: ..:.
+            shelly_group: "devicepower:0"
+            shelly_attr: voltage
+        available_updates:
+            type: dict
+            description: Available firmware updates
+            shelly_id: ..:.
+            shelly_group: sys
+            shelly_attr: available_updates
+        ip:
+            type: str
+            description: IP address of the device
+            shelly_id: ..:.
+            shelly_group: wifi
+            shelly_attr: ip
+
     shellyht:
         name: WLAN Temperatur & Feuchtesensor (Zwischenstecker)
         type: bool
@@ -330,6 +367,11 @@ item_structs:
             shelly_id: ..:.
             shelly_type: ..:.
             shelly_attr: battery
+        rain_sensor:
+            type: bool
+            shelly_id: ..:.
+            shelly_group: sensor
+            shelly_attr: rain_sensor
 
     shellytrv:
         name: WLAN Heizkörperthermostat (Shelly TRV), nur lesend

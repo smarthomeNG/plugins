@@ -1,0 +1,358 @@
+name: Plugin Tests
+run-name: ${{ github.event_name == 'workflow_dispatch' && (inputs.pr_number != '' && format('Plugin Tests manual PR {0}', inputs.pr_number) || 'Plugin Tests manual master') || github.event.pull_request.title }}
+
+# PRs test changed plugins; shared changes and manual master runs test the full suite.
+# Run manually from master or develop; leave the PR number blank to analyze master.
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'Open PR number; leave blank to analyze master'
+        required: false
+        type: string
+  pull_request:
+    branches:
+      - master
+      - develop
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+env:
+  COVERAGE_VERSION: '7.18.0'
+
+jobs:
+  resolve-source:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+      mode: ${{ steps.scope.outputs.mode }}
+      plugins: ${{ steps.scope.outputs.plugins }}
+      coverage_key: ${{ steps.scope.outputs.coverage_key }}
+    steps:
+      - name: Resolve source head
+        id: source
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        env:
+          PR_NUMBER: ${{ inputs.pr_number }}
+        with:
+          script: |
+            let pr = context.payload.pull_request;
+            if (context.eventName === 'workflow_dispatch') {
+              if (!['refs/heads/master', 'refs/heads/develop'].includes(context.ref)) {
+                throw new Error('Run this workflow from master or develop.');
+              }
+              const input = process.env.PR_NUMBER || '';
+              if (!input) {
+                const { data: branch } = await github.rest.repos.getBranch({
+                  ...context.repo,
+                  branch: 'master',
+                });
+                if (!/^[0-9a-f]{40}$/.test(branch.commit.sha)) {
+                  throw new Error('Invalid master branch revision.');
+                }
+                core.setOutput('sha', branch.commit.sha);
+                return;
+              }
+              if (!/^[1-9][0-9]*$/.test(input) || !Number.isSafeInteger(Number(input))) {
+                throw new Error('PR number must be a positive integer.');
+              }
+              ({ data: pr } = await github.rest.pulls.get({
+                ...context.repo,
+                pull_number: Number(input),
+              }));
+            }
+            const repository = `${context.repo.owner}/${context.repo.repo}`;
+            if (!pr || pr.state !== 'open' ||
+                (pr.head.repo?.full_name !== repository && pr.head.repo?.fork !== true) ||
+                pr.base.repo.full_name !== repository ||
+                !['master', 'develop'].includes(pr.base.ref) ||
+                !/^[0-9a-f]{40}$/.test(pr.head.sha)) {
+              throw new Error('Choose an open PR targeting master or develop.');
+            }
+            core.setOutput('sha', pr.head.sha);
+            core.setOutput('pr_number', pr.number);
+      - name: Checkout source for test selection
+        if: steps.source.outputs.pr_number != ''
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+          path: plugin-source
+          persist-credentials: false
+      - name: Select affected plugins
+        id: scope
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        env:
+          PR_NUMBER: ${{ steps.source.outputs.pr_number }}
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        with:
+          script: |
+            if (!process.env.PR_NUMBER) {
+              core.setOutput('mode', 'full');
+              core.setOutput('coverage_key', process.env.SOURCE_SHA);
+              return;
+            }
+            const fs = require('fs');
+            const path = require('path');
+            const pull_number = Number(process.env.PR_NUMBER);
+            const getPr = async () => (await github.rest.pulls.get({ ...context.repo, pull_number })).data;
+            const pr = await getPr();
+            if (pr.state !== 'open' || pr.head.sha !== process.env.SOURCE_SHA ||
+                !/^[0-9a-f]{40}$/.test(pr.base.sha)) {
+              throw new Error('The PR changed while selecting tests. Start a new run.');
+            }
+            if (pr.changed_files > 3000) {
+              throw new Error('GitHub cannot list more than 3000 changed PR files.');
+            }
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              ...context.repo, pull_number, per_page: 100,
+            });
+            const current = await getPr();
+            if (files.length !== pr.changed_files || current.head.sha !== pr.head.sha ||
+                current.base.sha !== pr.base.sha || current.changed_files !== pr.changed_files) {
+              throw new Error('The PR changed while listing files. Start a new run.');
+            }
+            const plugins = new Set();
+            let full = false;
+            for (const file of files) {
+              for (const filename of [file.filename, file.previous_filename].filter(Boolean)) {
+                const parts = filename.split('/');
+                const root = parts[0];
+                if (root === '.github' || root === 'tests' ||
+                    (parts.length === 1 && !/\.md$/i.test(root))) {
+                  full = true;
+                  continue;
+                }
+                if (parts.length === 1) continue;
+                if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(root)) {
+                  full = true;
+                  continue;
+                }
+                const dir = path.join(process.env.GITHUB_WORKSPACE, 'plugin-source', root);
+                let isPlugin = fs.existsSync(path.join(dir, 'plugin.yaml'));
+                if (!fs.existsSync(dir)) {
+                  try {
+                    await github.rest.repos.getContent({
+                      ...context.repo, path: `${root}/plugin.yaml`, ref: pr.base.sha,
+                    });
+                    isPlugin = true;
+                  } catch (error) {
+                    if (error.status !== 404) throw error;
+                  }
+                }
+                if (isPlugin) plugins.add(root);
+                else full = true;
+              }
+            }
+            core.setOutput('mode', full ? 'full' : 'targeted');
+            core.setOutput('plugins', [...plugins].sort().join(' '));
+            core.setOutput('coverage_key', `${pr.head.sha}-${pr.base.sha}`);
+            core.info(full ? 'Shared changes: running the full suite.' :
+              `Changed plugins: ${[...plugins].sort().join(', ') || '(none)'}`);
+
+  coverage:
+    needs: resolve-source
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.11', '3.12', '3.13', '3.14', '3.15']
+    steps:
+      - name: Checkout SmartHomeNG core
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          repository: smarthomeNG/smarthome
+          ref: develop
+          persist-credentials: false
+      - name: Checkout source head
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ needs.resolve-source.outputs.sha }}
+          path: plugins
+          persist-credentials: false
+      - name: Select tests
+        id: selection
+        working-directory: ./plugins
+        env:
+          MODE: ${{ needs.resolve-source.outputs.mode }}
+          PLUGINS: ${{ needs.resolve-source.outputs.plugins }}
+        run: |
+          if [ "$MODE" = full ]; then
+            echo 'run=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          targets=()
+          read -r -a plugins <<< "$PLUGINS"
+          for plugin in "${plugins[@]}"; do
+            if [ -L "$plugin" ] || [ -L "$plugin/tests" ]; then
+              echo "Refusing symlinked test directory for $plugin" >&2
+              exit 1
+            fi
+            if [ -d "$plugin/tests" ] && [ -n "$(find "$plugin/tests" -type f -name 'test_*.py' -print -quit)" ]; then
+              targets+=("$plugin")
+            else
+              echo "::notice::No tests found for $plugin; skipping it."
+            fi
+          done
+          if [ "${#targets[@]}" -eq 0 ]; then
+            echo 'run=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'run=true' >> "$GITHUB_OUTPUT"
+            echo "targets=${targets[*]}" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install system dependencies
+        if: steps.selection.outputs.run == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libudev-dev librrd-dev libpython3-dev libglib2.0 libxml2-dev libxslt1-dev
+          sudo apt-get install -y gcc --only-upgrade
+      - name: Set up Python
+        if: steps.selection.outputs.run == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          architecture: x64
+      - name: Install test dependencies
+        if: steps.selection.outputs.run == 'true'
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install setuptools
+          python -m pip install -r tests/requirements.txt
+          python tools/build_requirements.py
+          python -m pip install -r requirements/base.txt
+          python tools/build_test_requirements.py
+          python -m pip install -r requirements/test_plugins.txt
+          python -m pip install "coverage==$COVERAGE_VERSION"
+      - name: Run unit tests with coverage
+        if: steps.selection.outputs.run == 'true'
+        working-directory: ./plugins
+        env:
+          COVERAGE_FILE: ${{ runner.temp }}/sonar-result/sonar-coverage.data
+          MODE: ${{ needs.resolve-source.outputs.mode }}
+          TARGETS: ${{ steps.selection.outputs.targets }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/sonar-result"
+          printf '[run]\nrelative_files = True\nsource = .\nbranch = True\n' > "$RUNNER_TEMP/sonar-coverage.ini"
+          args=()
+          if [ "$MODE" = targeted ]; then
+            read -r -a targets <<< "$TARGETS"
+            for dir in */; do
+              dir=${dir%/}
+              if [[ ! " ${targets[*]} " =~ " $dir " ]]; then
+                args+=("--ignore=$dir")
+              fi
+            done
+          fi
+          # Match the existing pytest entry point so plugin directories do not shadow dependencies.
+          set +e
+          python -m coverage run --rcfile="$RUNNER_TEMP/sonar-coverage.ini" "$(command -v pytest)" "${args[@]}"
+          status=$?
+          set -e
+          if [ "$MODE" = targeted ] && [ "$status" -eq 5 ]; then
+            echo "::notice::No compatible tests collected for Python ${{ matrix.python-version }}."
+            rm -f "$COVERAGE_FILE"
+            printf 'No compatible tests collected.\n' > "$RUNNER_TEMP/sonar-result/no-tests"
+          elif [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi
+      - name: Record skipped tests
+        if: steps.selection.outputs.run == 'false'
+        run: |
+          mkdir -p "$RUNNER_TEMP/sonar-result"
+          printf 'No changed plugin tests found.\n' > "$RUNNER_TEMP/sonar-result/no-tests"
+      - name: Upload coverage data
+        uses: actions/upload-artifact@v4
+        with:
+          name: sonar-python-coverage-data-${{ matrix.python-version }}
+          path: ${{ runner.temp }}/sonar-result/
+          if-no-files-found: error
+
+  combine-coverage:
+    needs: [resolve-source, coverage]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout source head
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ needs.resolve-source.outputs.sha }}
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install coverage
+        run: python -m pip install "coverage==$COVERAGE_VERSION"
+      - name: Download coverage data
+        uses: actions/download-artifact@v4
+        with:
+          pattern: sonar-python-coverage-data-*
+          path: ${{ runner.temp }}/sonar-coverage-data
+      - name: Combine coverage and generate report
+        id: report
+        env:
+          COVERAGE_FILE: ${{ runner.temp }}/sonar-combined.data
+          MODE: ${{ needs.resolve-source.outputs.mode }}
+          PLUGINS: ${{ needs.resolve-source.outputs.plugins }}
+        run: |
+          files=()
+          for version in 3.11 3.12 3.13 3.14 3.15; do
+            dir="$RUNNER_TEMP/sonar-coverage-data/sonar-python-coverage-data-$version"
+            if [ -f "$dir/sonar-coverage.data" ] && [ ! -f "$dir/no-tests" ]; then
+              files+=("$dir/sonar-coverage.data")
+            elif [ ! -f "$dir/sonar-coverage.data" ] && [ -f "$dir/no-tests" ]; then
+              if [ "$MODE" = full ]; then
+                echo "Full-suite tests were unexpectedly skipped for Python $version." >&2
+                exit 1
+              fi
+              echo "::notice::No tests collected for Python $version."
+            else
+              echo "Expected exactly one result for Python $version." >&2
+              exit 1
+            fi
+          done
+          include=()
+          if [ "$MODE" = targeted ]; then
+            read -r -a plugins <<< "$PLUGINS"
+            patterns=()
+            for plugin in "${plugins[@]}"; do
+              if [ -d "$plugin" ] && [ -n "$(find "$plugin" -type f -name '*.py' -print -quit)" ]; then
+                patterns+=("$plugin/*")
+              fi
+            done
+            if [ "${#patterns[@]}" -eq 0 ]; then
+              if [ "${#files[@]}" -ne 0 ]; then
+                echo 'Coverage data exists but no changed plugin Python files were found.' >&2
+                exit 1
+              fi
+              echo 'has_coverage=false' >> "$GITHUB_OUTPUT"
+              printf 'No changed plugin Python files found.\n' > "$RUNNER_TEMP/sonar-no-coverage"
+              exit 0
+            fi
+            include+=("--include=$(IFS=,; echo "${patterns[*]}")")
+          fi
+          printf '[run]\nrelative_files = True\nsource = .\nbranch = True\n' > "$RUNNER_TEMP/sonar-coverage.ini"
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo '::notice::No tests collected; generating a zero-coverage report.'
+            python -c 'import coverage, sys; c = coverage.Coverage(config_file=sys.argv[1]); c.start(); c.stop(); c.save()' "$RUNNER_TEMP/sonar-coverage.ini"
+          else
+            python -m coverage combine --rcfile="$RUNNER_TEMP/sonar-coverage.ini" "${files[@]}"
+          fi
+          # This superseded RRD version has invalid Python syntax.
+          python -m coverage xml --rcfile="$RUNNER_TEMP/sonar-coverage.ini" "${include[@]}" --omit='*/rrd/_pv_1_6_3/__init__.py' -o "$RUNNER_TEMP/sonar-coverage.xml"
+          echo 'has_coverage=true' >> "$GITHUB_OUTPUT"
+      - name: Upload coverage for SonarQube
+        if: steps.report.outputs.has_coverage == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sonar-python-coverage-${{ needs.resolve-source.outputs.coverage_key }}
+          path: ${{ runner.temp }}/sonar-coverage.xml
+          if-no-files-found: error
+      - name: Record that coverage was skipped
+        if: steps.report.outputs.has_coverage == 'false'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sonar-no-coverage-${{ needs.resolve-source.outputs.coverage_key }}
+          path: ${{ runner.temp }}/sonar-no-coverage
+          if-no-files-found: error

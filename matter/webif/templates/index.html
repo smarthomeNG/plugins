@@ -186,6 +186,11 @@
 		for (const nodeId in data.devices) {
 			setDeviceAvailability(nodeId, data.devices[nodeId]);
 		}
+		for (const nodeId in data.links) {
+			for (const field in data.links[nodeId]) {
+				shngInsertText(nodeId + '_link_' + field, data.links[nodeId][field], 'devicestable', 2);
+			}
+		}
 		for (const key in data.discovery) {
 			shngInsertText('discovery_' + key + '_value', data.discovery[key], 'discoverytable', 2);
 		}
@@ -396,6 +401,10 @@
 			<th>{{ _('Produkt') }}</th>
 			<th>{{ _('Gerätetyp') }}</th>
 			<th>{{ _('verfügbar') }}</th>
+			<th title="{{ _('mittlere Empfangsstärke zum übergeordneten Router bzw. Access Point') }}">{{ _('RSSI') }}</th>
+			<th title="{{ _('Link-Qualität 0-3 (nur Thread)') }}">{{ _('LQI') }}</th>
+			<th title="{{ _('letzter Funkkontakt laut Gerät, - solange nur Cache-Werte vorliegen') }}">{{ _('zuletzt gehört') }}</th>
+			<th title="{{ _('RLOC16 des übergeordneten Thread-Routers') }}">{{ _('Parent') }}</th>
 			<th></th>
 		</tr>
 		</thead>
@@ -408,6 +417,9 @@
 				<td class="py-1">{{ device.product }}</td>
 				<td class="py-1">{{ device.device_type }}</td>
 				<td class="py-1" id="{{ device.node_id }}_available">{{ device.available }}</td>
+				{% for field in link_fields %}
+				<td class="py-1" id="{{ device.node_id }}_link_{{ field }}">{{ links[device.node_id][field] }}</td>
+				{% endfor %}
 				<td class="py-1">
 					<button type="button" id="{{ device.node_id }}_share_btn" class="btn btn-shng btn-sm" onclick="nodeAction('share_node_id', {{ device.node_id }})" title="{{ _('Für Apple Home, Google Home o.ä. freigeben') }}" {% if not device.available %}disabled{% endif %}>
 						<i class="fas fa-share-alt"></i>&nbsp;{{ _('Teilen') }}
@@ -454,7 +466,7 @@
 				<td></td>
 				<td class="py-1">{{ item.property.path }}</td>
 				<td class="py-1">{{ item._type }}</td>
-				<td id="{{ item.property.path }}_value" class="py-1">{{ item() }}</td>
+				<td id="{{ item.property.path }}_value" class="py-1">{{ display_value(item()) }}</td>
 				<td class="py-1">{{ p.describe_item(item) }}</td>
 			</tr>
 		{% endfor %}
@@ -489,7 +501,7 @@
 				<td class="py-1">{{ row.endpoint_id }}</td>
 				<td class="py-1">{{ row.cluster_name }} ({{ row.cluster_id }})</td>
 				<td class="py-1">{{ row.attribute_name }} ({{ row.attribute_id }})</td>
-				<td class="py-1" id="discovery_{{ row.node_id }}_{{ row.path }}_value">{{ row.value }}</td>
+				<td class="py-1" id="discovery_{{ row.node_id }}_{{ row.path }}_value">{{ display_value(row.value) }}</td>
 				<td class="py-1">{{ row.unit }}</td>
 				<td class="py-1">{{ row.path }}</td>
 			</tr>

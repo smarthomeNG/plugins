@@ -66,7 +66,7 @@ class protocoll(object):
 
 
 class Alexa4P3(SmartPlugin):
-    PLUGIN_VERSION = '2.0.0'
+    PLUGIN_VERSION = '2.4.0'
     ALLOW_MULTIINSTANCE = False
 
     def __init__(self, sh, *args, **kwargs):
@@ -360,30 +360,23 @@ class Alexa4P3(SmartPlugin):
         myDescription = ''
         myUrl = ''
         myJson = ''
-        retJson = {}
+        retJson = None
 
         if path is None:
             path = self.sh.get_basedir() + '/plugins/alexa4p3/directives/'
 
-        try:
-            file = open(path + cmdName + '.cmd', 'r')
+        with open(path + cmdName + '.cmd', 'r') as file:
             for line in file:
-                line = line.replace('\r\n', '')
-                line = line.replace('\n', '')
-                myFields = line.split('|')
+                myFields = line.rstrip('\r\n').split('|', 1)
                 if myFields[0] == 'apiurl':
                     myUrl = myFields[1]
-                    pass
-                if myFields[0] == 'description':
+                elif myFields[0] == 'description':
                     myDescription = myFields[1]
-                    pass
-                if myFields[0] == 'json':
+                elif myFields[0] == 'json':
                     myJson = myFields[1]
                     retJson = json.loads(myJson)
-                    pass
-            file.close()
-        except Exception:
-            self.logger.error('Error while loading Directive : {}'.format(cmdName))
+        if not isinstance(retJson, dict):
+            raise ValueError('Directive JSON must be an object')
         return myDescription, myUrl, retJson
 
     def load_cmd_list(self):
@@ -470,26 +463,11 @@ class Alexa4P3(SmartPlugin):
     def load_cmd_2_webIf(self, txtCmdName):
         try:
             myDescription, myUrl, myDict = self.load_command_let(txtCmdName, None)
-            result = 'Status|OK\n'
-            result += 'Description|' + myDescription + '\n'
-            result += 'myUrl|' + myUrl + '\n'
-            result += 'payload|' + str(myDict) + '\n'
-        except Exception as err:
-            result = 'Status|failure\n'
-            result += 'value1|' + err.args[0] + '\n'
-        ##################
-        # prepare Response
-        ##################
-        myResult = result.splitlines()
-        myResponse = []
-        newEntry = dict()
-        for line in myResult:
-            myFields = line.split('|')
-            newEntry[myFields[0]] = myFields[1]
-
-        myResponse.append(newEntry)
-        ##################
-        return json.dumps(myResponse, sort_keys=True)
+            result = {'Status': 'OK', 'Description': myDescription, 'myUrl': myUrl, 'payload': json.dumps(myDict)}
+        except (OSError, UnicodeError, ValueError, IndexError) as err:
+            self.logger.error('Error while loading directive %s: %s', txtCmdName, err)
+            result = {'Status': 'failure', 'value1': str(err)}
+        return json.dumps([result], sort_keys=True)
 
     def save_cmd_let(self, name, description, payload, ApiURL, path=None):
         if path is None:
@@ -582,6 +560,19 @@ import cherrypy
 from jinja2 import Environment, FileSystemLoader
 
 
+_COMMON_ACTION_ATTRIBUTES = (
+    'alexa_actions',
+    'alexa_name',
+    'alexa_device',
+    'alexa_description',
+    'alexa_icon',
+    'alexa_alias',
+    'alexa_retrievable',
+    'alexa_proactivelyReported',
+    'alexa_types',
+)
+
+
 class WebInterface(SmartPluginWebIf):
     def __init__(self, webif_dir, plugin):
         """
@@ -606,6 +597,8 @@ class WebInterface(SmartPluginWebIf):
             supported_actions = device.supported_actions()
             newEntry['AlexaName'] = device.name
             newEntry['Alias_for'] = device.alias_for
+            newEntry['Icon'] = device.icon
+            newEntry['Retrievable'] = device.retrievable
             newEntry['Actions'] = ''
             for myAction in supported_actions:
                 # ==================
@@ -626,6 +619,32 @@ class WebInterface(SmartPluginWebIf):
             alexa_items.append(newEntry)
             item_count += 1
         return item_count, alexa_items
+
+    def _action_catalog(self) -> tuple[list[dict[str, str]], list[dict[str, object]]]:
+        language = self.plugin.get_sh().get_defaultlanguage()
+        definitions = self.plugin.metadata.itemdefinitions
+
+        def attribute(name: str) -> dict[str, str]:
+            definition_name = (
+                'alexa_stream_(1)1(2)(3)' if name in ('alexa_stream_1', 'alexa_stream_2', 'alexa_stream_3') else name
+            )
+            definition = definitions.get(definition_name, {})
+            descriptions = definition.get('description', {})
+            return {
+                'name': name,
+                'description': descriptions.get(language) or descriptions.get('en') or descriptions.get('de', ''),
+            }
+
+        actions: list[dict[str, object]] = [
+            {
+                'name': action.name,
+                'version': action.payload_version,
+                'namespace': action.namespace,
+                'attributes': [attribute(name) for name in action.func.alexa_item_attributes],
+            }
+            for action in sorted(self.plugin.actions.actions.values(), key=lambda action: action.name.lower())
+        ]
+        return [attribute(name) for name in _COMMON_ACTION_ATTRIBUTES], actions
 
     @cherrypy.expose
     def get_proto_html(self, proto_Name=None):
@@ -682,6 +701,7 @@ class WebInterface(SmartPluginWebIf):
         tmpl = self.tplenv.get_template('index.html')
 
         item_count, alexa_items = self.get_alexa_items()
+        common_attributes, action_catalog = self._action_catalog()
         yaml_result = '\r\n'
 
         try:
@@ -713,4 +733,6 @@ class WebInterface(SmartPluginWebIf):
             yaml_result=yaml_result,
             payload_action=payload_action,
             state_log_lines=state_log_file,
+            common_attributes=common_attributes,
+            action_catalog=action_catalog,
         )

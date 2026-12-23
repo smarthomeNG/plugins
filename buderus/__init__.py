@@ -37,7 +37,7 @@ except Exception:
 
 
 class Buderus(SmartPlugin):
-    PLUGIN_VERSION = '1.0.3'
+    PLUGIN_VERSION = '1.1.0'
 
     BS = 16  # AES block size; Crypto may be missing when the class is defined
     INTERRUPT = '\u0001'
