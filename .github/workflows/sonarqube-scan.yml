@@ -2,7 +2,7 @@ name: SonarQube (PRs and master)
 
 # workflow_run uses this file from the default branch.
 # Decoration requires a SonarQube Cloud project bound to this GitHub repository.
-# Successful manual PR Tests runs also trigger analysis of the selected source.
+# Successful manual Plugin Tests runs also trigger analysis of the selected source.
 # Manual PR scans require a coverage report for the current PR head.
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ on:
         required: true
         type: string
   workflow_run:
-    workflows: ["PR Tests"]
+    workflows: ["Plugin Tests", "PR Tests"]
     types: [completed]
 
 jobs:
@@ -41,7 +41,8 @@ jobs:
             const repository = `${context.repo.owner}/${context.repo.repo}`;
             const triggeredRun = context.payload.workflow_run;
             const dispatchedTests = !manual && triggeredRun.event === 'workflow_dispatch';
-            const master = dispatchedTests && triggeredRun.display_title === 'PR Tests manual master';
+            const master = dispatchedTests &&
+              ['Plugin Tests manual master', 'PR Tests manual master'].includes(triggeredRun.display_title);
             const hasReport = async (runId, name) => {
               const { data } = await github.rest.actions.listWorkflowRunArtifacts({
                 ...context.repo,
@@ -71,10 +72,10 @@ jobs:
             }
             let prs;
             if (manual || dispatchedTests) {
-              const titleMatch = dispatchedTests && /^PR Tests manual PR ([1-9][0-9]*)$/.exec(triggeredRun.display_title || '');
+              const titleMatch = dispatchedTests && /^(?:Plugin|PR) Tests manual PR ([1-9][0-9]*)$/.exec(triggeredRun.display_title || '');
               const input = manual ? (process.env.PR_NUMBER || '') : (titleMatch?.[1] || '');
               if (!/^[1-9][0-9]*$/.test(input) || !Number.isSafeInteger(Number(input))) {
-                throw new Error('PR number must be a positive integer and the PR Tests run title must be valid.');
+                throw new Error('PR number must be a positive integer and the Plugin Tests run title must be valid.');
               }
               const { data: pr } = await github.rest.pulls.get({
                 ...context.repo,
@@ -141,7 +142,7 @@ jobs:
                 candidate.head_repository?.full_name === pr.head.repo.full_name
               ).concat(dispatchRuns.workflow_runs.filter(candidate =>
                 ['master', 'develop'].includes(candidate.head_branch) &&
-                candidate.display_title === `PR Tests manual PR ${pr.number}`
+                [`Plugin Tests manual PR ${pr.number}`, `PR Tests manual PR ${pr.number}`].includes(candidate.display_title)
               ));
               runId = undefined;
               for (const candidate of candidates) {
@@ -151,10 +152,10 @@ jobs:
                 }
               }
               if (!runId) {
-                throw new Error('No coverage report found for this PR head. Start a new PR Tests run for the PR.');
+                throw new Error('No coverage report found for this PR head. Start a new Plugin Tests run for the PR.');
               }
             } else if (!await hasReport(runId, artifactName)) {
-              throw new Error('No coverage report found for this PR head. Start a new PR Tests run for the PR.');
+              throw new Error('No coverage report found for this PR head. Start a new Plugin Tests run for the PR.');
             }
             core.setOutput('number', pr.number);
             core.setOutput('sha', pr.head.sha);
