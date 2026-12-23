@@ -86,7 +86,8 @@ VALUES = (
     UPDATE,
 )
 
-_COORDINATES = re.compile(r'^\s*\[?\s*([-+]?\d+(?:\.\d+)?)\s*,\s*([-+]?\d+(?:\.\d+)?)\s*\]?\s*$')
+# applied to stripped text; no two adjacent \s*, which would backtrack
+_COORDINATES = re.compile(r'^(?:\[\s*)?([-+]?\d+(?:\.\d+)?)\s*,\s*([-+]?\d+(?:\.\d+)?)(?:\s*\])?$')
 
 
 class RouteError(Exception):
@@ -527,6 +528,22 @@ class Traffic(SmartPlugin):
                 response = self._session.post(API_URL, json=body, headers=headers, timeout=self._timeout)
         except requests.RequestException as e:
             raise RouteError(f'request to the Routes API failed: {e}') from None
+        routes = self._routes(response)
+        try:
+            return [parse_route(route, origin, destination, traffic) for route in routes]
+        except (KeyError, TypeError, ValueError, AttributeError) as e:
+            raise RouteError(f'answer of the Routes API not understood: {e!r}') from None
+
+    @staticmethod
+    def _routes(response: requests.Response) -> list[dict[str, Any]]:
+        """
+        Return the routes of a response of the Routes API.
+
+        :param response: response to the request of :meth:`_query`
+        :return: the routes as the API sent them, at least one
+        :raises NoRoute: if the Routes API found no route
+        :raises RouteError: if the response reports an error or is no JSON object
+        """
         try:
             answer = response.json()
         except ValueError:
@@ -541,10 +558,7 @@ class Traffic(SmartPlugin):
         routes = answer.get('routes') or []
         if not routes:
             raise NoRoute('Routes API found no route')
-        try:
-            return [parse_route(route, origin, destination, traffic) for route in routes]
-        except (KeyError, TypeError, ValueError, AttributeError) as e:
-            raise RouteError(f'answer of the Routes API not understood: {e!r}') from None
+        return routes
 
     @staticmethod
     def _departure(departure_time: Any) -> datetime | None:
