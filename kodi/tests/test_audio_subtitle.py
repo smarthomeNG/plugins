@@ -135,6 +135,15 @@ class TestWritingSelection(KodiRig):
         self.assertEqual([2, 'next'], [p['stream'] for p in self.sent_params()[:2]])
         self.assertEqual('off', self.sent_params()[2]['subtitle'])
 
+    def test_subtitles_are_enabled_unless_switched_off(self):
+        for value in (1, 'on', 'next', 'off'):
+            self.rig.item('dev.control.subtitle')(value, 'test')
+
+        self.assertEqual(
+            [(1, True), ('on', True), ('next', True), ('off', False)],
+            [(p['subtitle'], p['enable']) for p in self.sent_params()],
+        )
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

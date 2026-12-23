@@ -238,7 +238,7 @@ commands = {
             'reply_pattern': '*',
             'item_type': 'foo',
             'dev_datatype': 'raw',
-            'params': {'playerid': '{ID}', 'subtitle': '{VALUE}', 'enable': ('False if "VAL"=="off" else True',)},
+            'params': {'playerid': '{ID}', 'subtitle': '{VALUE}', 'enable': True},
             'item_attrs': {'read_group_levels': 0},
         },
         'stop': {

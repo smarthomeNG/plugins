@@ -88,7 +88,7 @@ class kodi(SmartDevicePlugin):
           another place, in ``commands.py`` and/or the item configuration.
     """
 
-    PLUGIN_VERSION = '2.0.0'
+    PLUGIN_VERSION = '2.0.1'
 
     TRANSPORTS = (TransportRule(CONN_NET_TCP_CLI, requires='host'),)
     PROTOCOL = PROTO_JSONRPC
@@ -367,6 +367,8 @@ class kodi(SmartDevicePlugin):
     def _transform_send_data(self, data_dict, **kwargs):
         """
         Send the index of an audio stream or subtitle as number, also if it was set as digits in a string.
+
+        Subtitles are enabled along with the selection unless they are switched off.
         """
         data_dict = super()._transform_send_data(data_dict, **kwargs)
         param = self.INDEX_PARAMS.get(data_dict.get('payload'))
@@ -375,6 +377,8 @@ class kodi(SmartDevicePlugin):
             value = params.get(param)
             if isinstance(value, str) and value.strip().isdecimal():
                 params[param] = int(value)
+            if 'enable' in params:
+                params['enable'] = value != 'off'
         return data_dict
 
     def _reset_player_info(self, by):
