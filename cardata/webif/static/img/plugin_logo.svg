@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" role="img" aria-label="Electric vehicle">
+  <rect x="8" y="8" width="144" height="144" rx="28" fill="#163a5f"/>
+  <path d="M37 95h86l-8-25a13 13 0 0 0-12-9H57a13 13 0 0 0-12 9z"
+        fill="#eaf4fc" stroke="#fff" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M31 95a9 9 0 0 1 9-9h80a9 9 0 0 1 9 9v20H31z"
+        fill="#4a9bd0" stroke="#fff" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M52 62h56l6 19H46z" fill="#b9ddf3"/>
+  <circle cx="49" cy="115" r="9" fill="#163a5f" stroke="#fff" stroke-width="4"/>
+  <circle cx="111" cy="115" r="9" fill="#163a5f" stroke="#fff" stroke-width="4"/>
+  <path d="M83 27 68 48h11l-3 15 16-23H81z" fill="#ffd65a" stroke="#163a5f" stroke-width="2"
+        stroke-linejoin="round"/>
+</svg>

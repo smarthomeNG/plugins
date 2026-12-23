@@ -1,0 +1,49 @@
+plugin_translations:
+    'BMW CarData Verbindung': {'de': '=', 'en': 'BMW CarData connection', 'fr': 'Connexion BMW CarData'}
+    'BMW-Stream': {'de': '=', 'en': 'BMW stream', 'fr': 'Flux BMW'}
+    'Registrierte Items': {'de': '=', 'en': 'Registered items', 'fr': 'Items enregistrés'}
+    'Fahrzeug (VIN)': {'de': '=', 'en': 'Vehicle (VIN)', 'fr': 'Véhicule (VIN)'}
+    'Übertragung': {'de': '=', 'en': 'Transport', 'fr': 'Transport'}
+    'Gestoppt': {'de': '=', 'en': 'Stopped', 'fr': 'Arrêté'}
+    'Authentifizierung wird vorbereitet': {'de': '=', 'en': 'Preparing authentication', 'fr': "Préparation de l'authentification"}
+    'BMW-Freigabe erforderlich': {'de': '=', 'en': 'BMW authorization required', 'fr': 'Autorisation BMW requise'}
+    'Verbindung wird aufgebaut': {'de': '=', 'en': 'Connecting', 'fr': 'Connexion en cours'}
+    'Verbunden': {'de': '=', 'en': 'Connected', 'fr': 'Connecté'}
+    'Verbindung fehlgeschlagen; erneuter Versuch folgt. Details stehen im Log.':
+        de: '='
+        en: 'Connection failed; retrying. See the log for details.'
+        fr: 'Échec de la connexion ; nouvelle tentative en cours. Consultez le journal pour plus de détails.'
+    'Fehler; Details stehen im Log.': {'de': '=', 'en': 'Error; see the log for details.', 'fr': "Erreur ; consultez le journal pour plus de détails."}
+    'Bitte die BMW-Seite öffnen, anmelden und diesen Gerätecode eingeben:':
+        de: '='
+        en: 'Open the BMW page, sign in, and enter this device code:'
+        fr: 'Ouvrez la page BMW, connectez-vous et saisissez ce code appareil :'
+    'BMW-Freigabe öffnen': {'de': '=', 'en': 'Open BMW authorization', 'fr': "Ouvrir l'autorisation BMW"}
+    'Client-ID und VIN werden in der Plugin-Konfiguration eingestellt.':
+        de: '='
+        en: 'Set the client ID and VIN in the plugin configuration.'
+        fr: "Définissez l'identifiant client et le VIN dans la configuration du plugin."
+    'CarData Items': {'de': '=', 'en': 'CarData items', 'fr': 'Items CarData'}
+    'Items aktualisieren': {'de': '=', 'en': 'Refresh items', 'fr': 'Actualiser les items'}
+    'Automatische Aktualisierung alle 5 Sekunden':
+        de: '='
+        en: 'Automatic refresh every 5 seconds'
+        fr: 'Actualisation automatique toutes les 5 secondes'
+    'Items werden geladen...': {'de': '=', 'en': 'Loading items...', 'fr': 'Chargement des items...'}
+    'Aktualisierung der Items fehlgeschlagen. Bitte erneut versuchen.':
+        de: '='
+        en: 'Failed to refresh items. Please try again.'
+        fr: "Échec de l'actualisation des items. Veuillez réessayer."
+    'BMW CarData Katalog öffnen': {'de': '=', 'en': 'Open BMW CarData catalogue', 'fr': 'Ouvrir le catalogue BMW CarData'}
+    'Angezeigt werden die aktuellen Item-Werte; ein Initialwert ist noch kein empfangener Fahrzeugwert.':
+        de: '='
+        en: 'Current item values are shown; an initial value is not a received vehicle reading.'
+        fr: 'Les valeurs actuelles des items sont affichées ; une valeur initiale ne provient pas nécessairement du véhicule.'
+    'Keine CarData Items konfiguriert.': {'de': '=', 'en': 'No CarData items configured.', 'fr': 'Aucun item CarData configuré.'}
+    'Item': {'de': '=', 'en': 'Item', 'fr': 'Item'}
+    'Item-Typ': {'de': '=', 'en': 'Item type', 'fr': "Type d'item"}
+    'Deskriptor': {'de': '=', 'en': 'Descriptor', 'fr': 'Descripteur'}
+    'Wert': {'de': '=', 'en': 'Value', 'fr': 'Valeur'}
+    'Letzte Item-Aktualisierung': {'de': '=', 'en': 'Last item update', 'fr': "Dernière mise à jour de l'item"}
+    'Beschreibung': {'de': '=', 'en': 'Description', 'fr': 'Description'}
+    'Keine Beschreibung verfügbar.': {'de': '=', 'en': 'No description available.', 'fr': 'Aucune description disponible.'}

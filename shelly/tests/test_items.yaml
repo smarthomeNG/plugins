@@ -1,3 +1,15 @@
+flood:
+    alarm:
+        type: bool
+        shelly_id: AABBCCDDEEFF
+        shelly_group: sensor
+        shelly_attr: flood
+    rain_sensor:
+        type: bool
+        shelly_id: AABBCCDDEEFF
+        shelly_group: sensor
+        shelly_attr: rain_sensor
+
 smoke:
     alarm:
         type: bool

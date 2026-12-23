@@ -1,0 +1,244 @@
+name: SonarQube (PRs and master)
+run-name: >-
+  ${{ github.event_name == 'workflow_dispatch' && format('SonarQube PR #{0}', inputs.pr_number) ||
+      (github.event.workflow_run.event == 'workflow_dispatch' && format('SonarQube - {0}', github.event.workflow_run.display_title) ||
+       format('SonarQube branch {0}', github.event.workflow_run.head_branch || 'unknown')) }}
+
+# workflow_run uses this file from the default branch.
+# Decoration requires a SonarQube Cloud project bound to this GitHub repository.
+# Successful manual Plugin Tests runs also trigger analysis of the selected source.
+# Manual PR scans require a test result for the current PR head and base.
+# PRs without plugin Python files are scanned without a coverage report.
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'Open PR number to scan (targets master or develop)'
+        required: true
+        type: string
+  workflow_run:
+    workflows: ["Plugin Tests", "PR Tests"]
+    types: [completed]
+
+jobs:
+  analyze-fork-pr:
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       (github.event.workflow_run.event == 'pull_request' ||
+        (github.event.workflow_run.event == 'workflow_dispatch' &&
+         (github.event.workflow_run.head_branch == 'master' ||
+          github.event.workflow_run.head_branch == 'develop'))))
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Resolve and validate source
+        id: pr
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        env:
+          PR_NUMBER: ${{ inputs.pr_number }}
+        with:
+          script: |
+            const manual = context.eventName === 'workflow_dispatch';
+            const repository = `${context.repo.owner}/${context.repo.repo}`;
+            const triggeredRun = context.payload.workflow_run;
+            const dispatchedTests = !manual && triggeredRun.event === 'workflow_dispatch';
+            const master = dispatchedTests &&
+              ['Plugin Tests manual master', 'PR Tests manual master'].includes(triggeredRun.display_title);
+            const hasReport = async (runId, name) => {
+              const { data } = await github.rest.actions.listWorkflowRunArtifacts({
+                ...context.repo,
+                run_id: runId,
+                name,
+                per_page: 100,
+              });
+              return data.artifacts.some(artifact => artifact.name === name && !artifact.expired);
+            };
+            if (master) {
+              const { data: branch } = await github.rest.repos.getBranch({
+                ...context.repo,
+                branch: 'master',
+              });
+              const sha = branch.commit.sha;
+              if (!/^[0-9a-f]{40}$/.test(sha)) {
+                throw new Error('Invalid master branch revision.');
+              }
+              const artifactName = `sonar-python-coverage-${sha}`;
+              if (!await hasReport(triggeredRun.id, artifactName)) {
+                throw new Error('No coverage report for the current master head. Start a new master test run.');
+              }
+              core.setOutput('sha', sha);
+              core.setOutput('run_id', triggeredRun.id);
+              core.setOutput('artifact_name', artifactName);
+              core.setOutput('has_coverage', 'true');
+              return;
+            }
+            let prs;
+            if (manual || dispatchedTests) {
+              const titleMatch = dispatchedTests && /^(?:Plugin|PR) Tests manual PR ([1-9][0-9]*)$/.exec(triggeredRun.display_title || '');
+              const input = manual ? (process.env.PR_NUMBER || '') : (titleMatch?.[1] || '');
+              if (!/^[1-9][0-9]*$/.test(input) || !Number.isSafeInteger(Number(input))) {
+                throw new Error('PR number must be a positive integer and the Plugin Tests run title must be valid.');
+              }
+              const { data: pr } = await github.rest.pulls.get({
+                ...context.repo,
+                pull_number: Number(input),
+              });
+              prs = [pr];
+            } else {
+              const run = triggeredRun;
+              prs = await github.paginate(github.rest.pulls.list, {
+                ...context.repo,
+                state: 'open',
+                head: `${run.head_repository.owner.login}:${run.head_branch}`,
+                per_page: 100,
+              });
+              prs = prs.filter(pr =>
+                pr.head.repo?.full_name === run.head_repository.full_name &&
+                pr.head.ref === run.head_branch &&
+                pr.head.sha === run.head_sha
+              );
+            }
+            const matches = prs.filter(pr =>
+              pr.state === 'open' &&
+              (pr.head.repo?.full_name === repository || pr.head.repo?.fork === true) &&
+              pr.base.repo.full_name === repository &&
+              ['master', 'develop'].includes(pr.base.ref)
+            );
+            if (matches.length === 0) {
+              if (manual || dispatchedTests) {
+                throw new Error('Choose an open PR targeting master or develop.');
+              }
+              core.notice('No matching open PR at this revision; it may have been updated or closed.');
+              return;
+            }
+            if (matches.length !== 1) {
+              throw new Error('More than one PR matches this run; refusing ambiguous analysis.');
+            }
+            const pr = matches[0];
+            if (!Number.isSafeInteger(pr.number) || pr.number <= 0 ||
+                !/^[0-9a-f]{40}$/.test(pr.head.sha) ||
+                !/^[0-9a-f]{40}$/.test(pr.base.sha) ||
+                !/^[a-zA-Z0-9/_.-]+$/.test(pr.head.ref)) {
+              throw new Error('Invalid PR metadata or unsupported head branch name.');
+            }
+            const artifactName = `sonar-python-coverage-${pr.head.sha}-${pr.base.sha}`;
+            const legacyName = `sonar-python-coverage-${pr.head.sha}`;
+            const skippedName = `sonar-no-coverage-${pr.head.sha}-${pr.base.sha}`;
+            const resultFor = async id => {
+              if (await hasReport(id, artifactName)) return artifactName;
+              if (await hasReport(id, skippedName)) return skippedName;
+              if (await hasReport(id, legacyName)) return legacyName;
+              return '';
+            };
+            let runId = triggeredRun?.id;
+            let result;
+            if (manual) {
+              const { data: pullRuns } = await github.rest.actions.listWorkflowRuns({
+                ...context.repo,
+                workflow_id: 'pr_tests.yml',
+                event: 'pull_request',
+                status: 'success',
+                head_sha: pr.head.sha,
+                per_page: 100,
+              });
+              const { data: dispatchRuns } = await github.rest.actions.listWorkflowRuns({
+                ...context.repo,
+                workflow_id: 'pr_tests.yml',
+                event: 'workflow_dispatch',
+                status: 'success',
+                per_page: 100,
+              });
+              const candidates = pullRuns.workflow_runs.filter(candidate =>
+                candidate.head_sha === pr.head.sha &&
+                candidate.head_branch === pr.head.ref &&
+                candidate.head_repository?.full_name === pr.head.repo.full_name
+              ).concat(dispatchRuns.workflow_runs.filter(candidate =>
+                ['master', 'develop'].includes(candidate.head_branch) &&
+                [`Plugin Tests manual PR ${pr.number}`, `PR Tests manual PR ${pr.number}`].includes(candidate.display_title)
+              ));
+              runId = undefined;
+              for (const candidate of candidates) {
+                result = await resultFor(candidate.id);
+                if (result) {
+                  runId = candidate.id;
+                  break;
+                }
+              }
+              if (!runId) {
+                throw new Error('No test result found for this PR head. Start a new Plugin Tests run for the PR.');
+              }
+            } else {
+              result = await resultFor(runId);
+            }
+            if (!result) {
+              throw new Error('No test result found for this PR head and base. Start a new Plugin Tests run.');
+            }
+            const hasCoverage = result !== skippedName;
+            if (!hasCoverage) core.notice('No changed plugin Python files were found; scanning without coverage.');
+            core.setOutput('number', pr.number);
+            core.setOutput('sha', pr.head.sha);
+            core.setOutput('branch', pr.head.ref);
+            core.setOutput('base', pr.base.ref);
+            core.setOutput('run_id', runId);
+            core.setOutput('artifact_name', hasCoverage ? result : '');
+            core.setOutput('has_coverage', hasCoverage ? 'true' : 'false');
+            core.setOutput('target_args',
+              `-Dsonar.pullrequest.key=${pr.number} ` +
+              `-Dsonar.pullrequest.base=${pr.base.ref} ` +
+              `-Dsonar.pullrequest.branch=${pr.head.ref} ` +
+              `-Dsonar.pullrequest.provider=github ` +
+              `-Dsonar.pullrequest.github.repository=${repository}`);
+      - name: Prepare trusted scanner settings
+        if: steps.pr.outputs.sha != ''
+        shell: bash
+        # Do not let fork-provided sonar-project.properties configure a privileged scan.
+        run: ': > "$RUNNER_TEMP/sonar-fork.properties"'
+      - name: Checkout source commit
+        if: steps.pr.outputs.sha != ''
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ steps.pr.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Download coverage report
+        if: steps.pr.outputs.sha != '' && steps.pr.outputs.has_coverage == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.pr.outputs.artifact_name }}
+          path: ${{ runner.temp }}/sonar-coverage
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.pr.outputs.run_id }}
+      - name: Cache SonarQube packages
+        if: steps.pr.outputs.sha != ''
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.sonar/cache
+          key: ${{ runner.os }}-sonar
+          restore-keys: ${{ runner.os }}-sonar
+      - name: SonarQube Scan
+        if: steps.pr.outputs.sha != ''
+        # Analyze sources only; never build, install dependencies, or run fork code here.
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          # project.settings cannot be combined with sonar.projectBaseDir.
+          projectBaseDir: ''
+          # Sonar also excludes test-inclusion matches from the production scope.
+          args: >
+            -Dproject.settings=${{ runner.temp }}/sonar-fork.properties
+            -Dsonar.host.url=https://sonarcloud.io
+            -Dsonar.organization=smarthomeng-1
+            -Dsonar.projectKey=smarthomeNG_plugins
+            -Dsonar.scanner.autoconfig.enabled=false
+            -Dsonar.sources=.
+            -Dsonar.inclusions=**/*
+            -Dsonar.tests=.
+            -Dsonar.test.inclusions=**/tests/**,**/conftest.py
+            ${{ steps.pr.outputs.has_coverage == 'true' && format('-Dsonar.python.coverage.reportPaths={0}/sonar-coverage/sonar-coverage.xml', runner.temp) || '' }}
+            ${{ steps.pr.outputs.target_args }}
+            -Dsonar.scm.revision=${{ steps.pr.outputs.sha }}

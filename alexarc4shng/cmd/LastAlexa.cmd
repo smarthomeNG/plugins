@@ -1,3 +1,3 @@
-apiurl|/api/activities?startTime=&size=10&offset=0
-description|Get the last Alexa
-json|{}
+apiurl|/alexa-privacy/apd/rvh/customer-history-records-v2
+description|Get the named Echo for the last usable voice command (read-only OAuth query)
+json|{"query":"LastAlexa"}

@@ -3,7 +3,15 @@ from .action import alexa
 DEFAULT_RANGE = (True, False)
 
 
-@alexa('turnOn', 'TurnOnRequest', 'TurnOnConfirmation', '', [], '2')
+@alexa(
+    'turnOn',
+    'TurnOnRequest',
+    'TurnOnConfirmation',
+    '',
+    [],
+    '2',
+    item_attributes=('alexa_item_turn_on', 'alexa_item_turn_off'),
+)
 def turn_on(self, payload):
     items = self.items(payload['appliance']['applianceId'])
 
@@ -16,7 +24,15 @@ def turn_on(self, payload):
     return self.respond()
 
 
-@alexa('turnOff', 'TurnOffRequest', 'TurnOffConfirmation', '', [], '2')
+@alexa(
+    'turnOff',
+    'TurnOffRequest',
+    'TurnOffConfirmation',
+    '',
+    [],
+    '2',
+    item_attributes=('alexa_item_turn_on', 'alexa_item_turn_off'),
+)
 def turn_off(self, payload):
     items = self.items(payload['appliance']['applianceId'])
 

@@ -135,7 +135,7 @@ class AVM(SmartPlugin):
     Main class of the Plugin. Does all plugin specific stuff
     """
 
-    PLUGIN_VERSION = '2.2.6'
+    PLUGIN_VERSION = '2.2.9'
 
     # ToDo: FritzHome.handle_updated_item: implement 'saturation'
     # ToDo: FritzHome.handle_updated_item: implement 'unmapped_hue'
@@ -746,7 +746,7 @@ class AVM(SmartPlugin):
         return self.fritz_device.get_hosts_dict(only_active) if self.fritz_device else None
 
     @NoAttributeError
-    def get_host_vpn(self, mac_address: str = None, vpn_identifier: str = None):
+    def get_host_vpn(self, mac_address: str | None = None, vpn_identifier: str | None = None):
         if not self.fritz_device:
             return None
         return self.fritz_device.get_host_vpn(mac_address=mac_address, vpn_identifier=vpn_identifier)
@@ -974,6 +974,8 @@ class FritzDevice:
         # call setting method
         cmd, args, wlan_index = _dispatcher[avm_data_type]
         self._set_fritz_device(cmd, args, wlan_index)
+        if avm_data_type == 'wlanconfig' and to_be_set_value:
+            self.set_wlan_time_remaining(index)
         if self.debug_log:
             self.logger.debug('Setting command successfully sent.')
 
@@ -1671,7 +1673,12 @@ class FritzDevice:
             return data
         elif out_argument:
             try:
-                return data.get(out_argument)
+                get_value = getattr(data, 'get', None)
+                if callable(get_value):
+                    return get_value(out_argument)
+                self.logger.warning(
+                    f"Poll data from TR064 Client returned unexpected response type '{type(data).__name__}'"
+                )
             except Exception as e:
                 self.logger.warning(f"Poll data from TR064 Client caused Error '{e}'")
         else:
@@ -2322,7 +2329,9 @@ class FritzDevice:
 
         return hosts_dict
 
-    def get_host_vpn(self, index: str = None, mac_address: str = None, vpn_identifier: str = None) -> bool:
+    def get_host_vpn(
+        self, index: str | None = None, mac_address: str | None = None, vpn_identifier: str | None = None
+    ) -> bool:
         """Returns whether a host identified by name or MAC is active via VPN."""
         if not self.is_fritzbox():
             return False
@@ -2424,7 +2433,8 @@ class FritzDevice:
         """
 
         try:
-            return len(self.get_hosts_dict(only_active))
+            hosts = self.get_hosts_dict(only_active)
+            return len(hosts) if hosts is not None else 0
         except TypeError:
             return 0
 
@@ -4866,13 +4876,11 @@ class Callmonitor:
                 if line:
                     self._parse_line(line)
 
-    def _start_counter(self, timestamp: str, direction: str):
+    def _start_counter(self, direction: str):
         """
         Start counter to measure duration of a call
         """
-        self._call_connect_timestamp[direction] = time.mktime(
-            datetime.datetime.strptime(timestamp, '%d.%m.%y %H:%M:%S').timetuple()
-        )
+        self._call_connect_timestamp[direction] = time.monotonic()
         self._call_active[direction] = True
 
         if direction == 'incoming':
@@ -4928,7 +4936,7 @@ class Callmonitor:
         while self._call_active['incoming']:
             duration_item = self.duration_item_in()
             if duration_item is not None:
-                duration = time.time() - self._call_connect_timestamp['incoming']
+                duration = time.monotonic() - self._call_connect_timestamp['incoming']
                 self.logger.debug(f'Incoming call duration: {duration} seconds')
                 duration_item(int(duration), self._plugin_instance.get_fullname())
             time.sleep(1)
@@ -4940,7 +4948,7 @@ class Callmonitor:
         while self._call_active['outgoing']:
             duration_item = self.duration_item_out()
             if duration_item is not None:
-                duration = time.time() - self._call_connect_timestamp['outgoing']
+                duration = time.monotonic() - self._call_connect_timestamp['outgoing']
                 self.logger.debug(f'Outgoing call duration: {duration} seconds')
                 duration_item(int(duration), self._plugin_instance.get_fullname())
             time.sleep(1)
@@ -5096,7 +5104,7 @@ class Callmonitor:
                     self.duration_item_out() is not None
                 ):  # start counter thread only if duration item set and call is outgoing
                     self._stop_counter('outgoing')  # stop potential running counter for parallel (older) outgoing call
-                    self._start_counter(dt, 'outgoing')
+                    self._start_counter('outgoing')
                 for item in self.item_list_outgoing():
                     item_config = self._plugin_instance.get_item_config(item)
                     avm_data_type = item_config['avm_data_type']
@@ -5113,7 +5121,7 @@ class Callmonitor:
                     self._stop_counter('incoming')  # stop potential running counter for parallel (older) incoming call
                     if self.debug_log:
                         self.logger.debug('Starting Counter for Call Time')
-                    self._start_counter(dt, 'incoming')
+                    self._start_counter('incoming')
                 for item in self.item_list_incoming():
                     item_config = self._plugin_instance.get_item_config(item)
                     avm_data_type = item_config['avm_data_type']

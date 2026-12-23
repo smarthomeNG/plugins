@@ -175,7 +175,7 @@ setColor2WhiteForAll()
  // Get Values from WebPage
  if (document.getElementById("enable_stream_1").checked != true)
     {
-      alert("You have to activate minimum one stream")
+      alert(document.getElementById("camera-settings").dataset.missingStream)
       return
     }
 
@@ -303,7 +303,7 @@ for ( var key in Values2Replace)
  YAML += CrLf + indent + "alexa_csc_uri: "+"'"+JSON.stringify(myStreamUrls)+"'"
  if (myError == true)
   {
-    alert("Some Values are missing \r\n See red Fields")
+    alert(document.getElementById("camera-settings").dataset.missingFields)
     return
   }
 

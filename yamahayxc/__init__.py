@@ -122,7 +122,7 @@ class YamahaYXC(SmartPlugin):
     This is the main plugin class YamahaYXC to control YXC-compatible devices.
     """
 
-    PLUGIN_VERSION = '2.4.0'
+    PLUGIN_VERSION = '2.4.1'
     ALLOW_MULTIINSTANCE = False
     # one instance manages many hosts: an item change must not stop them all
     STOP_ON_ITEM_CHANGE = False
@@ -2752,11 +2752,11 @@ class YamahaYXC(SmartPlugin):
                 'browse_index': 'index',
                 'browse_playing_index': 'playing_index',
             }
-            for yamaha_cmd, field in field_map.items():
+            for yamaha_cmd, state_key in field_map.items():
                 items = global_items.get(yamaha_cmd)
-                if items and field in state:
+                if items and state_key in state:
                     for item in items:
-                        item(state[field], self.get_fullname())
+                        item(state[state_key], self.get_fullname())
 
         return state
 
@@ -2792,11 +2792,11 @@ class YamahaYXC(SmartPlugin):
                 'queue_max_line': 'max_line',
                 'queue_playing_index': 'playing_index',
             }
-            for yamaha_cmd, field in field_map.items():
+            for yamaha_cmd, state_key in field_map.items():
                 items = global_items.get(yamaha_cmd)
-                if items and field in state:
+                if items and state_key in state:
                     for item in items:
-                        item(state[field], self.get_fullname())
+                        item(state[state_key], self.get_fullname())
 
         return state
 

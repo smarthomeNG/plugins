@@ -49,7 +49,7 @@ class mieleathome(SmartPlugin):
     """
 
     PLUGIN_VERSION = (
-        '2.0.0'  # (must match the version specified in plugin.yaml), use '1.0.0' for your initial plugin Release
+        '2.0.1'  # (must match the version specified in plugin.yaml), use '1.0.0' for your initial plugin Release
     )
 
     def __init__(self, sh):
@@ -111,7 +111,7 @@ class mieleathome(SmartPlugin):
 
         # if plugin should start even without web interface
         self.init_webinterface(WebInterface)
-
+        
         return
 
     def run(self):
@@ -204,7 +204,10 @@ class mieleathome(SmartPlugin):
             'refresh_token': self.RefreshToken,
             'grant_type': 'refresh_token',
         }
-        myResult = requests.post(self.Url + '/thirdparty/token/', data=payload, headers=myHeaders)
+        try:
+            myResult = requests.post(self.Url + '/thirdparty/token/', data=payload, headers=myHeaders, timeout=self.req_timeout)
+        except Exception as e:
+            self.logger.warning(f'Error during refresh Token request: {e}')
         try:
             if myResult.status_code == 200:
                 myRespPayload = json.loads(myResult.content.decode())
@@ -458,7 +461,7 @@ class mieleathome(SmartPlugin):
             if self.has_iattr(item.conf, 'miele_command') and item():
                 deviceId = self.miele_device_by_action[item.property.path]
                 myPayload = json.loads(item.conf['miele_command'])
-
+                
                 if self.putCommand2Device(deviceId, myPayload):
                     myPayload = self._getActions4Device(deviceId)
                     if myPayload is not None:
@@ -550,7 +553,7 @@ class mieleathome(SmartPlugin):
         # device_value = ...
         #
         # # find the item(s) to update:
-        # for item in self.sh.items.find_items('...'):
+        # for item in self.sh.find_items('...'):
         #
         #     # update the item by calling item(value, caller, source=None, dest=None)
         #     # - value and caller must be specified, source and dest are optional

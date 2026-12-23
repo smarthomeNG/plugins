@@ -1,3 +1,3 @@
-apiurl|/api/entertainment/v1/player/queue?deviceSerialNumber=<serialNumber>&deviceType=<deviceType>
-description|NEW API for TuneIn
-json|{"contentToken": "music:V3lKdGRYTnBZeTkwZFc1bFNXNHZjM1JoZEdsdmJrbGtJaXdpY3prMk1UUXhJbDE4ZXlKd2NtVjJhVzkxYzFCaFoyVkpaQ0k2SWxSMWJtVkpibDlUUlVGU1EwZ2lmUT09"}
+apiurl|/api/behaviors/preview
+description|Play a TuneIn station by name, e.g. MDR JUMP; enter the station name as the value
+json|{"behaviorId": "PREVIEW", "status": "ENABLED", "sequenceJson": {"@type": "com.amazon.alexa.behaviors.model.Sequence", "startNode": {"@type": "com.amazon.alexa.behaviors.model.OpaquePayloadOperationNode", "type": "Alexa.Music.PlaySearchPhrase", "operationPayload": {"deviceType": "<deviceType>", "deviceSerialNumber": "<serialNumber>", "locale": "de-DE", "customerId": "<deviceOwnerCustomerId>", "searchPhrase": "<mValue>", "sanitizedSearchPhrase": "<mValue>", "musicProviderId": "TUNEIN"}}}}
