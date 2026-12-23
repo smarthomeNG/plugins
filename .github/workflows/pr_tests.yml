@@ -1,6 +1,22 @@
 name: PR Tests
+run-name: ${{ github.event_name == 'workflow_dispatch' && (inputs.target == 'master' && 'PR Tests manual master' || format('PR Tests manual PR {0}', inputs.pr_number)) || github.event.pull_request.title }}
 
+# Run manually from master or develop; choose master or supply a fork PR number.
 on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Source to test and analyze'
+        required: true
+        type: choice
+        default: fork_pr
+        options:
+          - fork_pr
+          - master
+      pr_number:
+        description: 'Open fork PR number (required only for fork_pr)'
+        required: false
+        type: string
   pull_request:
     branches:
       - master
@@ -9,12 +25,14 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 env:
   COVERAGE_VERSION: '7.18.0'
 
 jobs:
   test:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -34,8 +52,61 @@ jobs:
           name: sonar-pr-meta
           path: pr-meta
 
+  resolve-source:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.fork
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - name: Resolve source head
+        id: source
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        env:
+          PR_NUMBER: ${{ inputs.pr_number }}
+          TARGET: ${{ inputs.target }}
+        with:
+          script: |
+            let pr = context.payload.pull_request;
+            if (context.eventName === 'workflow_dispatch') {
+              if (!['refs/heads/master', 'refs/heads/develop'].includes(context.ref)) {
+                throw new Error('Run this workflow from master or develop.');
+              }
+              const input = process.env.PR_NUMBER || '';
+              if (process.env.TARGET === 'master') {
+                if (input) {
+                  throw new Error('Leave PR number empty when testing master.');
+                }
+                const { data: branch } = await github.rest.repos.getBranch({
+                  ...context.repo,
+                  branch: 'master',
+                });
+                if (!/^[0-9a-f]{40}$/.test(branch.commit.sha)) {
+                  throw new Error('Invalid master branch revision.');
+                }
+                core.setOutput('sha', branch.commit.sha);
+                return;
+              }
+              if (process.env.TARGET !== 'fork_pr') {
+                throw new Error('Choose fork_pr or master.');
+              }
+              if (!/^[1-9][0-9]*$/.test(input) || !Number.isSafeInteger(Number(input))) {
+                throw new Error('PR number must be a positive integer.');
+              }
+              ({ data: pr } = await github.rest.pulls.get({
+                ...context.repo,
+                pull_number: Number(input),
+              }));
+            }
+            if (!pr || pr.state !== 'open' || pr.head.repo?.fork !== true ||
+                pr.base.repo.full_name !== `${context.repo.owner}/${context.repo.repo}` ||
+                !['master', 'develop'].includes(pr.base.ref) ||
+                !/^[0-9a-f]{40}$/.test(pr.head.sha)) {
+              throw new Error('Choose an open fork PR targeting master or develop.');
+            }
+            core.setOutput('sha', pr.head.sha);
+
   coverage:
-    if: github.event.pull_request.head.repo.fork
+    needs: resolve-source
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -53,10 +124,10 @@ jobs:
           repository: smarthomeNG/smarthome
           ref: develop
           persist-credentials: false
-      - name: Checkout fork PR head
+      - name: Checkout source head
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ needs.resolve-source.outputs.sha }}
           path: plugins
           persist-credentials: false
       - name: Set up Python
@@ -89,13 +160,13 @@ jobs:
           if-no-files-found: error
 
   combine-coverage:
-    needs: coverage
+    needs: [resolve-source, coverage]
     runs-on: ubuntu-24.04
     steps:
-      - name: Checkout fork PR head
+      - name: Checkout source head
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ needs.resolve-source.outputs.sha }}
           persist-credentials: false
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -124,6 +195,6 @@ jobs:
       - name: Upload coverage for SonarQube
         uses: actions/upload-artifact@v4
         with:
-          name: sonar-python-coverage
+          name: sonar-python-coverage-${{ needs.resolve-source.outputs.sha }}
           path: ${{ runner.temp }}/sonar-coverage.xml
           if-no-files-found: error
