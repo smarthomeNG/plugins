@@ -79,7 +79,7 @@
     $(document).ready( function () {
 		$(window).trigger('datatables_defaults');
 		try {
-		    const itemtable = $('#itemtable').DataTable({
+		    $('#itemtable').DataTable({
             autoWidth: false,
             columnDefs: [
               	{ title: '', targets: [0], className: 'plus' },
@@ -92,7 +92,7 @@
           		].concat($.fn.dataTable.defaults.columnDefs)
         		});
 
-		    const currenttable = $('#currenttable').DataTable({
+		    $('#currenttable').DataTable({
             autoWidth: false,
             columnDefs: [
               	{ title: '', targets: [0], className: 'plus' },
@@ -101,7 +101,7 @@
           		].concat($.fn.dataTable.defaults.columnDefs)
         		});
 
-			const dailytable = $('#dailytable').DataTable({
+			$('#dailytable').DataTable({
             autoWidth: false,
             columnDefs: [
               	{ title: '', targets: [0], className: 'plus' },
@@ -115,7 +115,7 @@
           		].concat($.fn.dataTable.defaults.columnDefs)
         		});
 
-			const maintable = $('#maintable').DataTable( {
+			$('#maintable').DataTable( {
 			  columnDefs: [{ "targets": [2], "className": "value"}].concat($.fn.dataTable.defaults.columnDefs),
 			  });
 		}
