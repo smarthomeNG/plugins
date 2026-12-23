@@ -1,21 +1,12 @@
-name: PR Tests
-run-name: ${{ github.event_name == 'workflow_dispatch' && (inputs.target == 'master' && 'PR Tests manual master' || format('PR Tests manual PR {0}', inputs.pr_number)) || github.event.pull_request.title }}
+name: Plugin Tests
+run-name: ${{ github.event_name == 'workflow_dispatch' && (inputs.pr_number != '' && format('Plugin Tests manual PR {0}', inputs.pr_number) || 'Plugin Tests manual master') || github.event.pull_request.title }}
 
-# Run manually from master or develop; choose master or supply a PR number.
+# Run manually from master or develop; leave the PR number blank to analyze master.
 on:
   workflow_dispatch:
     inputs:
-      target:
-        description: 'Source to test and analyze'
-        required: true
-        type: choice
-        default: pr
-        options:
-          - pr
-          - fork_pr
-          - master
       pr_number:
-        description: 'Open PR number (required for pr or the legacy fork_pr option)'
+        description: 'Open PR number; leave blank to analyze master'
         required: false
         type: string
   pull_request:
@@ -32,27 +23,6 @@ env:
   COVERAGE_VERSION: '7.18.0'
 
 jobs:
-  test:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          fetch-depth: 0
-      - name: Save PR metadata
-        if: github.event.pull_request.head.repo.fork
-        run: |
-          mkdir -p pr-meta
-          printf '%s\n' "${{ github.event.pull_request.number }}" > pr-meta/pr_number
-          printf '%s\n' "${{ github.event.pull_request.head.sha }}" > pr-meta/head_sha
-          printf '%s\n' "${{ github.event.pull_request.base.ref }}" > pr-meta/base_ref
-          printf '%s\n' "${{ github.event.pull_request.head.ref }}" > pr-meta/head_ref
-      - uses: actions/upload-artifact@v4
-        if: github.event.pull_request.head.repo.fork
-        with:
-          name: sonar-pr-meta
-          path: pr-meta
-
   resolve-source:
     runs-on: ubuntu-latest
     outputs:
@@ -63,7 +33,6 @@ jobs:
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         env:
           PR_NUMBER: ${{ inputs.pr_number }}
-          TARGET: ${{ inputs.target }}
         with:
           script: |
             let pr = context.payload.pull_request;
@@ -72,10 +41,7 @@ jobs:
                 throw new Error('Run this workflow from master or develop.');
               }
               const input = process.env.PR_NUMBER || '';
-              if (process.env.TARGET === 'master') {
-                if (input) {
-                  throw new Error('Leave PR number empty when testing master.');
-                }
+              if (!input) {
                 const { data: branch } = await github.rest.repos.getBranch({
                   ...context.repo,
                   branch: 'master',
@@ -85,9 +51,6 @@ jobs:
                 }
                 core.setOutput('sha', branch.commit.sha);
                 return;
-              }
-              if (!['pr', 'fork_pr'].includes(process.env.TARGET)) {
-                throw new Error('Choose pr or master.');
               }
               if (!/^[1-9][0-9]*$/.test(input) || !Number.isSafeInteger(Number(input))) {
                 throw new Error('PR number must be a positive integer.');
