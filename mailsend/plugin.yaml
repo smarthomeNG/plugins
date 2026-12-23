@@ -12,7 +12,7 @@ plugin:
 #    documentation: https://github.com/smarthomeNG/smarthome/wiki/CLI-Plugin        # url of documentation (wiki) page
 #    support: https://knx-user-forum.de/forum/supportforen/smarthome-py
 
-    version: 1.4.2                 # Plugin version
+    version: 1.4.3                 # Plugin version
     sh_minversion: '1.4'             # minimum shNG version to use this plugin
 #    sh_maxversion:                 # maximum shNG version to use this plugin (leave empty if latest)
     multi_instance: True           # plugin supports multi instance
@@ -76,8 +76,8 @@ plugin_functions:
     send:
         type: foo
         description:
-            de: "Diese Funktion versendet eine eMail - Beispiel: sh.mail('admin@smart.home', 'Testmail', 'Mailtext und Betreff können UTF-8 kodierten Text enthalten')"
-            en: "This function sends an email - Example: sh.mail('admin@smart.home', 'Testmail', 'Subject and mail body can contain UTF-8 encoded text')"
+            de: "Diese Funktion versendet eine eMail - Beispiel: sh.plugins.mail('admin@smart.home', 'Testmail', 'Mailtext und Betreff können UTF-8 kodierten Text enthalten')"
+            en: "This function sends an email - Example: sh.plugins.mail('admin@smart.home', 'Testmail', 'Subject and mail body can contain UTF-8 encoded text')"
         parameters:
             to:
                 type: str

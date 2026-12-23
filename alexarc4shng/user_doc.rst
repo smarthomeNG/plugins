@@ -262,7 +262,7 @@ Beispiellogik, um Items mit Listeninformationen (Todo, Shopping) zu füllen
     from datetime import datetime
 
     # get the Todo-List
-    myList=sh.AlexaRc4shNG.get_list('TO_DO')
+    myList=sh.plugins.AlexaRc4shNG.get_list('TO_DO')
     for entry in myList:
       if entry['completed'] == True:
         entry['icon'] = 'control_clear'
@@ -274,7 +274,7 @@ Beispiellogik, um Items mit Listeninformationen (Todo, Shopping) zu füllen
     sh.Alexa_Lists.list.todo(myList)
 
     # get the shopping-List
-    myList=sh.AlexaRc4shNG.get_list('SHOPPING_LIST')
+    myList=sh.plugins.AlexaRc4shNG.get_list('SHOPPING_LIST')
     for entry in myList:
       if entry['completed'] == True:
         entry['icon'] = 'control_clear'
@@ -561,7 +561,7 @@ Für gerundete Werte kann eine Logik die Ansage direkt zusammensetzen:
         f'Die Photovoltaik erzeugt aktuell {power:.0f} Watt. '
         f'Heute wurden {energy} Kilowattstunden erzeugt.'
     )
-    status = sh.alexarc4shng.send_cmd('EchoKueche', 'Text2Speech', text)
+    status = sh.plugins.alexarc4shng.send_cmd('EchoKueche', 'Text2Speech', text)
     if status is None or not 200 <= status < 300:
         logger.error('PV-Ansage fehlgeschlagen: HTTP %s; siehe Kommunikationsprotokoll', status)
 

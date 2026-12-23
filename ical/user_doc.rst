@@ -66,14 +66,14 @@ Beispiel
 	# a) Local file
 	dir = sh.get_basedir()
     calendarfile = '{}/var/ical/holidays.ics'.format(dir)
-    holidays = sh.ical(calendarfile)
+    holidays = sh.plugins.ical(calendarfile)
 
     # b) Reference a calendar defined in the etc/plugin.yaml. Query tomorrow
 	# The second found entry for an event should be considered.
-	holidays = sh.ical('holidays', delta=0, offset=1, prio=2)
+	holidays = sh.plugins.ical('holidays', delta=0, offset=1, prio=2)
 
     # c) http(s) file, disabled https verification.
-	holidays = sh.ical('https://cal.server/holidays.ics', verify=false)
+	holidays = sh.plugins.ical('https://cal.server/holidays.ics', verify=false)
 
     # Test if there is an entry for today or not.
 	if today in holidays:

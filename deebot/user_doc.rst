@@ -233,7 +233,7 @@ Bei mehreren Robotern (eine Plugin-Instanz je Roboter) lautet das Attribut ``dee
 Plugin-Funktion
 ===============
 
-``sh.deebot.clean_rooms(rooms, count=1)``
+``sh.plugins.deebot.clean_rooms(rooms, count=1)``
     Reinigt die Räume mit den angegebenen IDs (siehe Item ``rooms``) in ``count`` Durchgängen; das Item
     ``cmd_clean_rooms`` reinigt immer genau einmal. Liefert ``False``, wenn das Plugin nicht läuft; Fehler beim
     Senden landen im Log.

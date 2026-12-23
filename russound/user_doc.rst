@@ -85,4 +85,4 @@ Beispiele
 
 Die Kommunikation mit dem Russound-Gerät kann aus Logiken heraus über die Funktionen
 **suspend()**/**activate()** unterbrochen und wieder gestartet werden (Instanzname entsprechend der
-eigenen Konfiguration, z.B. ``sh.russound.suspend()``); siehe :doc:`/plugins_doc/config/russound`.
+eigenen Konfiguration, z.B. ``sh.plugins.russound.suspend()``); siehe :doc:`/plugins_doc/config/russound`.

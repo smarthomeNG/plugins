@@ -296,10 +296,10 @@ aufgerufen werden:
     Autorisiert den in **hue_user** konfigurierten Benutzer an der angegebenen Bridge. Der
     Link-Button auf der Bridge muss vorher gedrückt werden::
 
-        sh.hue.authorizeuser('0')
+        sh.plugins.hue.authorizeuser('0')
 
 **get_config(hue_bridge_id='0')**
     Schreibt die auf der Bridge gespeicherten Szenen und Gruppen in den Log (Level warning) und
     gibt die Gruppen der angegebenen Bridge zurück::
 
-        sh.hue.get_config('0')
+        sh.plugins.hue.get_config('0')

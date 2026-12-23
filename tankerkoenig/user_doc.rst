@@ -45,7 +45,7 @@ Günstigste Tankstelle im Umkreis ermitteln und in Items schreiben:
 
 .. code:: python
 
-    cheapest = sh.tankerkoenig.get_petrol_stations(sh._lat, sh._lon, 'diesel', 'price', rad='10')
+    cheapest = sh.plugins.tankerkoenig.get_petrol_stations(sh._lat, sh._lon, 'diesel', 'price', rad='10')
     sh.petrol_station.cheapest.name(cheapest[0]['name'])
     sh.petrol_station.cheapest.isOpen(cheapest[0]['isOpen'])
     sh.petrol_station.cheapest.price(cheapest[0]['price'])
@@ -54,7 +54,7 @@ Daten einer bekannten, per ID referenzierten Tankstelle abrufen:
 
 .. code:: python
 
-    detail = sh.tankerkoenig.get_petrol_station_detail(sh.petrol_station.DemoBavariaPetrol.conf['tankerkoenig_id'])
+    detail = sh.plugins.tankerkoenig.get_petrol_station_detail(sh.petrol_station.DemoBavariaPetrol.conf['tankerkoenig_id'])
     sh.petrol_station.DemoBavariaPetrol.name(detail['name'])
     sh.petrol_station.DemoBavariaPetrol.isOpen(detail['isOpen'])
     sh.petrol_station.DemoBavariaPetrol.diesel(detail['diesel'])

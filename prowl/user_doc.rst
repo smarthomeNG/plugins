@@ -76,6 +76,6 @@ Beispiele
 
 ..code: yaml
 
-	sh.notify('Intrusion', 'Living room window broken', 2, 'http://yourvisu.com/')
+	sh.plugins.notify('Intrusion', 'Living room window broken', 2, 'http://yourvisu.com/')
 
-	sh.notify('Tumbler', 'finished', apikey='qwerqwer')
+	sh.plugins.notify('Tumbler', 'finished', apikey='qwerqwer')

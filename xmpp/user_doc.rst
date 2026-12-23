@@ -24,7 +24,7 @@ beschrieben.
 Nachrichten werden aus Logiken heraus über die Funktion **send()** verschickt, siehe
 :doc:`/plugins_doc/config/xmpp`::
 
-    sh.xmpp.send("skender@somexmppserver.me", "ALARM: Triggered, Danger.", 'chat')
+    sh.plugins.xmpp.send("skender@somexmppserver.me", "ALARM: Triggered, Danger.", 'chat')
 
 XMPP als Logging-Handler
 =========================

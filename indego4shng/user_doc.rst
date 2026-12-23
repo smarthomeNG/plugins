@@ -166,7 +166,7 @@ Beispiel, das Status- und Alarmwechsel per Sprachausgabe über ein anderes Plugi
                 text = 'Achtung der Indego benötigt Wartung'
 
         if text != '':
-            sh.alexarc4shng.send_cmd('Kueche', 'Text2Speech', text)
+            sh.plugins.alexarc4shng.send_cmd('Kueche', 'Text2Speech', text)
     except Exception:
         pass
 
@@ -183,9 +183,9 @@ Ladestation zu schicken oder beim Verlassen des Hauses zu starten:
     #!/usr/bin/env python3
     # indego_rc.py
 
-    sh.Indego4shNG.send_command('{"state":"returnToDock"}', 'Logic')
-    #sh.Indego4shNG.send_command('{"state":"mow"}', 'Logic')
-    #sh.Indego4shNG.send_command('{"state":"pause"}', 'Logic')
+    sh.plugins.Indego4shNG.send_command('{"state":"returnToDock"}', 'Logic')
+    #sh.plugins.Indego4shNG.send_command('{"state":"mow"}', 'Logic')
+    #sh.plugins.Indego4shNG.send_command('{"state":"pause"}', 'Logic')
 
 
 Gartenkarte "pimpen"

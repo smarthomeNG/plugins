@@ -138,7 +138,7 @@ den Metadaten der plugin.yaml erzeugt wurde (siehe oben).
 call(source, dest, context, callerid=None)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``sh.ast.call('SIP/200', '240', 'door')`` 
+``sh.plugins.ast.call('SIP/200', '240', 'door')`` 
 würde einen Anruf von der SIP extension ``200`` zur extention ``240`` starten mit dem ``door`` context.
 Optional kann eine callerid mit angegeben werden
 
@@ -146,22 +146,22 @@ Optional kann eine callerid mit angegeben werden
 db_write(key, value)
 ~~~~~~~~~~~~~~~~~~~~
 
-``sh.ast.db_write('dnd/office', 1)``  würde den Asterisk Datenbank Eintrag ``dnd/office`` auf ``1`` setzen
+``sh.plugins.ast.db_write('dnd/office', 1)``  würde den Asterisk Datenbank Eintrag ``dnd/office`` auf ``1`` setzen
 
 db_read(key)
 ~~~~~~~~~~~~
 
-``dnd = sh.ast.db_read('dnd/office')`` würde ``dnd`` auf den Wert des Asterisk Datenbank Eintrages ``dnd/office`` setzen.
+``dnd = sh.plugins.ast.db_read('dnd/office')`` würde ``dnd`` auf den Wert des Asterisk Datenbank Eintrages ``dnd/office`` setzen.
 
 mailbox_count(mailbox, context='default')
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``mbc = sh.ast.mailbox_count('2222')`` würde ``mbc`` auf ein Wertetupel ``(old_messages, new_messages)`` setzen.
+``mbc = sh.plugins.ast.mailbox_count('2222')`` würde ``mbc`` auf ein Wertetupel ``(old_messages, new_messages)`` setzen.
 
 hangup(device)
 ~~~~~~~~~~~~~~
 
-``sh.ast.hangup('30')`` would close all connections from or to the device ``30``.
+``sh.plugins.ast.hangup('30')`` would close all connections from or to the device ``30``.
 
 
 ..  todo ist noch die Implementation des

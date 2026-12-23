@@ -28,7 +28,7 @@ Die Informationen zur Konfiguration des Plugins sind unter :doc:`/plugins_doc/co
 
 Für mehrere Slack-Workspaces oder mehrere Token wird das Plugin mehrfach instanziiert, jeweils mit
 eigenem **instance**-Namen und eigenem **token**. Nachrichten werden dann über die jeweilige
-Instanz verschickt, z.B. ``sh.SlackInstance_1.notify(...)`` bzw. ``sh.SlackInstance_2.notify(...)``.
+Instanz verschickt, z.B. ``sh.plugins.SlackInstance_1.notify(...)`` bzw. ``sh.plugins.SlackInstance_2.notify(...)``.
 
 Die vom Plugin bereitgestellte Funktion **notify()** ist unter :doc:`/plugins_doc/config/slack`
 beschrieben. Zur Formatierung von Nachrichten (fett, unterstrichen, Links, Emojis, mehrzeilig)

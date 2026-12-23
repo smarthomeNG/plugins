@@ -92,9 +92,9 @@ Der Parameter **c** ist die ID des Controllers, also derselbe Wert, der auch bei
 
 ::
 
-    sh.rtr.boost(1)
-    sh.rtr.drop(2, sh.shtime.now() + datetime.timedelta(hours=3))
-    sh.rtr.default(1)
+    sh.plugins.rtr.boost(1)
+    sh.plugins.rtr.drop(2, sh.shtime.now() + datetime.timedelta(hours=3))
+    sh.plugins.rtr.default(1)
 
 Ein laufender Timer übersteht einen Neustart von SmartHomeNG, da sein Endzeitpunkt in
 einer Datei unterhalb von ``var/rtr/timer/`` gespeichert und beim Start wiederhergestellt

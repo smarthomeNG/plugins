@@ -119,13 +119,13 @@ Bitte die Dokumentation lesen, die aus den Metadaten der ``plugin.yaml`` erzeugt
 
 Beispiele zur Nutzung der Zeitfunktionen:
 
-``sh.knx.send_time('1/1/1', '1/1/2')``
+``sh.plugins.knx.send_time('1/1/1', '1/1/2')``
    Die Zeit senden an ``1/1/1`` und das Datum an ``1/1/2``
 
-``sh.knx.send_time('1/1/1')``
+``sh.plugins.knx.send_time('1/1/1')``
    Nur die Zeit an ``1/1/1`` senden
 
-``sh.knx.send_time(data_ga='1/1/2')``
+``sh.plugins.knx.send_time(data_ga='1/1/2')``
    Nur das Datum an ``1/1/2`` senden
 
 Alternativ zu diesen Funktionen kann auch das Plugin Attribut ``send_time`` genutzt werden.

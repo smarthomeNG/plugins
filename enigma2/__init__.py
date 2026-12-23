@@ -134,7 +134,7 @@ class Enigma2(SmartPlugin):
     """
 
     ALLOW_MULTIINSTANCE = True
-    PLUGIN_VERSION = '1.4.13'
+    PLUGIN_VERSION = '1.4.14'
 
     _url_suffix_map = dict(
         [

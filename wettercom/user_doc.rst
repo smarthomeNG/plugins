@@ -59,7 +59,7 @@ aus einer Logik heraus aufgerufen werden, z.B. alle 900 Sekunden::
 Die Logik kann die zurückgegebenen Werte anschließend den Feldern des **wetter**-Structs zuweisen,
 hier am Beispiel des heutigen Vormittags (**frueh**)::
 
-    forecast = sh.wettercom.forecast('CITYCODE')
+    forecast = sh.plugins.wettercom.forecast('CITYCODE')
     werte = forecast[zeitpunkt]
 
     frame = sh.wetter.vorhersage.heute.frueh

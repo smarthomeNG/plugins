@@ -55,13 +55,13 @@ Logikbeispiele
 .. code-block:: python
 
    if (sh.your.item() == 1):
-       sh.join.send(smsnumber="0123456789", smstext="Hello World") # Senden einer SMS ans Zielgerät
+       sh.plugins.join.send(smsnumber="0123456789", smstext="Hello World") # Senden einer SMS ans Zielgerät
 
    if (sh.your.item() == 1):
-       sh.join.send(title="01234567892", text="Hello World") # Schicken einer Benachrichtung ans Mobilgerät
+       sh.plugins.join.send(title="01234567892", text="Hello World") # Schicken einer Benachrichtung ans Mobilgerät
 
    if (sh.your.item() == 1):
-       sh.join.send(find="true") # Finden von Geräten
+       sh.plugins.join.send(find="true") # Finden von Geräten
 
 Web Interface
 =============

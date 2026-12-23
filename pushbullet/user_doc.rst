@@ -34,12 +34,12 @@ Die Funktionen **note()**, **link()**, **address()**, **list()** und **file()** 
 unter :doc:`/plugins_doc/config/pushbullet` beschrieben und können aus Logiken heraus aufgerufen
 werden, z.B.::
 
-    sh.pushbullet.note("Note to myself.", "Call my mother.")
+    sh.plugins.pushbullet.note("Note to myself.", "Call my mother.")
 
 Zusätzlich steht die Funktion **delete()** zur Verfügung, mit der ein zuvor verschickter Push
 wieder gelöscht werden kann::
 
-    sh.pushbullet.delete(pushid, apikey=None)
+    sh.plugins.pushbullet.delete(pushid, apikey=None)
 
 **pushid**
     ID des zu löschenden Push. Wird beim Versand von den anderen Funktionen im Ergebnis-Objekt
@@ -50,5 +50,5 @@ wieder gelöscht werden kann::
 
 Beispiel::
 
-    result = sh.pushbullet.note("Note to myself.", "Call my mother.")
-    sh.pushbullet.delete(result['iden'])
+    result = sh.plugins.pushbullet.note("Note to myself.", "Call my mother.")
+    sh.plugins.pushbullet.delete(result['iden'])

@@ -208,4 +208,4 @@ udp(host, port, data)
 Um per UDP Protokoll ein Datenpaket mit dem Inhalt ``Einschalten!``
 an die IP ``192.168.0.5`` und Port ``9999`` zu senden, kann man folgende Anweisung nutzen:
 
-``sh.nw.udp('192.168.0.5', 9999, 'Einschalten!')``
+``sh.plugins.nw.udp('192.168.0.5', 9999, 'Einschalten!')``

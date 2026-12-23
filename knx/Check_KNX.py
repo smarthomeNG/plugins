@@ -60,7 +60,7 @@ if os.path.isfile(esf):
 
     out = "ESF aus ETS enthält {} Gruppenadressen".format(len(ets_ga))+nl+nl
 
-    stats_ga = sh.knx.get_stats_ga()
+    stats_ga = sh.plugins.knx.get_stats_ga()
     out += nl+nl+"Vom KNX wurden seit Start von SmartHomeNG bis jetzt {} Gruppenadressen gemeldet".format(len(stats_ga))+nl+nl
     od = collections.OrderedDict(sorted(stats_ga.items()))
     if len(od):
@@ -84,7 +84,7 @@ if os.path.isfile(esf):
         response = response if response else ''
         out += "{2:>9}{0}{3:>5}{0}{4:>5}{0}{5:>8}{0}{6}{1}".format(sep, nl, ga, read, write, response, name)
 
-    stats_pa = sh.knx.get_stats_pa()
+    stats_pa = sh.plugins.knx.get_stats_pa()
     od = collections.OrderedDict(sorted(stats_pa.items()))
     if len(od):
         out += nl+nl
@@ -101,7 +101,7 @@ if os.path.isfile(esf):
         response = response if response else ''
         out +="{2:>9}{0}{3:>5}{0}{4:>5}{0}{5:>8}{1}".format(sep, nl, pa, read, write, response)
 
-    residual_ga = sh.knx.get_unsatisfied_cache_read_ga()
+    residual_ga = sh.plugins.knx.get_unsatisfied_cache_read_ga()
     if len(residual_ga)>0:
         out += nl+nl+"Folgende {0} Gruppenadressen wurden bisher NICHT aus dem Cache gelesen:".format(len(residual_ga))+nl
         out += "="*70+nl

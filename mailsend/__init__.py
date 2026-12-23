@@ -36,7 +36,7 @@ from lib.item import Items
 
 
 class SMTP(SmartPlugin):
-    PLUGIN_VERSION = '1.4.2'
+    PLUGIN_VERSION = '1.4.3'
 
     def __init__(self, sh):
         # Call init code of parent class (SmartPlugin)

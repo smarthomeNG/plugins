@@ -242,7 +242,7 @@ das Item mit ``traffic_value: error``.
 
 .. code-block:: python
 
-    route = sh.traffic.get_route_info('49.4520, 11.0767', 'Hauptmarkt 1, Nürnberg')
+    route = sh.plugins.traffic.get_route_info('49.4520, 11.0767', 'Hauptmarkt 1, Nürnberg')
     if route:
         sh.verkehr.reisezeit(route.get('duration_in_traffic', route['duration']))
 

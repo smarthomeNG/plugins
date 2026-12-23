@@ -12,7 +12,7 @@ plugin:
     keywords: telnet cli command line interface remote control
     documentation: ''
 
-    version: 1.8.3                 # Plugin version
+    version: 1.8.4                 # Plugin version
     sh_minversion: '1.9.0'           # minimum shNG version to use this plugin
     # sh_maxversion:               # maximum shNG version to use this plugin (leave empty if latest)
     multi_instance: true           # plugin supports multi instance
@@ -66,8 +66,8 @@ plugin_functions:
     add_command:
         type: void
         description:
-            de: "sh.cli.commands.add_command(command, function, group, usage)"
-            en: "sh.cli.commands.add_command(command, function, group, usage)"
+            de: "sh.plugins.cli.commands.add_command(command, function, group, usage)"
+            en: "sh.plugins.cli.commands.add_command(command, function, group, usage)"
         parameters:
             command:
                 type: str
@@ -94,8 +94,8 @@ plugin_functions:
     remove_command:
         type: bool
         description:
-            de: "sh.cli.commands.remove_command(command)"
-            en: "sh.cli.commands.remove_command(command)"
+            de: "sh.plugins.cli.commands.remove_command(command)"
+            en: "sh.plugins.cli.commands.remove_command(command)"
         parameters:
             command:
                 type: str

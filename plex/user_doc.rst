@@ -24,5 +24,5 @@ Port auf diesem Client fest.
 
 Alle Items mit gesetztem **plex_host** werden bei jedem Aufruf von **notify()** gleichzeitig
 benachrichtigt; eine gezielte Auswahl einzelner Clients je Aufruf ist nicht möglich. Die Funktion
-**notify()** wird aus Logiken heraus aufgerufen (z.B. ``sh.plex.notify(title, message, image)``)
+**notify()** wird aus Logiken heraus aufgerufen (z.B. ``sh.plugins.plex.notify(title, message, image)``)
 und ist mit ihren Parametern unter :doc:`/plugins_doc/config/plex` beschrieben.

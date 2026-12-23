@@ -157,11 +157,11 @@ Beispielhafte Zuweisung in einer Logik:
 
     # Start.py Logik, ist mit in der logics.yaml mit ``crontab: init`` eingetragen
     def sabotagealarm(ibutton_id, item):
-        sh.notify("iButton-Alert","Jemand nutzt einen unbekannten iButton ({0}) am 1-Wire Busmaster {1}".format(ibutton_id, item))
+        sh.plugins.notify("iButton-Alert","Jemand nutzt einen unbekannten iButton ({0}) am 1-Wire Busmaster {1}".format(ibutton_id, item))
         # sh.take_picture()
         # ...
 
-    sh.ow.ibutton_hook = sabotagealarm
+    sh.plugins.ow.ibutton_hook = sabotagealarm
 
 |
 

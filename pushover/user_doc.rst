@@ -25,27 +25,27 @@ Die Informationen zur Konfiguration des Plugins sind unter :doc:`/plugins_doc/co
 Verwendung
 ==========
 
-Nachrichten werden aus Logiken heraus über die Funktion **sh.po()** verschickt (Instanzname
+Nachrichten werden aus Logiken heraus über die Funktion **sh.plugins.po()** verschickt (Instanzname
 entsprechend der eigenen Konfiguration)::
 
-    sh.po(title, message, priority, retry, expire, ttl, sound, url, url_title, device, userKey, apiKey)
+    sh.plugins.po(title, message, priority, retry, expire, ttl, sound, url, url_title, device, userKey, apiKey)
 
 Nur **message** ist zwingend erforderlich, alle anderen Parameter sind optional::
 
     # Einfache Nachricht ohne Titel
-    sh.po(None, "Dies ist eine Testnachricht.")
+    sh.plugins.po(None, "Dies ist eine Testnachricht.")
 
     # Nachricht mit Titel
-    sh.po("Einfacher Test", "Dies ist eine Testnachricht.")
+    sh.plugins.po("Einfacher Test", "Dies ist eine Testnachricht.")
 
     # Nachricht mit hoher Priorität
-    sh.po("Warnung", "Die Tür ist nicht verschlossen!", 1)
+    sh.plugins.po("Warnung", "Die Tür ist nicht verschlossen!", 1)
 
     # Nachricht an ein bestimmtes Gerät
-    sh.po("Einfacher Test", "Dies ist eine Testnachricht", device="e6653")
+    sh.plugins.po("Einfacher Test", "Dies ist eine Testnachricht", device="e6653")
 
     # Nachricht mit angehängtem Bild (z.B. Kamera-Snapshot)
-    sh.po(title="Einfacher Test", message="Dies ist eine Testnachricht", attachment="/tmp/snapshot.jpg")
+    sh.plugins.po(title="Einfacher Test", message="Dies ist eine Testnachricht", attachment="/tmp/snapshot.jpg")
 
 Parameter
 ---------

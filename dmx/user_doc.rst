@@ -89,7 +89,7 @@ send(Kanal, Wert)
 Sendet den Wert an den angegebenen DMX-Kanal. Der Wert kann im Bereich von ``0`` bis ``255`` liegen.
 
 Beispiel:
-``sh.dmx.send(12, 255)`` sendet den Wert ``255`` an den Kanal ``12``
+``sh.plugins.dmx.send(12, 255)`` sendet den Wert ``255`` an den Kanal ``12``
 
 .. _NanoDMX: http://www.dmx4all.de/
 .. _DMXking: http://www.dmxking.com

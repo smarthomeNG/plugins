@@ -372,7 +372,7 @@ Echo-Gerät das passende Item:
     #!/usr/bin/env python3
     # last_alexa.py
 
-    myAlexa = sh.alexarc4shng.get_last_alexa()
+    myAlexa = sh.plugins.alexarc4shng.get_last_alexa()
     if myAlexa is not None:
         triggeredItem = trigger['source']
         triggerValue = trigger['value']

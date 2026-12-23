@@ -13,7 +13,7 @@ plugin:
     support: https://knx-user-forum.de/forum/supportforen/smarthome-py/1552531-support-thread-zum-knx-plugin
 
     sh_minversion: '2.0.0'                # minimum shNG version to use this plugin
-    version: 2.0.0                 # Plugin version
+    version: 2.0.1                 # Plugin version
 #    sh_maxversion:                # maximum shNG version to use this plugin (leave empty if latest)
     multi_instance: true           # plugin supports multi instance
     restartable: true
@@ -422,8 +422,8 @@ plugin_functions:
     encode:
         type: foo
         description:
-            de: "Diese Funktion codiert Ihre Daten entsprechend dem angegebenen Datenpunkt - Beispiel: data = sh.knx.encode(data, 9)"
-            en: "This function encodes your data according to the specified datapoint - Example: data = sh.knx.encode(data, 9)"
+            de: "Diese Funktion codiert Ihre Daten entsprechend dem angegebenen Datenpunkt - Beispiel: data = sh.plugins.knx.encode(data, 9)"
+            en: "This function encodes your data according to the specified datapoint - Example: data = sh.plugins.knx.encode(data, 9)"
         parameters:
             data:
                 type: foo
@@ -439,8 +439,8 @@ plugin_functions:
     groupwrite:
         type: foo
         description:
-            de: "Mit dieser Funktion könnten Sie die Daten an die angegebene Gruppenadresse senden - Beispiel: sh.knx.groupwrite('1/1/10', 10.3, '9')"
-            en: "With this function you could send the data to the specified group address - Example: sh.knx.groupwrite('1/1/10', 10.3, '9')"
+            de: "Mit dieser Funktion könnten Sie die Daten an die angegebene Gruppenadresse senden - Beispiel: sh.plugins.knx.groupwrite('1/1/10', 10.3, '9')"
+            en: "With this function you could send the data to the specified group address - Example: sh.plugins.knx.groupwrite('1/1/10', 10.3, '9')"
         parameters:
             ga:
                 type: knx_ga
@@ -591,8 +591,8 @@ plugin_functions:
     send_time:
         type: foo
         description:
-            de: "Diese Funktion sendet die aktuelle Uhrzeit und/oder das aktuelle Datum an die angegebene Gruppenadresse. Hinweis: Anstelle dieser Funktion können Sie das Plugin-Attribut 'send_time' wie oben beschrieben verwenden - Beispiele: sh.knx.send_time('1/1/1', '1/1/2') # sendet die Zeit zu 1/1/1 und das Datum zu 1/1/2; sh.knx.send_time('1/1/1') # sendet nur die Zeit zu 1/1/1; sh.knx.send_time(data_ga='1/1/2') # Sendet nur das Datum zu 1/1/2"
-            en: "This function sends the current time and/or date to the specified group address. Hint: instead of this function you could use the plugin attribute 'send_time' as described above - Examples: sh.knx.send_time('1/1/1', '1/1/2') # send the time to 1/1/1 and the date to 1/1/2; sh.knx.send_time('1/1/1') # only send the time to 1/1/1; sh.knx.send_time(data_ga='1/1/2') # only send the date to 1/1/2"
+            de: "Diese Funktion sendet die aktuelle Uhrzeit und/oder das aktuelle Datum an die angegebene Gruppenadresse. Hinweis: Anstelle dieser Funktion können Sie das Plugin-Attribut 'send_time' wie oben beschrieben verwenden - Beispiele: sh.plugins.knx.send_time('1/1/1', '1/1/2') # sendet die Zeit zu 1/1/1 und das Datum zu 1/1/2; sh.plugins.knx.send_time('1/1/1') # sendet nur die Zeit zu 1/1/1; sh.plugins.knx.send_time(data_ga='1/1/2') # Sendet nur das Datum zu 1/1/2"
+            en: "This function sends the current time and/or date to the specified group address. Hint: instead of this function you could use the plugin attribute 'send_time' as described above - Examples: sh.plugins.knx.send_time('1/1/1', '1/1/2') # send the time to 1/1/1 and the date to 1/1/2; sh.plugins.knx.send_time('1/1/1') # only send the time to 1/1/1; sh.plugins.knx.send_time(data_ga='1/1/2') # only send the date to 1/1/2"
         parameters:
             time_ga:
                 type: knx_ga

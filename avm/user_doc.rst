@@ -520,7 +520,7 @@ Gib den Namen des Telefons zurück, das aktuell als 'call origin' gesetzt ist.
 
 .. code-block:: python
 
-    phone_name = sh.fritzbox_7490.get_call_origin()
+    phone_name = sh.plugins.fritzbox_7490.get_call_origin()
 
 
 CURL for this function:
@@ -565,9 +565,9 @@ Beispiel einer Logik, die die Host von 3 verbundenen Geräten in eine Liste zusa
 
 .. code-block:: python
 
-    hosts = sh.fritzbox_7490.get_hosts(True)
-    hosts_300 = sh.wlan_repeater_300.get_hosts(True)
-    hosts_1750 = sh.wlan_repeater_1750.get_hosts(True)
+    hosts = sh.plugins.fritzbox_7490.get_hosts(True)
+    hosts_300 = sh.plugins.wlan_repeater_300.get_hosts(True)
+    hosts_1750 = sh.plugins.wlan_repeater_1750.get_hosts(True)
 
     for host_300 in hosts_300:
         new = True
@@ -632,14 +632,14 @@ Das folgende Beispiel liefert alle Informationen zu den aktiven Hosts zurück:
 
 .. code-block:: python
 
-    hosts = sh.fritzbox_7490.get_hosts_list(filter_dict={'Active': True})
+    hosts = sh.plugins.fritzbox_7490.get_hosts_list(filter_dict={'Active': True})
 
 
 Das folgende Beispiel liefer alle Informationen zu den aktiven Hosts zurück, bei den ein Update vorliegt:
 
 .. code-block:: python
 
-    hosts = sh.fritzbox_7490.get_hosts_list(filter_dict={'Active': True, 'UpdateAvailable': True})
+    hosts = sh.plugins.fritzbox_7490.get_hosts_list(filter_dict={'Active': True, 'UpdateAvailable': True})
 
 
 Des Weiteren können über den Parameter "identifier_list" die Identifier des Hosts festgelegt werden, die zurückgegeben werden sollen.
@@ -649,7 +649,7 @@ Das folgende Beispiel liefer 'IPAddress' und 'MACAddress' zu den aktiven Hosts z
 
 .. code-block:: python
 
-    hosts = sh.fritzbox_7490.get_hosts_list(identifier_list=['ipaddress', 'macaddress'], filter_dict={'Active': True, 'UpdateAvailable': True})
+    hosts = sh.plugins.fritzbox_7490.get_hosts_list(identifier_list=['ipaddress', 'macaddress'], filter_dict={'Active': True, 'UpdateAvailable': True})
 
 
 get_phone_name
@@ -658,7 +658,7 @@ Gibt den Namen eines Telefons an einem Index zurück. Der zurückgegebene Wert k
 
 .. code-block:: python
 
-    phone_name = sh.fb1.get_phone_name(1)
+    phone_name = sh.plugins.fb1.get_phone_name(1)
 
 
 get_phone_numbers_by_name(name)
@@ -667,7 +667,7 @@ Durchsucht das Telefonbuch mit einem Namen nach nach Kontakten und liefert die z
 
 .. code-block:: python
 
-    result_numbers = sh.fritzbox_7490.get_phone_numbers_by_name('Mustermann')
+    result_numbers = sh.plugins.fritzbox_7490.get_phone_numbers_by_name('Mustermann')
     result_string = ''
     keys = {'work': 'Geschäftlich', 'home': 'Privat', 'mobile': 'Mobil', 'fax_work': 'Fax', 'intern': 'Intern'}
     for contact in result_numbers:
@@ -713,7 +713,7 @@ Verbindung mit dem Telefon".
 
 .. code-block:: python
 
-    sh.fb1.set_call_origin("<phone_name>")
+    sh.plugins.fb1.set_call_origin("<phone_name>")
 
 
 start_call
@@ -722,8 +722,8 @@ Startet einen Anruf an eine übergebene Telefonnummer (intern oder extern).
 
 .. code-block:: python
 
-    sh.fb1.start_call('0891234567')
-    sh.fb1.start_call('**9')
+    sh.plugins.fb1.start_call('0891234567')
+    sh.plugins.fb1.start_call('**9')
 
 
 wol(mac_address)

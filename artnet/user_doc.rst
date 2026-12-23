@@ -77,11 +77,11 @@ siehe oben
 
 b) einzelnen Wert senden
 
-``sh.artnet1(<DMX_CHAN>, <DMX_VALUE>)``
+``sh.plugins.artnet1(<DMX_CHAN>, <DMX_VALUE>)``
 
 Setzt DMX_CHAN auf den Wert DMX_VALUE.
 
-Beispiel: ``sh.artnet1(12,255)``
+Beispiel: ``sh.plugins.artnet1(12,255)``
 Wenn die Kanäle 1-11 bereits gesetzt sind,
 werden sie nicht geändert. Wenn die Kanäle 1-11 noch nicht gesetzt sind, werden sie
 auf den Wert 0 gesetzt. Dies ist notwendig, weil man bei einem DMX-Bus nicht nur einen
@@ -90,9 +90,9 @@ Werte einstellen.
 
 c) Liste von Werten ab einem bestimmten Kanal senden
 
-``sh.artnet1(<DMX_CHAN>, <DMX_VALUE_LIST>)``
+``sh.plugins.artnet1(<DMX_CHAN>, <DMX_VALUE_LIST>)``
 
-Beispiel: ``sh.artnet1(10,[0,33,44,55,99])``
+Beispiel: ``sh.plugins.artnet1(10,[0,33,44,55,99])``
 Wenn die Kanäle 1-9 bereits eingestellt sind, werden sie nicht geändert.
 Wenn die Kanäle 1-9 noch nicht gesetzt sind, wird der
 auf den Wert 0 gesetzt werden. Dies ist notwendig, weil man auf einem DMX-Bus nicht
@@ -101,11 +101,11 @@ mit der Einstellung der Werte. Die Werte in eckigen Klammern werden an die Kanä
 
 d) Liste von Werten setzen
 
-``sh.artnet1(<DMX_VALUE_LIST>)``
+``sh.plugins.artnet1(<DMX_VALUE_LIST>)``
 
 Sendet an den DMX Bus beginnend mit Kanal 1, prinzipiell äquivalent mit Variante c.
 
-Beispiel: ``sh.artnet1([0,33,44,55,99])``
+Beispiel: ``sh.plugins.artnet1([0,33,44,55,99])``
 Die Werte in eckigen Klammern werden auf den Kanal (1-5) geschrieben
 
 Web Interface
