@@ -428,7 +428,7 @@ Zeitverhalten und Fehler
   Sekunden.
 * Antwortet eine Unit nicht, oder meldet das Gateway, dass es sie nicht erreicht (Code 10, 11),
   wird sie für diesen Lesedurchlauf übersprungen, die anderen werden weiter gelesen. Die
-  Verbindung wird neu aufgebaut, wenn von keiner Seite eine Antwort kommt.
+  Verbindung wird neu aufgebaut, wenn außer den stummen keine Unit auf ihr geantwortet hat.
 * Schreibzugriffe, die das Gerät oder Gateway mit "beschäftigt" (Code 6) oder einem
   Gateway-Fehler (Code 10, 11) beantwortet, werden bis zu zweimal im Abstand von 0,15 s
   wiederholt. Andere Fehler werden sofort gemeldet.

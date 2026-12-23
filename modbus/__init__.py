@@ -122,6 +122,8 @@ class Modbus(SmartPlugin):
         self._scale_points: dict[RegisterKey, Point] = {}
         self._scales: dict[RegisterKey, int] = {}
         self._connections = 0
+        # units that answered on the current connection, error answers included
+        self._answered: set[int] = set()
         # points the device rejected (illegal data address) on the current connection
         self._rejected: set[Point] = set()
         self.sunspec_listing: sunspec.DeviceListing | None = None
@@ -440,6 +442,7 @@ class Modbus(SmartPlugin):
                     if ok:
                         self._connections += 1
                         self._rejected.clear()
+                        self._answered.clear()
                         self.connected = True
                         self.error_count = 0
                         backoff = 1.0
@@ -521,9 +524,7 @@ class Modbus(SmartPlugin):
             if unbound is None:
                 return 0
             skipped = set(unbound)
-            # a gateway error shows the connection works, a request without answer does not
-            heard = any(isinstance(e, UnitUnreachable) for e in unbound.values())
-            silent = any(not isinstance(e, UnitUnreachable) for e in unbound.values())
+            silent = {unit for unit, error in unbound.items() if not isinstance(error, UnitUnreachable)}
 
             with self.lock:
                 points = [*self._regToRead.values(), *self._scale_points.values()]
@@ -532,8 +533,7 @@ class Modbus(SmartPlugin):
             if not points:
                 if not unbound:
                     return None
-                if silent and not heard:
-                    self._close_client()
+                self._close_if_dead(silent)
                 return 0
 
             raws: list[tuple[Point, list[int] | list[bool]]] = []
@@ -545,9 +545,7 @@ class Modbus(SmartPlugin):
 
                 try:
                     raws.extend(await self._read_block(block))
-                    heard = True
                 except UnitUnreachable:
-                    heard = True
                     skipped.add(block.unit)
                 except Exception as e:
                     self._reraise_if_cancelled(e)
@@ -559,16 +557,14 @@ class Modbus(SmartPlugin):
                     )
                     self._errors.report(('read', block.unit, kind), f'{kind} unit {block.unit}: {e}')
                     if self._unit_silent(e):
-                        silent = True
+                        silent.add(block.unit)
                         skipped.add(block.unit)
                     else:
                         self._close_client()
 
                 await asyncio.sleep(self._read_inter_request_delay)
 
-            # no unit answered: the connection itself may be dead
-            if silent and not heard:
-                self._close_client()
+            self._close_if_dead(silent)
 
             # scale factors first: the points they scale may come earlier in the pass
             raws.sort(key=lambda pair: pair[0].item is not None)
@@ -784,8 +780,11 @@ class Modbus(SmartPlugin):
         if client is None:
             raise ConnectionException('connection closed')
         if table is Table.COIL:
-            return await client.write_coil(address, payload, **{_UNIT_KWARG: unit})
-        return await client.write_registers(address, list(payload), **{_UNIT_KWARG: unit})
+            response = await client.write_coil(address, payload, **{_UNIT_KWARG: unit})
+        else:
+            response = await client.write_registers(address, list(payload), **{_UNIT_KWARG: unit})
+        self._answered.add(unit)
+        return response
 
     async def _read_scale(self, key: RegisterKey) -> None:
         """Read one scale factor register into ``_scales``; dropped if unreadable or "not available"."""
@@ -1012,6 +1011,7 @@ class Modbus(SmartPlugin):
                 result = await client.read_input_registers(address, count=count, **kwargs)
             else:
                 result = await client.read_holding_registers(address, count=count, **kwargs)
+        self._answered.add(unit)
 
         if result is None or result.isError():
             answer = Answer(None, getattr(result, 'exception_code', None))
@@ -1075,6 +1075,11 @@ class Modbus(SmartPlugin):
         cancelling = getattr(asyncio.current_task(), 'cancelling', None)
         if isinstance(exc.__cause__, asyncio.CancelledError) or (cancelling is not None and cancelling()):
             raise asyncio.CancelledError from exc
+
+    def _close_if_dead(self, silent: set[int]) -> None:
+        """Close the connection if units are silent and no other unit has answered on it."""
+        if silent and not self._answered - silent:
+            self._close_client()
 
     def _unit_silent(self, exc: Exception) -> bool:
         """Whether ``exc`` means a device did not answer, or not itself, while the connection is open."""

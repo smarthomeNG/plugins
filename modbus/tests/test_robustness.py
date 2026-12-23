@@ -5,6 +5,7 @@ import time
 import pytest
 
 from plugins.modbus.model import Table
+from plugins.modbus.tests.sunspec_rig import image, model
 from plugins.modbus.tests.test_async_io import Simulator, rig_for, wait_until
 
 FAST = {'timeout': 0.2, 'retries': 0}
@@ -328,3 +329,59 @@ def test_continuous_mode_pauses_after_a_pass_that_read_nothing(tmp_path, simulat
     time.sleep(0.5)
 
     assert len(simulator.requests) <= 2
+
+
+WRITTEN_AND_SILENT = """
+dev:
+    switch:
+        type: num
+        %s
+        modBusUnit: 1
+        modBusDirection: write
+    silent:
+        type: num
+        %s
+        modBusUnit: 2
+"""
+
+
+@pytest.mark.parametrize(
+    'written, read',
+    [('modBusSunSpec: 123.Conn', 'modBusSunSpec: 103.W'), ('modBusSunSpec: 123.Conn', 'modBusAddress: 0')],
+    ids=['silent SunSpec unit', 'silent register unit'],
+)
+def test_a_scanned_unit_that_is_not_read_keeps_the_connection(tmp_path, simulator, started, written, read):
+    simulator.size = 65536
+    simulator.registers = image(40000, model(123, [0] * 24))
+    simulator.silent_units.add(2)
+    rig = started(rig_for(tmp_path, simulator, items=WRITTEN_AND_SILENT % (written, read), **FAST))
+
+    for _pass in range(3):
+        wait_until(lambda: rig.plugin.connected)
+        poll(rig.plugin)
+
+    assert simulator.accepted == 1
+
+
+def test_a_written_unit_that_is_not_read_keeps_the_connection(tmp_path, simulator, started):
+    simulator.silent_units.add(2)
+    items = WRITTEN_AND_SILENT % ('modBusAddress: 0', 'modBusAddress: 0')
+    rig = started(rig_for(tmp_path, simulator, items=items, **FAST))
+    rig.item('dev.switch')(1, 'test')
+    wait_until(lambda: simulator.requests and not rig.plugin._write_tasks)
+
+    for _pass in range(3):
+        wait_until(lambda: rig.plugin.connected)
+        poll(rig.plugin)
+
+    assert simulator.accepted == 1
+
+
+def test_connection_is_renewed_if_units_that_answered_all_go_silent(tmp_path, simulator, started):
+    rig = started(rig_for(tmp_path, simulator, items=THREE_UNITS, **FAST))
+    poll(rig.plugin)
+
+    simulator.silent_units.update({1, 2, 3})
+    poll(rig.plugin)
+
+    wait_until(lambda: simulator.accepted == 2)
