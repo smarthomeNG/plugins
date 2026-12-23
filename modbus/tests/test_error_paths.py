@@ -230,7 +230,7 @@ def test_bounded_write_when_endpoint_is_unavailable(tmp_path):
         p = rig.plugin
         try:
             p.run()
-            p._write_timeout = 0.2
+            p._write_connect_wait = 0.2
             rig.item('dev.value')(10, 'test')
             wait_until(lambda: any('write skipped' in x for x in rig.logs.messages()), timeout=1)
             assert not p.connected
