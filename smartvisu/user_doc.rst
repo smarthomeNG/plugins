@@ -50,6 +50,10 @@ kommenden Releases aus SmartHomeNG entfernt wird.
 Das smartvisu Plugin funktioniert sowohl mit dem neuen websocket Modul, als auch mit dem alten visu_websocket Plugin.
 Die default_acl Einstellung funktioniert nur im Zusammenspiel mit dem websocket Modul.
 
+Das Plugin gibt die Namen aus ``sv_hostname`` und ``driver_address2`` in der ``config.ini`` der smartVISU an das websocket
+Modul weiter, damit es Verbindungen von Seiten mit diesen Namen annimmt. Voraussetzung ist, dass ``smartvisu_dir``
+konfiguriert ist. Nach einer Änderung dieser Einträge muss das Plugin neu gestartet werden.
+
 
 Konfiguration
 =============

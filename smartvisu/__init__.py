@@ -45,8 +45,11 @@ from .svinstallwidgets import SmartVisuInstallWidgets
 #########################################################################
 
 
+SV_NAME_KEYS = ('sv_hostname', 'driver_address2')  # entries in smartVISU's config.ini with names it is reached by
+
+
 class SmartVisu(SmartPlugin):
-    PLUGIN_VERSION = '2.0.1'
+    PLUGIN_VERSION = '2.1.0'
     ALLOW_MULTIINSTANCE = True
 
     visu_definition = None
@@ -129,6 +132,8 @@ class SmartVisu(SmartPlugin):
                 )
             except Exception:
                 self.logger.exception("Payload protocol 'smartvisu' of module 'websocket' could not be found.")
+
+            self.trust_smartvisu_names()
 
         self.port = ''
         self.tls_port = ''
@@ -442,11 +447,21 @@ class SmartVisu(SmartPlugin):
         try:
             value = config_parser.get('dummy_section', key)
         except Exception:
-            self.logger.info("smartVISU is not configured (no entry 'pages' in 'config.ini' file found)")
+            self.logger.info(f"No entry '{key}' in smartVISU's 'config.ini'")
             return ''
         value = Utils.strip_quotes(value)
         self.logger.debug(f'read_from_sv_configini: key={key} -> value={value}')
         return value
+
+    def trust_smartvisu_names(self):
+        """
+        Let the websocket module accept connections from the names configured in smartVISU's config.ini
+        """
+        # core versions without this method accept all names
+        if not self.smartvisu_dir or not hasattr(self.mod_websocket, 'add_trusted_names'):
+            return
+        names = [self.read_from_sv_configini(key) for key in SV_NAME_KEYS]
+        self.mod_websocket.add_trusted_names([name for name in names if name])
 
     def sv_is_configured(self):
         """
