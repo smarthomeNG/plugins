@@ -1,4 +1,8 @@
 name: SonarQube (PRs and master)
+run-name: >-
+  ${{ github.event_name == 'workflow_dispatch' && format('SonarQube PR #{0}', inputs.pr_number) ||
+      (github.event.workflow_run.event == 'workflow_dispatch' && format('SonarQube - {0}', github.event.workflow_run.display_title) ||
+       format('SonarQube branch {0}', github.event.workflow_run.head_branch || 'unknown')) }}
 
 # workflow_run uses this file from the default branch.
 # Decoration requires a SonarQube Cloud project bound to this GitHub repository.
@@ -232,6 +236,7 @@ jobs:
             -Dsonar.projectKey=smarthomeNG_plugins
             -Dsonar.scanner.autoconfig.enabled=false
             -Dsonar.sources=.
+            -Dsonar.inclusions=**/*
             -Dsonar.tests=.
             -Dsonar.test.inclusions=**/tests/**,**/conftest.py
             ${{ steps.pr.outputs.has_coverage == 'true' && format('-Dsonar.python.coverage.reportPaths={0}/sonar-coverage/sonar-coverage.xml', runner.temp) || '' }}
