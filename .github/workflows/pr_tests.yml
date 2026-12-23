@@ -153,7 +153,8 @@ jobs:
           COVERAGE_FILE: ${{ runner.temp }}/sonar-coverage.data
         run: |
           printf '[run]\nrelative_files = True\nsource = .\nbranch = True\n' > "$RUNNER_TEMP/sonar-coverage.ini"
-          python -m coverage run --rcfile="$RUNNER_TEMP/sonar-coverage.ini" -m pytest
+          # Match the existing pytest entry point so plugin directories do not shadow dependencies.
+          python -m coverage run --rcfile="$RUNNER_TEMP/sonar-coverage.ini" "$(command -v pytest)"
       - name: Upload coverage data
         uses: actions/upload-artifact@v4
         with:
