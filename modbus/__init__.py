@@ -534,7 +534,7 @@ class Modbus(SmartPlugin):
                     return None
                 if silent and not heard:
                     self._close_client()
-                return 0
+                return None
 
             raws: list[tuple[Point, list[int] | list[bool]]] = []
             for block in plan(points, self._codecs):
