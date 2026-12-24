@@ -83,6 +83,21 @@ class NotSupportedException(SoCoException):
     """Raised when something is not supported by the device"""
 
 
+class FavoritesFullError(SoCoException):
+    """Raised when the Sonos favorites list is at capacity.
+
+    Sonos limits the number of favorites that can be stored; the speaker
+    returns UPnP error 805 once the limit is reached.
+    """
+
+
+class FavoritesAlreadyAddedError(SoCoException):
+    """Raised when an item is already in the Sonos favorites list.
+
+    The speaker returns UPnP error 803 for a duplicate favorite.
+    """
+
+
 class EventParseException(SoCoException):
     """Raised when a parsing exception occurs during event handling.
 
@@ -105,7 +120,7 @@ class EventParseException(SoCoException):
         self.__cause__ = cause
 
     def __str__(self):
-        return "Invalid metadata for '{}'".format(self.tag)
+        return f"Invalid metadata for '{self.tag}'"
 
 
 class SoCoFault:
@@ -140,4 +155,4 @@ class SoCoFault:
         return '<{}: {} at {}>'.format(self.__class__.__name__, repr(self.exception), hex(id(self)))
 
     def __str__(self):
-        return '<{}: {}>'.format(self.__class__.__name__, repr(self.exception))
+        return f'<{self.__class__.__name__}: {repr(self.exception)}>'

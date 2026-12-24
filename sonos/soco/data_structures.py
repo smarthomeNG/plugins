@@ -33,7 +33,7 @@ import warnings
 from .exceptions import DIDLMetadataError
 from .utils import really_unicode, first_cap
 from .xml import XML, ns_tag
-from .data_structure_quirks import apply_resource_quirks
+from .data_structure_quirks import apply_object_quirks, apply_resource_quirks
 
 # Due to cyclic import problems, we only import from_didl_string at runtime.
 # from data_structures_entry import from_didl_string
@@ -72,6 +72,8 @@ def to_didl_string(*args):
 
 def didl_class_to_soco_class(didl_class):
     """Translate a DIDL-Lite class to the corresponding SoCo data structures class"""
+    if didl_class is None:
+        raise DIDLMetadataError('DIDL class is None')
     # Certain music services have been observed to sub-class via a .# or # syntax.
     # We simply remove these subclasses.
     for separator in ('.#', '#'):
@@ -87,7 +89,7 @@ def didl_class_to_soco_class(didl_class):
         cls = type(
             new_class_name,
             (base_class,),
-            {'item_class': didl_class, __doc__: 'Class that represents a {}'.format(didl_class)},
+            {'item_class': didl_class, '__doc__': f'Class that represents a {didl_class}'},
         )
         _DIDL_CLASS_TO_CLASS[didl_class] = cls
 
@@ -120,6 +122,8 @@ def form_name(didl_class):
 
     # We know that the string starts with "object." so -1 indexing is safe
     parts = didl_class.split('.')
+    if '' in parts:
+        raise DIDLMetadataError('Unknown UPnP class: %s' % didl_class)
     # If it is a Sonos favorite, form the name as the class component
     # before with "Favorite" added. So:
     # object.item.audioItem.audioBroadcast.sonos-favorite
@@ -247,7 +251,7 @@ class DidlResource:
                 try:
                     return int(result)
                 except ValueError as error:
-                    raise DIDLMetadataError('Could not convert {} to an integer'.format(name)) from error
+                    raise DIDLMetadataError(f'Could not convert {name} to an integer') from error
             else:
                 return None
 
@@ -541,6 +545,9 @@ class DidlObject(metaclass=DidlMetaClass):
                 "UPnP class is incorrect. Expected '{}', got '{}'".format(cls.item_class, item_class)
             )
 
+        # Check for and fix non-spec compliant behavior in the incoming data
+        element = apply_object_quirks(element)
+
         # parent_id, item_id  and restricted are stored as attributes on the
         # element
         item_id = element.get('id', None)
@@ -557,7 +564,7 @@ class DidlObject(metaclass=DidlMetaClass):
         # Spotify Direct violates this. To make it work, a missing restricted
         # tag is interpreted as `restricted = True`.
         restricted = element.get('restricted', None)
-        restricted = restricted not in [0, 'false', 'False']
+        restricted = restricted not in ['0', 'false', 'False']
 
         # Similarily, all elements should have a title tag, but Spotify Direct
         # does not comply
@@ -618,6 +625,7 @@ class DidlObject(metaclass=DidlMetaClass):
         # Do we really need this constructor? Could use DidlObject(**content)
         # instead.  -- We do now
         if 'resources' in content:
+            content = dict(content)
             content['resources'] = [DidlResource.from_dict(x) for x in content['resources']]
         return cls(**content)
 
@@ -654,10 +662,10 @@ class DidlObject(metaclass=DidlMetaClass):
         # 40 originates from terminal width (78) - (15) for address part and
         # (19) for the longest class name and a little left for buffer
         if self.title is not None:
-            middle = self.title.encode('ascii', 'replace')[0:40]
+            middle = self.title.encode('ascii', 'replace')[0:40].decode('ascii')
         else:
-            middle = str(self.to_dict).encode('ascii', 'replace')[0:40]
-        return "<{} '{}' at {}>".format(self.__class__.__name__, middle, hex(id(self)))
+            middle = str(self.to_dict()).encode('ascii', 'replace')[0:40].decode('ascii')
+        return f"<{self.__class__.__name__} '{middle}' at {hex(id(self))}>"
 
     def __str__(self):
         """Get the str value for the item.
@@ -729,15 +737,17 @@ class DidlObject(metaclass=DidlMetaClass):
         for resource in self.resources:
             elt.append(resource.to_element())
 
-        # Add the rest of the metadata attributes (i.e all those listed in
-        # _translation) as sub-elements of the item element.
+        # Add the rest of the metadata attributes (i.e. all those listed in
+        # _translation) as sub-elements of the item element. Attributes set
+        # to None are left out, rather than written as the text "None".
         for key, value in self._translation.items():
-            if hasattr(self, key):
+            attribute = getattr(self, key, None)
+            if attribute is not None:
                 # Some attributes have a namespace of '', which means they
                 # are in the default namespace. We need to handle those
                 # carefully
                 tag = '%s:%s' % value if value[0] else '%s' % value[1]
-                XML.SubElement(elt, tag).text = '%s' % getattr(self, key)
+                XML.SubElement(elt, tag).text = '%s' % attribute
         # Now add in the item class
         XML.SubElement(elt, 'upnp:class').text = self.item_class
 
@@ -930,7 +940,12 @@ class DidlFavorite(DidlItem):
     # object available via the 'reference' property.
     @property
     def reference(self):
-        """The Didl object this favorite refers to."""
+        """The Didl object this favorite refers to.
+
+        Raises:
+            DIDLMetadataError: If the favorite has no ``resMD`` element, or if
+                its ``resMD`` element holds no DIDL item.
+        """
 
         # Import from_didl_string if it isn't present already. The import
         # happens here because it would cause cyclic import errors if the
@@ -941,7 +956,18 @@ class DidlFavorite(DidlItem):
 
             _FROM_DIDL_STRING_FUNCTION = data_structures_entry.from_didl_string
 
-        ref = _FROM_DIDL_STRING_FUNCTION(getattr(self, 'resource_meta_data'))[0]
+        # Some speakers have been observed to return favorites without any
+        # resMD, or with a resMD that holds no item. Raise a SoCoException
+        # subclass rather than letting AttributeError or IndexError escape.
+        meta_data = getattr(self, 'resource_meta_data', None)
+        if meta_data is None:
+            raise DIDLMetadataError("Favorite '%s' has no resource_meta_data (resMD) element" % self.title)
+
+        references = _FROM_DIDL_STRING_FUNCTION(meta_data)
+        if not references:
+            raise DIDLMetadataError("Favorite '%s' has resource_meta_data containing no DIDL item" % self.title)
+
+        ref = references[0]
         # The resMD metadata lacks a <res> tag, so we use the resources from
         # the favorite to make 'reference' playable.
         ref.resources = self.resources
@@ -1202,7 +1228,10 @@ class ListOfMusicInfoItems(list):
             release after 0.8. The metadata can be fetched via the named
             attributes.
         """
-        if key in self._metadata:
+        # Only a string can be a metadata key. Checking other keys against
+        # the dict would fail for slices, which are unhashable before
+        # Python 3.12.
+        if isinstance(key, str) and key in self._metadata:
             if key == 'item_list':
                 message = """
                 Calling [\'item_list\'] on search results to obtain the objects

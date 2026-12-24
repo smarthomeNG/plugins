@@ -87,6 +87,7 @@ from .events_base import Event  # noqa: F401
 from .events_base import (  # noqa: E402
     get_listen_ip,
     parse_event_xml,
+    redact_event_content,
     EventNotifyHandlerBase,
     EventListenerBase,
     SubscriptionBase,
@@ -125,20 +126,13 @@ class EventNotifyHandler(EventNotifyHandlerBase):
             timestamp = time.time()
             service = subscription.service
             self.log_event(seq, service.service_id, timestamp)
-            log.debug('Event content: %s', content)
+            log.debug('Event content: %s', redact_event_content(content))
             if 'x-sonos-http' in content:
                 # parse_event_xml will generate I/O if
                 # x-sonos-http is in the content
                 variables = await asyncio.get_event_loop().run_in_executor(None, parse_event_xml, content)
             else:
                 variables = parse_event_xml(content)
-
-            if 'zone_group_state' in variables:
-                # Pass ZGS payload to associated SoCo instance to update
-                # attributes. Keeps cache warm and avoids network calls.
-                service.soco.zone_group_state.process_payload(
-                    payload=variables['zone_group_state'], source='event', source_ip=service.soco.ip_address
-                )
 
             # Build the Event object
             event = Event(sid, seq, service, timestamp, variables)
@@ -175,13 +169,28 @@ class EventListener(EventListenerBase):
         self.site = None
         self.session = None
         self.start_lock = None
+        # async_stop is serialized via stop_lock so overlapping callers
+        # don't double-close the same resources.
+        self.stop_lock = None
+        # stop_listening() schedules a deferred teardown via this task.
+        # A resubscribe within the grace window cancels the task and
+        # reuses the existing HTTP server, eliminating the
+        # teardown/rebuild churn (and FD races) on every renew cycle.
+        self._stop_grace_task = None
+        # Grace window (seconds) between stop_listening() being called
+        # and the deferred async_stop() actually running. Intentionally
+        # an instance attribute so consumers and tests can tune it
+        # (e.g. shorten for fast unit tests, lengthen for noisy
+        # resubscribe patterns). 5 s is the default; values < 0 are
+        # treated as "stop immediately on next event-loop tick".
+        self._stop_grace_seconds = 5.0
 
     def start(self, any_zone):
         """A stub since the first subscribe calls async_start."""
         return
 
     def listen(self, ip_address):
-        """A stub since since async_listen is used."""
+        """A stub since async_listen is used."""
         return
 
     async def async_start(self, any_zone):
@@ -196,6 +205,22 @@ class EventListener(EventListenerBase):
         if not self.start_lock:
             self.start_lock = asyncio.Lock()
         async with self.start_lock:
+            # If a deferred stop is pending from a recent stop_listening(),
+            # cancel it — the caller wants the listener up. If the runtime
+            # resources are still alive (the grace window has not yet
+            # expired), the listener can simply resume.
+            if self._stop_grace_task is not None and not self._stop_grace_task.done():
+                self._stop_grace_task.cancel()
+                self._stop_grace_task = None
+                if (
+                    self.site is not None
+                    and self.sock is not None
+                    and self.runner is not None
+                    and self.session is not None
+                ):
+                    self.is_running = True
+                    log.debug('Event Listener resumed (deferred stop cancelled)')
+                    return
             if self.is_running:
                 return
             # Use configured IP address if there is one, else detect
@@ -249,7 +274,7 @@ class EventListener(EventListenerBase):
                 self.port = port_number
                 break
             # pylint: disable=invalid-name
-            except socket.error as e:
+            except OSError as e:
                 log.warning('Could not bind to %s:%s: %s', ip_address, port_number, e)
                 continue
 
@@ -272,27 +297,112 @@ class EventListener(EventListenerBase):
         log.debug('Event listener running on %s', (self.ip_address, self.port))
 
     async def async_stop(self):
-        """Stop the listener."""
-        self.is_running = False
-        if self.site:
-            await self.site.stop()
-            self.site = None
-        if self.runner:
-            await self.runner.cleanup()
-            self.runner = None
-        if self.session:
-            await self.session.close()
-            self.session = None
-        if self.sock:
-            self.sock.close()
-            self.sock = None
-        self.port = None
-        self.ip_address = None
+        """Stop the listener immediately. Idempotent and concurrency-safe.
+
+        This is the prompt-shutdown path: resources are closed before the
+        coroutine returns. Callers that want a deterministic teardown at
+        process exit should ``await event_listener.async_stop()``
+        directly; ``stop_listening()`` defers teardown by
+        ``_stop_grace_seconds`` (default 5 s) to support
+        unsubscribe→resubscribe reuse.
+
+        Snapshots the runtime resources locally and clears the instance
+        attributes inside ``stop_lock``, then closes the snapshots
+        outside the lock. This way a concurrent ``async_start`` never
+        observes a half-torn-down listener, and a second overlapping
+        ``async_stop`` call sees the cleared attrs and returns early.
+        """
+        if not self.stop_lock:
+            self.stop_lock = asyncio.Lock()
+        async with self.stop_lock:
+            if (
+                not self.is_running
+                and self.site is None
+                and self.runner is None
+                and self.session is None
+                and self.sock is None
+            ):
+                # Already stopped (or never started) — nothing to do.
+                return
+            self.is_running = False
+            site, self.site = self.site, None
+            runner, self.runner = self.runner, None
+            session, self.session = self.session, None
+            sock, self.sock = self.sock, None
+            self.port = None
+            self.ip_address = None
+
+        # Tear down outside the lock; tolerate already-closed state.
+        if site is not None:
+            try:
+                await site.stop()
+            except (ValueError, OSError) as exc:
+                # aiohttp's SockSite.stop() ultimately calls
+                # loop._stop_serving(sock), which raises ValueError on a
+                # closed fd. Tolerate and continue cleanup.
+                log.debug('site.stop() during async_stop: %r', exc)
+        if runner is not None:
+            try:
+                await runner.cleanup()
+            except Exception as exc:  # pylint: disable=broad-except
+                log.debug('runner.cleanup() during async_stop: %r', exc)
+        if session is not None:
+            try:
+                await session.close()
+            except Exception as exc:  # pylint: disable=broad-except
+                log.debug('session.close() during async_stop: %r', exc)
+        if sock is not None:
+            try:
+                sock.close()
+            except OSError as exc:
+                log.debug('sock.close() during async_stop: %r', exc)
+
+    async def _deferred_stop(self):
+        """Sleep the grace window; stop only if no resubscribe arrived."""
+        await asyncio.sleep(self._stop_grace_seconds)
+        if subscriptions_map.count == 0:
+            await self.async_stop()
+        else:
+            log.debug('deferred stop aborted: %d subscription(s) appeared during grace', subscriptions_map.count)
 
     # pylint: disable=unused-argument
     def stop_listening(self, address):
-        """Stop the listener."""
-        asyncio.ensure_future(self.async_stop())
+        """Stop the listener after a short grace window.
+
+        Called by ``EventListenerBase.stop()`` when the last subscription
+        is removed. Schedules teardown via ``_deferred_stop`` rather than
+        tearing down immediately: a resubscribe inside the grace window
+        (``_stop_grace_seconds``, default 5 s) cancels the pending stop,
+        so the underlying HTTP server stays up across the
+        unsubscribe→resubscribe cycle. Eliminates teardown/rebuild churn
+        (and the FD races that follow) on every renew.
+
+        Behaviour notes for callers:
+
+        * Resources are **not** released by the time this method returns
+          — the deferred task runs ``_stop_grace_seconds`` later.
+        * Consumers that subscribe once and exit (no resubscribe) will
+          see resources released ~``_stop_grace_seconds`` after the last
+          ``unsubscribe()``. For deterministic prompt shutdown at process
+          exit, call ``await event_listener.async_stop()`` directly.
+        * Each call replaces any prior pending stop with a fresh timer,
+          so rapid consecutive ``stop_listening()`` calls coalesce into
+          a single deferred teardown.
+        """
+        if self._stop_grace_task is not None and not self._stop_grace_task.done():
+            # Replace any prior pending stop with a fresh timer.
+            self._stop_grace_task.cancel()
+        self._stop_grace_task = asyncio.ensure_future(self._deferred_stop())
+
+        def _swallow_exception(t):
+            if t.cancelled():
+                return
+            try:
+                t.result()
+            except Exception as exc:  # pylint: disable=broad-except
+                log.debug('async_stop scheduled by stop_listening raised: %r', exc)
+
+        self._stop_grace_task.add_done_callback(_swallow_exception)
 
 
 class Subscription(SubscriptionBase):
@@ -383,9 +493,9 @@ class Subscription(SubscriptionBase):
     def _log_exception(self, exc):
         """Log an exception during subscription."""
         msg = (
-            'An Exception occurred: {}.'.format(exc)
+            f'An Exception occurred: {exc}.'
             + ' Subscription to {},'.format(self.service.base_url + self.service.event_subscription_url)
-            + ' sid: {} has been cancelled'.format(self.sid)
+            + f' sid: {self.sid} has been cancelled'
         )
         log.exception(msg)
 
@@ -443,15 +553,14 @@ class Subscription(SubscriptionBase):
         """
         try:
             unsub = super().unsubscribe()
-            if unsub is None:
-                return
-            await unsub
+            if unsub is not None:
+                await unsub
         except Exception as exc:  # pylint: disable=broad-except
             self._cancel_subscription(exc)
             if strict:
                 raise
             self._log_exception(exc)
-            return self
+        return self
 
     def _auto_renew_start(self, interval):
         """Starts the auto_renew loop."""

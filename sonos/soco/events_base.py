@@ -10,6 +10,7 @@
 import atexit
 from functools import lru_cache
 import logging
+import re
 import socket
 import time
 import threading
@@ -18,11 +19,45 @@ from queue import Queue
 
 from . import config
 from .data_structures_entry import from_didl_string
-from .exceptions import SoCoException, SoCoFault, EventParseException
+from .exceptions import DIDLMetadataError, SoCoException, SoCoFault, EventParseException
 from .utils import camel_to_underscore
 from .xml import XML
 
 log = logging.getLogger(__name__)  # pylint: disable=C0103
+
+# Evented variables whose values contain credentials. The
+# ThirdPartyMediaServersX blob holds the household's music service accounts,
+# including access and refresh tokens. It is encrypted, but it has been
+# reported that it can be decrypted using information available on the LAN.
+# See https://github.com/SoCo/SoCo/issues/1009
+REDACTED_VARIABLES = ('ThirdPartyMediaServersX',)
+REDACTED_VALUE = '[redacted]'
+
+_REDACT_PATTERN = '(<({tags})>).*?(</\\2>)'.format(tags='|'.join(REDACTED_VARIABLES))
+_REDACT_RE_STR = re.compile(_REDACT_PATTERN, re.DOTALL)
+_REDACT_RE_BYTES = re.compile(_REDACT_PATTERN.encode('ascii'), re.DOTALL)
+
+# Matches the start of DIDL-Lite metadata. Some UPnP controllers send metadata
+# with a leading BOM, whitespace or XML declaration, which Sonos then returns
+# unchanged in events. See https://github.com/SoCo/SoCo/issues/1043
+_DIDL_START_RE = re.compile(r'[\s\ufeff]*(?:<\?xml[^>]*\?>\s*)?<DIDL-Lite')
+
+
+def redact_event_content(content):
+    """Redact the values of credential-bearing variables in a raw event body.
+
+    Used so that the raw event body can be logged safely.
+
+    Args:
+        content (str or bytes): the raw body of a UPnP event.
+
+    Returns:
+        str or bytes: the content, of the same type as was passed in, with
+        the values of `REDACTED_VARIABLES` replaced by ``[redacted]``.
+    """
+    if isinstance(content, bytes):
+        return _REDACT_RE_BYTES.sub(b'\\1' + REDACTED_VALUE.encode('ascii') + b'\\3', content)
+    return _REDACT_RE_STR.sub('\\1' + REDACTED_VALUE + '\\3', content)
 
 
 @lru_cache()
@@ -90,11 +125,14 @@ def parse_event_xml(xml_event):
                         value = last_change_var.text
                     # If DIDL metadata is returned, convert it to a music
                     # library data structure
-                    if value is not None and value.startswith('<DIDL-Lite'):
+                    if value is not None and _DIDL_START_RE.match(value):
                         # Wrap any parsing exception in a SoCoFault, so the
                         # user can handle it
                         try:
-                            value = from_didl_string(value)[0]
+                            items = from_didl_string(value)
+                            if not items:
+                                raise DIDLMetadataError('DIDL metadata contains no items')
+                            value = items[0]
                         except SoCoException as original_exception:
                             log.debug(
                                 'Event contains illegal metadata'
@@ -113,6 +151,8 @@ def parse_event_xml(xml_event):
                         result[tag][channel] = value
                     else:
                         result[tag] = value
+            elif variable.tag in REDACTED_VARIABLES:
+                result[camel_to_underscore(variable.tag)] = REDACTED_VALUE
             else:
                 result[camel_to_underscore(variable.tag)] = variable.text
     return result
@@ -159,6 +199,9 @@ class Event:
         self.__dict__['variables'] = variables if variables is not None else {}
 
     def __getattr__(self, name):
+        # "variables" is unset while an instance is being copied
+        if name == 'variables':
+            raise AttributeError('No such attribute: %s' % name)
         if name in self.variables:
             return self.variables[name]
         else:
@@ -221,7 +264,7 @@ class EventNotifyHandlerBase:
         if subscription:
             service = subscription.service
             self.log_event(seq, service.service_id, timestamp)
-            log.debug('Event content: %s', content)
+            log.debug('Event content: %s', redact_event_content(content))
             variables = parse_event_xml(content)
             # Build the Event object
             event = Event(sid, seq, service, timestamp, variables)
@@ -404,9 +447,9 @@ class SubscriptionBase:
         if config.EVENT_ADVERTISE_IP:
             ip_address = config.EVENT_ADVERTISE_IP
 
-        headers = {'Callback': '<http://{}:{}>'.format(ip_address, port), 'NT': 'upnp:event'}
+        headers = {'Callback': f'<http://{ip_address}:{port}>', 'NT': 'upnp:event'}
         if requested_timeout is not None:
-            headers['TIMEOUT'] = 'Second-{}'.format(requested_timeout)
+            headers['TIMEOUT'] = f'Second-{requested_timeout}'
 
         # pylint: disable=missing-docstring
         def success(headers):
@@ -479,7 +522,7 @@ class SubscriptionBase:
         if requested_timeout is None:
             requested_timeout = self.requested_timeout
         if requested_timeout is not None:
-            headers['TIMEOUT'] = 'Second-{}'.format(requested_timeout)
+            headers['TIMEOUT'] = f'Second-{requested_timeout}'
 
         # pylint: disable=missing-docstring
         def success(headers):
@@ -558,8 +601,7 @@ class SubscriptionBase:
         else:
             try:
                 self.events.put(event)
-            # pylint: disable=broad-except
-            except Exception as ex:
+            except Exception as ex:  # pylint: disable=broad-exception-caught
                 log.warning('Error putting event %s, ex=%s', event, ex)
 
     # pylint: disable=missing-docstring
@@ -740,9 +782,17 @@ def get_listen_ip(ip_address):
         return config.EVENT_LISTENER_IP
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
+        # A UDP connect() only sets the default destination after a local
+        # route lookup, but asyncio blocking-call detectors flag connect() on
+        # any blocking socket, so make it non-blocking (#978).
+        sock.setblocking(False)
         sock.connect((ip_address, config.EVENT_LISTENER_PORT))
         return sock.getsockname()[0]
-    except socket.error:
+    except BlockingIOError:
+        # Defensive: UDP connect() isn't expected to return EINPROGRESS, but
+        # if it does the local address has still been assigned.
+        return sock.getsockname()[0]
+    except OSError:
         return None
     finally:
         sock.close()

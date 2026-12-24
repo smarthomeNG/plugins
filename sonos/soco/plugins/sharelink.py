@@ -1,6 +1,7 @@
 """ShareLink Plugin."""
 
 import re
+from xml.sax.saxutils import escape
 
 from ..plugins import SoCoPlugin
 from ..exceptions import SoCoException
@@ -97,7 +98,7 @@ class TIDALShare(ShareClass):
     """TIDAL share class."""
 
     def canonical_uri(self, uri):
-        match = re.search(r'https://tidal.*[:/](album|track|playlist)[:/]([\w-]+)', uri)
+        match = re.search(r'https://(?:listen\.)?tidal.*[:/](album|track|playlist)[:/]([\w-]+)', uri)
         if match:
             return 'tidal:' + match.group(1) + ':' + match.group(2)
 
@@ -117,7 +118,7 @@ class DeezerShare(ShareClass):
     """Deezer share class."""
 
     def canonical_uri(self, uri):
-        match = re.search(r'https://www.deezer.*[:/](album|track|playlist)[:/]([\w-]+)', uri)
+        match = re.search(r'https://(?:www\.)?deezer.*[:/](album|track|playlist)[:/]([\w-]+)', uri)
         if match:
             return 'deezer:' + match.group(1) + ':' + match.group(2)
 
@@ -139,6 +140,10 @@ class AppleMusicShare(ShareClass):
     def canonical_uri(self, uri):
         # https://music.apple.com/dk/album/black-velvet/217502930?i=217503142
         match = re.search(r'https://music\.apple\.com/\w+/album/[^/]+/\d+\?i=(\d+)', uri)
+        if match:
+            return 'song:' + match.group(1)
+        # https://music.apple.com/us/song/black-velvet/217503142
+        match = re.search(r'https://music\.apple\.com/\w+/song/[^/]+/(\d+)', uri)
         if match:
             return 'song:' + match.group(1)
 
@@ -208,6 +213,7 @@ class ShareLinkPlugin(SoCoPlugin):
             int: The index of the new item in the queue.
         """
         fault = SoCoException('Unsupported URI: ' + uri)
+        dc_title = kwargs.pop('dc_title', '')
 
         for service in self.services:
             if service.canonical_uri(uri):
@@ -216,7 +222,6 @@ class ShareLinkPlugin(SoCoPlugin):
 
                 enqueue_uri = magic[share_type]['prefix'] + encoded_uri
 
-                dc_title = kwargs.pop('dc_title', '')
                 metadata_template = (
                     '<DIDL-Lite xmlns:dc="http://purl.org/dc/elements'
                     '/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata'
@@ -232,7 +237,7 @@ class ShareLinkPlugin(SoCoPlugin):
 
                 metadata = metadata_template.format(
                     item_id=magic[share_type]['key'] + encoded_uri,
-                    title=dc_title,
+                    title=escape('' if dc_title is None else str(dc_title)),
                     item_class=magic[share_type]['class'],
                     sn=service.service_number(),
                 )
