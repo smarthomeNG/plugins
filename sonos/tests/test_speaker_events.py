@@ -2,6 +2,7 @@
 # vim: set encoding=utf-8 tabstop=4 softtabstop=4 shiftwidth=4 expandtab
 """Discovery, event subscriptions and event handling of the sonos plugin."""
 
+import os
 import subprocess
 import threading
 import unittest
@@ -9,6 +10,7 @@ from queue import Queue
 from unittest.mock import MagicMock, patch
 
 import plugins.sonos as sonos
+from plugins.sonos.webif import WebInterface
 
 UID = 'rincon_000000000000001400'
 
@@ -145,6 +147,85 @@ class TestParseItem(SonosTestCase):
         sonos.Sonos.parse_item(plugin, item)
 
         self.assertIn(UID, sonos.sonos_speaker)
+
+
+class TestUnparseItem(SonosTestCase):
+    def test_item_is_removed_from_speaker_lists(self) -> None:
+        speaker = sonos.sonos_speaker[UID] = sonos.Speaker(UID, MagicMock(), 'sonos')
+        removed, kept = MagicMock(), MagicMock()
+        speaker.volume_items.extend([removed, kept])
+        speaker.mute_items.append(removed)
+
+        sonos.Sonos.unparse_item(fake_plugin(), removed)
+
+        self.assertEqual(speaker.volume_items, [kept])
+        self.assertEqual(speaker.mute_items, [])
+
+
+class TestRunStop(SonosTestCase):
+    def test_tts_webservice_is_restarted(self) -> None:
+        plugin = fake_plugin()
+        plugin._tts = True
+        plugin.webservice = None
+        plugin._pause_item = None
+
+        def init_webservice() -> None:
+            plugin.webservice = MagicMock()
+
+        plugin._init_webservice.side_effect = init_webservice
+        with patch.object(sonos, 'event_listener'):
+            sonos.Sonos.run(plugin)
+            first = plugin.webservice
+            sonos.Sonos.stop(plugin)
+            self.assertIsNone(plugin.webservice)
+            sonos.Sonos.run(plugin)
+
+        first.stop.assert_called_once_with()
+        self.assertEqual(plugin._init_webservice.call_count, 2)
+
+    def test_not_alive_while_stopping(self) -> None:
+        plugin = fake_plugin()
+        plugin.alive = True
+        plugin.webservice = None
+        plugin._pause_item = None
+        alive = []
+        plugin.scheduler_remove_all.side_effect = lambda: alive.append(plugin.alive)
+
+        with patch.object(sonos, 'event_listener'):
+            sonos.Sonos.stop(plugin)
+
+        self.assertEqual(alive, [False])
+
+    def test_tts_port_can_be_bound_again(self) -> None:
+        for _ in range(2):
+            server = sonos.SimpleHttpServer('127.0.0.1', 0, '', '')
+            server.start()
+            server.stop()
+            self.assertEqual(server.server.socket.fileno(), -1)
+
+
+class TestWebinterface(SonosTestCase):
+    def test_values_are_escaped_but_tab_titles_are_not(self) -> None:
+        plugin = fake_plugin()
+        plugin.get_shortname.return_value = 'sonos'
+        plugin.get_parameter_value.return_value = 0
+        plugin.log_level = 10
+        plugin.path_join = os.path.join
+        plugin.mod_http.gtemplates_dir = os.path.join('modules', 'http', 'webif', 'gtemplates')
+        plugin.sonos_speaker = {}
+        plugin.zones = []
+        plugin.get_reachable_zones = [MagicMock(_player_name='<b>Bad</b>')]
+        item = MagicMock(_value='<script>x()</script>')
+        plugin.get_item_list.return_value = [item]
+        webif_dir = os.path.join(os.path.dirname(sonos.__file__), 'webif')
+
+        with patch('lib.model.smartplugin.Modules') as modules:
+            modules.get_instance.return_value.get_module.return_value = None
+            html = WebInterface(webif_dir, plugin).index()
+
+        self.assertNotIn('<script>x()</script>', html)
+        self.assertIn('&lt;b&gt;Bad&lt;/b&gt;', html)
+        self.assertIn('<strong>sonos Items</strong>', html)
 
 
 if __name__ == '__main__':

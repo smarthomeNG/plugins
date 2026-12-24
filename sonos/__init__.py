@@ -24,7 +24,6 @@
 #
 #########################################################################
 
-import io
 import os
 import errno
 import logging
@@ -45,6 +44,7 @@ from urllib.parse import unquote
 from . import utils
 
 from .soco import SoCo, discover
+from .soco import __version__ as SOCO_VERSION
 from .soco.exceptions import SoCoUPnPException
 from .soco.music_services import MusicService
 from .soco.data_structures import to_didl_string, DidlItem, DidlMusicTrack
@@ -159,8 +159,8 @@ class ThreadedHTTPServer(socketserver.ThreadingMixIn, HTTPServer):
     allow_reuse_address = True
 
     def shutdown(self):
-        self.socket.close()
         HTTPServer.shutdown(self)
+        self.server_close()
 
 
 class SimpleHttpServer:
@@ -239,8 +239,9 @@ class SubscriptionHandler(object):
 
                 try:
                     self._event.auto_renew_fail = renew_error_callback
-                    self._thread = threading.Thread(target=self._endpoint, name=self._threadName, args=(self,))
-                    self._thread.setDaemon(True)
+                    self._thread = threading.Thread(
+                        target=self._endpoint, name=self._threadName, args=(self,), daemon=True
+                    )
                     self._thread.start()
                     self.logger.debug('start subscribe finished successfully')
                     if not self._thread.is_alive():
@@ -3076,22 +3077,15 @@ class Sonos(SmartPlugin):
         super().__init__()
 
         # get the parameters for the plugin (as defined in metadata plugin.yaml):
-        try:
-            self._tts = self.get_parameter_value('tts')
-            self._snippet_duration_offset = float(self.get_parameter_value('snippet_duration_offset'))
-            self._discover_cycle = self.get_parameter_value('discover_cycle')
-            local_webservice_path = self.get_parameter_value('local_webservice_path')
-            local_webservice_path_snippet = self.get_parameter_value('local_webservice_path_snippet')
-            webservice_ip = self.get_parameter_value('webservice_ip')
-            webservice_port = self.get_parameter_value('webservice_port')
-            speaker_ips = self.get_parameter_value('speaker_ips')
-            self._pause_item_path = self.get_parameter_value('pause_item')
-        except KeyError as e:
-            self.logger.critical(
-                f"Plugin '{self.get_fullname()}': Inconsistent plugin (invalid metadata definition: {e} not defined)"
-            )
-            self._init_complete = False
-            return
+        self._tts = self.get_parameter_value('tts')
+        self._snippet_duration_offset = float(self.get_parameter_value('snippet_duration_offset'))
+        self._discover_cycle = self.get_parameter_value('discover_cycle')
+        local_webservice_path = self.get_parameter_value('local_webservice_path')
+        local_webservice_path_snippet = self.get_parameter_value('local_webservice_path_snippet')
+        webservice_ip = self.get_parameter_value('webservice_ip')
+        webservice_port = self.get_parameter_value('webservice_port')
+        speaker_ips = self.get_parameter_value('speaker_ips')
+        self._pause_item_path = self.get_parameter_value('pause_item')
 
         # define further properties
         self.zero_zone = False  # sometimes a discovery scan fails, so try it two times; we need to save the state
@@ -3115,10 +3109,10 @@ class Sonos(SmartPlugin):
             if self._init_tts(webservice_ip, webservice_port, local_webservice_path, local_webservice_path_snippet):
                 self.logger.info('TTS successfully enabled')
             else:
+                self._tts = False
                 self.logger.info('TTS initialisation failed.')
 
-        # read SoCo version:
-        self.SoCo_version = self.get_soco_version()
+        self.SoCo_version = SOCO_VERSION
         self.logger.info(f'Loading SoCo version {self.SoCo_version}.')
 
         # configure log level of SoCo modules:
@@ -3134,6 +3128,10 @@ class Sonos(SmartPlugin):
         # let the plugin change the state of pause_item
         if self._pause_item:
             self._pause_item(False, self.get_fullname())
+
+        # the TTS webservice is closed by stop(), so it is created here
+        if self._tts and self.webservice is None:
+            self._init_webservice()
 
         # do initial speaker discovery and set scheduler
         self._discover()
@@ -3153,6 +3151,7 @@ class Sonos(SmartPlugin):
 
     def stop(self):
         self.logger.dbghigh(self.translate("Methode '{method}' aufgerufen", {'method': 'stop()'}))
+        self.alive = False
 
         # let the plugin change the state of pause_item
         if self._pause_item:
@@ -3160,6 +3159,7 @@ class Sonos(SmartPlugin):
 
         if self.webservice:
             self.webservice.stop()
+            self.webservice = None
 
         self.scheduler_remove_all()
 
@@ -3167,8 +3167,6 @@ class Sonos(SmartPlugin):
             speaker.dispose()
 
         event_listener.stop()
-
-        self.alive = False
 
     def parse_item(self, item: Items) -> object:
         """
@@ -3274,6 +3272,18 @@ class Sonos(SmartPlugin):
             )
             self.add_item(item, config_data_dict=item_config, updating=True)
             return self._handle_dpt3
+
+    def unparse_item(self, item: Items) -> None:
+        """
+        Remove a changed or deleted item from the item lists of the speakers
+
+        :param item: item to unparse
+        """
+
+        for speaker in sonos_speaker.values():
+            for name, items in vars(speaker).items():
+                if name.endswith('_items'):
+                    items[:] = [entry for entry in items if entry is not item]
 
     def play_alert_all_speakers(self, alert_uri, speaker_list=[], alert_volume=20, alert_duration=0, fade_back=False):
         """
@@ -3486,9 +3496,16 @@ class Sonos(SmartPlugin):
 
         self._webservice_url = f'http://{self._webservice_ip}:{self._webservice_port}'
         self.logger.debug(f'Starting webservice for TTS on {self._webservice_url}')
-        self.webservice = SimpleHttpServer(
-            self._webservice_ip, self._webservice_port, self._local_webservice_path, self._local_webservice_path_snippet
-        )
+        try:
+            self.webservice = SimpleHttpServer(
+                self._webservice_ip,
+                self._webservice_port,
+                self._local_webservice_path,
+                self._local_webservice_path_snippet,
+            )
+        except OSError as e:
+            self.logger.error(f'Webservice for TTS could not be started on {self._webservice_url}: {e}')
+            return
         self.logger.debug(
             f'Webservice init done with: ip={self._webservice_ip}, port={self._webservice_port}, path={self._local_webservice_path}, snippet_path={self._local_webservice_path_snippet}'
         )
@@ -3518,9 +3535,6 @@ class Sonos(SmartPlugin):
         # Check diskspace
         self._get_free_diskspace()
 
-        # Init webservice
-        self._init_webservice()
-
         return True
 
     def _parse_speaker_ips(self, speaker_ips: list) -> list:
@@ -3547,22 +3561,6 @@ class Sonos(SmartPlugin):
         self.logger.warning(
             f'debug_speaker: av_subscription: thread active {sonos_speaker[uid].av_subscription.subscriptionThreadIsActive}, eventSignal: {sonos_speaker[uid].av_subscription.eventSignalIsSet}'
         )
-
-    def get_soco_version(self) -> str:
-        """
-        Get version of used Soco and return it
-        """
-
-        try:
-            src = io.open('plugins/sonos/soco/__init__.py', encoding='utf-8').read()
-            metadata = dict(re.findall(r'__([a-z]+)__ = [\'"]([^\'"]+)[\'"]', src))
-        except Exception as e:
-            self.logger.warning(f'Version of used Soco module not available. Exception: {e}')
-            self.logger.warning(f'DEBUG get socoversion: Current dir: {os.getcwd()}')
-            return ''
-        else:
-            soco_version = metadata['version']
-            return soco_version
 
     def _set_soco_logger(self, level: str = 'WARNING') -> None:
         """
@@ -3596,7 +3594,7 @@ class Sonos(SmartPlugin):
 
         # check for sonos item
         if self.alive and caller != self.get_fullname():
-            self.logger.debug(f'update_item called for {item.path()} with value {item()} {caller=}')
+            self.logger.debug(f'update_item called for {item.property.path} with value {item()} {caller=}')
             item_config = self.get_item_config(item)
             command = item_config.get('sonos_send', '').lower()
             uid = item_config.get('uid')
