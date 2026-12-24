@@ -120,6 +120,19 @@ function chartPointsFromAjax(rows) {
 		.map(function (r) { return { x: r['0_orig'], y: r[CHART_VALUE_INDEX], duration: r[2] }; });
 }
 
+// A value holds until its row ends: draws a line up to the following gap (y is null) or up to now for the current value.
+function withEndPoints(points) {
+	const result = [];
+	points.forEach(function (p, i) {
+		result.push(p);
+		const next = points[i + 1];
+		if (p.y === null || (next && next.y !== null)) return;
+		const end = p.duration !== null ? p.x + p.duration : (next ? next.x : Date.now());
+		if (end > p.x) result.push({ x: end, y: p.y });
+	});
+	return result;
+}
+
 function formatChartValue(v) {
 	{% if item.property.type == 'bool' %}
 	return v >= 0.5 ? '{{ _("Wahr") }}' : '{{ _("Falsch") }}';
@@ -158,7 +171,8 @@ function renderChartStats(points) {
 
 function renderItemChart(points) {
 	points.sort(function (a, b) { return a.x - b.x; });
-	renderChartStats(points);
+	renderChartStats(points.filter(function (p) { return p.y !== null; }));
+	points = withEndPoints(points);
 	const canvas = document.getElementById('item_details_chart');
 	if (!canvas) return;
 	if (itemChart) {

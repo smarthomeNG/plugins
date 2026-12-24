@@ -780,8 +780,8 @@ class Database(SmartPlugin):
                 return
 
             open_entry = self._buffer_mgr.open_entry(item)
-            if open_entry is not None and open_entry.time == end and open_entry.value == item():
-                return  # unchanged value, its row is already open
+            if open_entry is not None and open_entry.time >= end and open_entry.value == item():
+                return  # unchanged value, its row is already open (after a gap it starts later than the value)
 
             # The open row starts after prev_change(), so step 1 would extend the previous value over the gap.
             if open_entry is not None and start < open_entry.time < end:

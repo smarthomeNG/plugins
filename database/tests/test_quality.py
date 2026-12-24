@@ -442,6 +442,37 @@ class TestGapAcrossDumps(TestDatabaseBase):
             self.rows(),
         )
 
+    def test_unchanged_updates_after_a_gap_that_ended_with_the_same_value(self):
+        """The gap ends with an unchanged value, so last_change() lies before the gap."""
+        self.set_value(20.0, 1000, 1000)
+        self.db_plugin._buffer_mgr.push(self.item, BufferEntry(time=self.t(1000), duration=None, value=20.0))
+        with self.at(2000):
+            self.item.db_mark_invalid()
+        self.db_plugin._dump()
+        with self.at(5000):
+            self.item.db_mark_valid()
+        self.db_plugin._buffer_mgr.push(self.item, BufferEntry(time=self.t(5000), duration=None, value=20.0))
+        expected = [
+            (1000, 1000, 20.0, QUALITY_VALID),
+            (2000, 3000, None, QUALITY_NO_DATA),
+            (5000, None, 20.0, QUALITY_VALID),
+        ]
+
+        for flushed in (False, True):
+            with self.subTest(flushed=flushed):
+                if flushed:
+                    self.db_plugin._dump()
+                self.db_plugin.update_item(self.item)
+                self.db_plugin._dump()
+                self.assertEqual(expected, self.rows())
+
+        self.set_value(30.0, 1000, 7000)
+        self.db_plugin.update_item(self.item)
+        self.db_plugin._dump()
+        self.assertEqual(
+            [*expected[:2], (5000, 2000, 20.0, QUALITY_VALID), (7000, None, 30.0, QUALITY_VALID)], self.rows()
+        )
+
     def test_mark_valid_after_dump_closes_the_gap(self):
         self.seed_dumped_value()
         with self.at(2000):
