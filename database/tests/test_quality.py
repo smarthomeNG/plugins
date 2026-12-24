@@ -426,6 +426,22 @@ class TestGapAcrossDumps(TestDatabaseBase):
             self.rows(),
         )
 
+    def test_unchanged_update_after_the_gap_keeps_the_previous_duration(self):
+        self.seed_dumped_value()
+        with self.at(2000):
+            self.item.db_mark_invalid()
+        self.set_value(20.0, 1000, 5000)
+        self.db_plugin.update_item(self.item)
+        self.db_plugin._dump()
+
+        self.db_plugin.update_item(self.item)  # called by the item itself if enforce_updates is set
+        self.db_plugin._dump()
+
+        self.assertEqual(
+            [(1000, 1000, 10.0, QUALITY_VALID), (2000, 3000, None, QUALITY_NO_DATA), (5000, None, 20.0, QUALITY_VALID)],
+            self.rows(),
+        )
+
     def test_mark_valid_after_dump_closes_the_gap(self):
         self.seed_dumped_value()
         with self.at(2000):

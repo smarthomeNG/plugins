@@ -779,8 +779,11 @@ class Database(SmartPlugin):
                 self._end_gap(item)
                 return
 
-            # The open row starts after prev_change(), so step 1 would extend the previous value over the gap.
             open_entry = self._buffer_mgr.open_entry(item)
+            if open_entry is not None and open_entry.time == end and open_entry.value == item():
+                return  # unchanged value, its row is already open
+
+            # The open row starts after prev_change(), so step 1 would extend the previous value over the gap.
             if open_entry is not None and start < open_entry.time < end:
                 self._buffer_mgr.close_open(item, end)
                 self._buffer_mgr.push(item, BufferEntry(time=end, duration=None, value=item()))
