@@ -454,11 +454,14 @@ class MaintenanceManager:
             # computed.
             try:
                 with plugin._db.transaction(timeout=300) as cur:
-                    # Cross-checked against item.last_change(), not the buffer (forgotten once
-                    # flushed) - a crash orphan looks identical in storage but fails this check.
+                    # A crash orphan looks identical in storage but matches neither of the two times.
                     open_time = plugin._log_store.find_open(item_id, cur=cur)
                     open_in_interval = open_time is not None and interval_start <= open_time < interval_end
-                    open_is_live = open_in_interval and plugin._timestamp(item.last_change()) == open_time
+                    open_row = plugin._buffer_mgr.open_row(item)
+                    open_is_live = open_in_interval and (
+                        plugin._timestamp(item.last_change()) == open_time
+                        or (open_row is not None and open_row.time == open_time)
+                    )
 
                     if edge_order:
                         # 'first'/'last': keep the actual oldest/newest raw
@@ -541,6 +544,8 @@ class MaintenanceManager:
                 connection_failed = True
                 break
 
+            if open_is_live:
+                plugin._buffer_mgr.move_open_row(item, open_time, interval_end)
             intervals_done += 1
 
         if intervals_done:

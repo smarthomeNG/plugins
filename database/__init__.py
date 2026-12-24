@@ -84,7 +84,7 @@ class Database(SmartPlugin):
     """
 
     ALLOW_MULTIINSTANCE = True
-    PLUGIN_VERSION = '2.0.2'
+    PLUGIN_VERSION = '2.0.3'
 
     # SQL queries: {item} = item table name, {log} = log table name
     # time, item_id, val_str, val_num, val_bool, changed
@@ -497,6 +497,8 @@ class Database(SmartPlugin):
 
             self.logger.debug(item.conf)
             self._buffer_mgr.register(item)
+            if self.alive and self._db_initialized:
+                self._recovery.adopt_open_gap(item)
             item.series = functools.partial(self._series, item=item.property.path)  # Zur Nutzung im Websocket Plugin
             item.db = functools.partial(
                 self._single, item=item.property.path
@@ -769,43 +771,24 @@ class Database(SmartPlugin):
                 prev_update_ts = self._timestamp(item.prev_update())
                 threshold_ms = invalid_after_seconds * 1000
                 if last_update_ts - prev_update_ts > threshold_ms:
-                    already_open_gap = self._buffer_mgr.last_entry(item)
-                    already_open_gap = (
-                        already_open_gap is not None
-                        and already_open_gap.duration is None
-                        and already_open_gap.quality == QUALITY_NO_DATA
-                    )
-                    if not already_open_gap:
-                        # Provable, not guessed: confirmed silent from here on,
-                        # so the item cannot still have held its old value past
-                        # this point, regardless of when this update arrived.
-                        self._mark_item_invalid(item, caller='database_invalid_after', at=prev_update_ts + threshold_ms)
+                    # The old value counts as valid up to the threshold only, however late this update arrived.
+                    self._mark_item_invalid(item, caller='database_invalid_after', at=prev_update_ts + threshold_ms)
 
             # ── Gap detection ────────────────────────────────────────────────
-            # If db_mark_invalid() was called previously and the open buffer
-            # entry is a no-data gap (quality=QUALITY_NO_DATA), this new valid
-            # measurement implicitly re-validates the item.  We must NOT use
-            # the standard step-1a duration formula here because that computes
-            #   end - item.prev_change()
-            # which reaches back to the last Python-value change *before* the
-            # gap started, making the gap duration appear longer than it really
-            # was.  Instead the gap is closed using its own start timestamp
-            # (BufferManager.close_open() computes end_ts - entry's own time).
-            last = self._buffer_mgr.last_entry(item)
-            in_gap = last is not None and last.duration is None and last.quality == QUALITY_NO_DATA
-            if in_gap:
+            if self._buffer_mgr.has_open_gap(item):
+                self._end_gap(item)
+                return
+
+            # The open row starts after prev_change(), so step 1 would extend the previous value over the gap.
+            open_entry = self._buffer_mgr.open_entry(item)
+            if open_entry is not None and start < open_entry.time < end:
                 self._buffer_mgr.close_open(item, end)
-                self.logger.info(
-                    f"update_item: implicit re-validation for '{item.property.path}' "
-                    f'— no-data gap closed (duration {self._seconds(end - last.time)} s)'
-                )
-                # Skip step 1b: there is no meaningful prev_value to record
-                # during a gap period.  Go straight to step 2.
                 self._buffer_mgr.push(item, BufferEntry(time=end, duration=None, value=item()))
                 return
 
             # ── Normal path ──────────────────────────────────────────────────
             # Determine, if DB buffer has a valid open "last" value:
+            last = self._buffer_mgr.last_entry(item)
             has_open_valid = last is not None and last.duration is None
 
             if debug_item:
@@ -890,7 +873,8 @@ class Database(SmartPlugin):
         value is **not** changed; only the database log is affected.  The gap
         entry is stored with ``val_quality=QUALITY_NO_DATA`` and all value
         columns ``NULL``.  Its duration remains open until
-        :meth:`_mark_item_valid` is called or a new value arrives.
+        :meth:`_mark_item_valid` is called or a new value arrives.  While a gap
+        is open, further calls have no effect.
 
         This method is injected onto every registered item as
         ``item.db_mark_invalid(caller, source)`` by :meth:`parse_item`.
@@ -907,13 +891,54 @@ class Database(SmartPlugin):
                         re-validation here.
         """
         start_ts = self._timestamp(self.shtime.now()) if at is None else at
-        self.logger.info(
-            f"db_mark_invalid: opening no-data gap for '{item.property.path}'"
-            + (f' (caller={caller})' if caller else '')
-        )
+        if self._timestamp(item.last_update()) <= start_ts:
+            self._end_gap_if_updated(item)
         # BufferManager.push_invalid() closes any currently-open valid entry
         # and appends the open-ended no-data entry in one call.
-        self._buffer_mgr.push_invalid(item, start_ts)
+        if self._buffer_mgr.push_invalid(item, start_ts):
+            self.logger.info(
+                f"db_mark_invalid: opening no-data gap for '{item.property.path}'"
+                + (f' (caller={caller})' if caller else '')
+            )
+
+    def _updated_since(self, item, gap) -> bool:
+        """Whether *item* was updated after *gap* began, with a changed or an unchanged value.
+
+        The initial value of a new item object is no update.
+
+        :param item: SmartHomeNG item object.
+        :param gap:  open gap of the item (BufferEntry).
+        :rtype:      bool
+        """
+        return self._timestamp(item.last_update()) > gap.time and not item.property.last_update_by.startswith('Init:')
+
+    def _end_gap(self, item):
+        """End the open no-data gap of *item* at its last update and log its current value from there on.
+
+        :param item: SmartHomeNG item object with an open gap.
+        """
+        gap = self._buffer_mgr.open_gap(item)
+        if gap is None:
+            return
+        end = max(gap.time, self._timestamp(item.last_update()))
+        self._buffer_mgr.close_open(item, end)
+        self._buffer_mgr.push(item, BufferEntry(time=end, duration=None, value=item()))
+        self.logger.info(
+            f"implicit re-validation for '{item.property.path}' "
+            f'— no-data gap closed (duration {self._seconds(end - gap.time)} s)'
+        )
+
+    def _end_gap_if_updated(self, item):
+        """End the open no-data gap of *item* if the item was updated since the gap began.
+
+        Covers updates that do not reach :meth:`update_item`: those with an unchanged value on an item
+        without ``enforce_updates``.
+
+        :param item: SmartHomeNG item object.
+        """
+        gap = self._buffer_mgr.open_gap(item)
+        if gap is not None and self._updated_since(item, gap):
+            self._end_gap(item)
 
     def _mark_item_valid(self, item, caller=None, source=None):
         """Close an open no-data gap for *item*.
@@ -941,9 +966,7 @@ class Database(SmartPlugin):
         """Whether *item* currently has an open no-data gap in the database log.
 
         Read-only counterpart to :meth:`_mark_item_invalid`/:meth:`_mark_item_valid`, for a
-        caller that needs to check current state before deciding whether to act - e.g. a
-        periodic scan must not call ``db_mark_invalid()`` repeatedly on an item that's already
-        marked, since that would fragment one real gap into several (see push_invalid()).
+        caller that needs to check current state before deciding whether to act.
 
         This method is injected onto every registered item as ``item.db_is_invalid()`` by
         :meth:`parse_item`.
@@ -951,7 +974,8 @@ class Database(SmartPlugin):
         :param item: SmartHomeNG item object.
         :rtype:      bool
         """
-        return self._buffer_mgr.has_open_gap(item)
+        gap = self._buffer_mgr.open_gap(item)
+        return gap is not None and not self._updated_since(item, gap)
 
     def _check_invalid_items(self):
         """Scheduled check for database_invalid_after items still silent right now.
@@ -979,14 +1003,6 @@ class Database(SmartPlugin):
                 continue
             last_update_ts = self._timestamp(item.last_update())
             if now_ts - last_update_ts <= threshold_ms:
-                continue
-            already_open_gap = self._buffer_mgr.last_entry(item)
-            already_open_gap = (
-                already_open_gap is not None
-                and already_open_gap.duration is None
-                and already_open_gap.quality == QUALITY_NO_DATA
-            )
-            if already_open_gap:
                 continue
             self._mark_item_invalid(item, caller='database_invalid_after (scan)', at=last_update_ts + threshold_ms)
 
@@ -1961,6 +1977,7 @@ class Database(SmartPlugin):
             items = self._buffer_mgr.items()
 
         for item in items:
+            self._end_gap_if_updated(item)
             entries = self._buffer_mgr.pop_all(item)
 
             if len(entries) or finalize:
@@ -1996,6 +2013,10 @@ class Database(SmartPlugin):
                         # Get current values of item
                         start = self._timestamp(item.last_change())
                         end = changed
+                        open_row = self._buffer_mgr.open_row(item)
+                        in_gap = open_row is not None and open_row.quality == QUALITY_NO_DATA
+                        if open_row is not None and not in_gap:
+                            start = max(start, open_row.time)  # later than last_change() if resumed after a gap
                         val = item()
                         try:
                             self._webdata[item.property.path].update({'value': val})
@@ -2021,7 +2042,8 @@ class Database(SmartPlugin):
                             # own default=None here silently inverted the
                             # documented default to False for every item that
                             # doesn't set it.
-                            if not self.get_iattr_value(item.conf, 'database_write_on_shutdown', True):
+                            # An open gap stays open: it continues after a restart, see CrashRecovery.
+                            if in_gap or not self.get_iattr_value(item.conf, 'database_write_on_shutdown', True):
                                 self.logger.debug(
                                     f'DEBUG _dump: Blocking rewrite to DB for item {item} with value {val}'
                                 )

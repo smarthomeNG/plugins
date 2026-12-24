@@ -24,7 +24,7 @@ Two parts, sharing one rule for where an open row ends (:meth:`CrashRecovery._cl
 
 import time
 
-from .constants import COL_ITEM_ID, QUALITY_VALID
+from .constants import COL_ITEM_ID, QUALITY_NO_DATA, QUALITY_VALID, BufferEntry, LogHead
 
 
 class CrashRecovery:
@@ -57,6 +57,32 @@ class CrashRecovery:
         but not before the row's own start."""
         return max(open_time, min(bound for bound in bounds if bound is not None))
 
+    def _adopt_if_open_gap(self, item, head: 'LogHead | None') -> bool:
+        """Tell the buffer that *item*'s newest log row *head* is an open no-data gap, if it is one.
+
+        :return: True if it is
+        """
+        if head is None or head.duration is not None or head.quality != QUALITY_NO_DATA:
+            return False
+        self._plugin._buffer_mgr.set_open_row(item, BufferEntry(head.time, None, None, QUALITY_NO_DATA))
+        return True
+
+    def adopt_open_gap(self, item) -> None:
+        """Continue the no-data gap that was open when *item*'s previous item object was removed.
+
+        :param item: item registered while the plugin is running
+        """
+        plugin = self._plugin
+        if plugin._db.verify(2) == 0:
+            return
+        try:
+            with plugin._db.transaction(timeout=5) as cur:
+                item_id = plugin.id(item, create=False, cur=cur)
+                if item_id is not None:
+                    self._adopt_if_open_gap(item, plugin._log_store.last_row(item_id, cur=cur))
+        except Exception as e:
+            self._log_failure(e, f'looking up an open gap of {item.property.path}', plugin._db)
+
     def close_startup_orphans(self) -> int:
         """Close the open last log row of every registered item at the last time any item was flushed.
 
@@ -64,7 +90,8 @@ class CrashRecovery:
         newest ``changed``, which every dump advances. The end is clamped to ``[row.time, start of this run]``.
 
         A row whose ``time`` equals the item's ``last_change()`` is the active value restored by
-        ``database: init`` and stays open.
+        ``database: init`` and stays open; the buffer is told about it, so a gap opened later ends that row.
+        An open no-data gap also stays open and is continued: only an update of the item ends it.
 
         :return: number of rows closed
         """
@@ -83,10 +110,14 @@ class CrashRecovery:
                     if item_id is None:
                         continue
                     head = plugin._log_store.last_row(item_id, cur=cur)
+                    if self._adopt_if_open_gap(item, head):
+                        continue
                     if head is None or head.duration is not None or head.quality != QUALITY_VALID:
                         continue
                     if head.time == plugin._timestamp(item.last_change()):
-                        continue  # still active: restored by `database: init`
+                        # still active: restored by `database: init`
+                        plugin._buffer_mgr.set_open_row(item, BufferEntry(head.time, None, item()))
+                        continue
                     end = self._closing_time(head.time, last_flush, plugin._plugin_start_ts)
                     plugin._log_store.close_open(item_id, head.time, end - head.time, cur=cur)
                     closed += 1

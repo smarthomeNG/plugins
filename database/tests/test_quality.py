@@ -359,5 +359,311 @@ class TestQualityEndToEnd(TestDatabaseBase):
         self.assertTrue(all(e.quality == QUALITY_VALID for e in entries), f'no gap should appear: {entries}')
 
 
+class TestGapAcrossDumps(TestDatabaseBase):
+    """An open gap outlives the periodic _dump() that writes and empties the buffer."""
+
+    def setUp(self):
+        self.db_plugin = self.plugin()
+        self.item = self.sh.items.return_item('main.num')
+        self.item_id = self.create_item(self.db_plugin, 'main.num')
+
+    def set_value(self, value, prev_change, last_change):
+        self.item.set(
+            value,
+            'test',
+            prev_change=self.db_plugin._datetime(self.t(prev_change)),
+            last_change=self.db_plugin._datetime(self.t(last_change)),
+        )
+
+    def seed_dumped_value(self):
+        """Leave an open row 10.0 from t=1000 in the database and nothing in the buffer."""
+        self.set_value(10.0, 1000, 1000)
+        self.db_plugin._buffer_mgr.push(self.item, BufferEntry(time=self.t(1000), duration=None, value=10.0))
+        self.db_plugin._dump()
+
+    def at(self, seconds):
+        return mock.patch.object(self.db_plugin.shtime, 'now', return_value=self.db_plugin._datetime(self.t(seconds)))
+
+    def rows(self):
+        """All log rows as (time, duration, val_num, val_quality), times in seconds."""
+        return [
+            (row[0] / 1000, None if row[2] is None else row[2] / 1000, row[4], row[7])
+            for row in sorted(self.db_plugin.readLogs(self.item_id))
+        ]
+
+    def test_gap_is_still_open_after_dump(self):
+        self.seed_dumped_value()
+        self.item.db_mark_invalid()
+        self.db_plugin._dump()
+
+        self.assertTrue(self.item.db_is_invalid())
+
+    def test_repeated_marking_with_dumps_in_between_opens_one_gap(self):
+        self.seed_dumped_value()
+
+        with self.assertLogs(self.db_plugin.logger, level='INFO') as log:
+            for seconds in (2000, 2060, 2120):
+                with self.at(seconds):
+                    self.item.db_mark_invalid()
+                    self.db_plugin._dump()
+
+        self.assertEqual(1, sum('opening no-data gap' in line for line in log.output))
+        self.assertEqual([(1000, 1000, 10.0, QUALITY_VALID), (2000, None, None, QUALITY_NO_DATA)], self.rows())
+
+    def test_new_value_after_dump_closes_the_gap_and_keeps_the_previous_duration(self):
+        self.seed_dumped_value()
+        with self.at(2000):
+            self.item.db_mark_invalid()
+        self.db_plugin._dump()
+
+        self.set_value(20.0, 1000, 5000)
+        self.db_plugin.update_item(self.item)
+        self.db_plugin._dump()
+
+        self.assertFalse(self.item.db_is_invalid())
+        self.assertEqual(
+            [(1000, 1000, 10.0, QUALITY_VALID), (2000, 3000, None, QUALITY_NO_DATA), (5000, None, 20.0, QUALITY_VALID)],
+            self.rows(),
+        )
+
+    def test_mark_valid_after_dump_closes_the_gap(self):
+        self.seed_dumped_value()
+        with self.at(2000):
+            self.item.db_mark_invalid()
+        self.db_plugin._dump()
+
+        with self.at(3000):
+            self.item.db_mark_valid()
+        self.db_plugin._dump()
+
+        self.assertFalse(self.item.db_is_invalid())
+        self.assertEqual((2000, 1000, None, QUALITY_NO_DATA), self.rows()[-1])
+
+    def test_second_outage_opens_a_second_gap(self):
+        self.seed_dumped_value()
+        with self.at(2000):
+            self.item.db_mark_invalid()
+        self.db_plugin._dump()
+        self.set_value(20.0, 1000, 3000)
+        self.db_plugin.update_item(self.item)
+        self.db_plugin._dump()
+
+        with self.at(4000):
+            self.item.db_mark_invalid()
+        self.db_plugin._dump()
+
+        self.assertEqual([2000, 4000], [row[0] for row in self.rows() if row[3] == QUALITY_NO_DATA])
+
+    def test_gap_survives_a_failed_dump(self):
+        self.seed_dumped_value()
+        with self.at(2000):
+            self.item.db_mark_invalid()
+        with mock.patch.object(self.db_plugin._db, 'verify', return_value=0):
+            self.db_plugin._dump()
+
+        self.assertTrue(self.item.db_is_invalid())
+        self.db_plugin._dump()
+        self.assertEqual([(1000, 1000, 10.0, QUALITY_VALID), (2000, None, None, QUALITY_NO_DATA)], self.rows())
+
+    def test_value_restored_after_a_crash_ends_where_the_gap_starts(self):
+        self.db_plugin.insertLog(self.item_id, time=self.t(1000), duration=None, val=10.0, it='num')
+        self.db_plugin.updateItem(self.item_id, self.t(1000), None, 10.0, 'num', self.t(1500))
+        self.set_value(10.0, 1000, 1000)
+        self.db_plugin._plugin_start_ts = self.t(1800)
+        self.db_plugin._recovery.close_startup_orphans()
+
+        with self.at(2000):
+            self.item.db_mark_invalid()
+        self.db_plugin._dump()
+
+        self.assertEqual([(1000, 1000, 10.0, QUALITY_VALID), (2000, None, None, QUALITY_NO_DATA)], self.rows())
+
+    # ── shutdown, restart, item removal ───────────────────────────────────────
+
+    def open_dumped_gap(self):
+        """Value 10.0 from t=1000, gap from t=2000, both dumped."""
+        self.seed_dumped_value()
+        with self.at(2000):
+            self.item.db_mark_invalid()
+        self.db_plugin._dump()
+
+    def restore_item_from_db(self):
+        """Give the item the state `database: init` restores, with an empty buffer as after a restart."""
+        self.db_plugin._buffer_mgr.deregister(self.item)
+        self.db_plugin._handled_items.remove(self.item)
+        self.db_plugin.parse_item(self.item)
+
+    def test_shutdown_during_a_gap_keeps_the_previous_duration(self):
+        self.open_dumped_gap()
+
+        with self.at(9000):
+            self.db_plugin._dump(finalize=True)
+
+        self.assertEqual([(1000, 1000, 10.0, QUALITY_VALID), (2000, None, None, QUALITY_NO_DATA)], self.rows())
+
+    def test_gap_continues_across_a_restart(self):
+        self.open_dumped_gap()
+        with self.at(9000):
+            self.db_plugin._dump(finalize=True)
+        self.db_plugin.alive = False
+        self.restore_item_from_db()
+        self.db_plugin._plugin_start_ts = self.t(9500)
+        self.db_plugin._close_startup_orphans()
+        self.db_plugin.alive = True
+        self.db_plugin._dump()
+        self.assertTrue(self.item.db_is_invalid())
+
+        self.set_value(20.0, 1000, 10000)
+        self.db_plugin.update_item(self.item)
+        self.db_plugin._dump()
+
+        self.assertEqual(
+            [
+                (1000, 1000, 10.0, QUALITY_VALID),
+                (2000, 8000, None, QUALITY_NO_DATA),
+                (10000, None, 20.0, QUALITY_VALID),
+            ],
+            self.rows(),
+        )
+
+    def test_gap_is_not_ended_by_the_initial_value_of_a_new_item_object(self):
+        self.db_plugin.insertLog(
+            self.item_id, time=self.t(2000), duration=None, val=None, it='num', quality=QUALITY_NO_DATA
+        )
+        self.db_plugin.updateItem(self.item_id, self.t(1000), None, 10.0, 'num', self.t(3000))
+        self.db_plugin._plugin_start_ts = self.t(9500)
+        self.db_plugin._close_startup_orphans()  # the item still has its creation-time history
+        self.assertTrue(self.item.property.last_update_by.startswith('Init:'))
+
+        self.db_plugin._dump()
+
+        self.assertTrue(self.item.db_is_invalid())
+
+    def test_gap_continues_when_the_item_is_removed_and_recreated(self):
+        self.open_dumped_gap()
+
+        with self.at(3000):
+            self.db_plugin.remove_item(self.item)
+        self.db_plugin.parse_item(self.item)
+
+        self.assertTrue(self.item.db_is_invalid())
+        self.assertEqual([(1000, 1000, 10.0, QUALITY_VALID), (2000, None, None, QUALITY_NO_DATA)], self.rows())
+
+    # ── recovery with an unchanged value ──────────────────────────────────────
+
+    def write_same_value(self, seconds):
+        """Write the current value again: advances last_update() only, update_item() is not called."""
+        with self.at(seconds):
+            self.item(self.item(), 'device')
+
+    RECOVERED = [
+        (1000, 1000, 10.0, QUALITY_VALID),
+        (2000, 3000, None, QUALITY_NO_DATA),
+        (5000, None, 10.0, QUALITY_VALID),
+    ]
+
+    def test_unchanged_value_ends_the_gap(self):
+        self.open_dumped_gap()
+
+        self.write_same_value(5000)
+
+        self.assertFalse(self.item.db_is_invalid())
+        self.db_plugin._dump()
+        self.assertEqual(self.RECOVERED, self.rows())
+
+    def test_unchanged_value_with_enforce_updates_ends_the_gap(self):
+        self.open_dumped_gap()
+
+        self.write_same_value(5000)
+        self.db_plugin.update_item(self.item)  # called by the item itself if enforce_updates is set
+        self.db_plugin._dump()
+
+        self.assertEqual(self.RECOVERED, self.rows())
+
+    def test_change_after_an_unchanged_recovery_keeps_the_gap(self):
+        for dump_before_change in (True, False):
+            with self.subTest(dump_before_change=dump_before_change):
+                self.setUp()
+                self.open_dumped_gap()
+                self.write_same_value(5000)
+                self.db_plugin._end_gap_if_updated(self.item)
+                if dump_before_change:
+                    self.db_plugin._dump()
+
+                self.set_value(20.0, 1000, 7000)
+                self.db_plugin.update_item(self.item)
+                self.db_plugin._dump()
+
+                self.assertEqual(
+                    self.RECOVERED[:2] + [(5000, 2000, 10.0, QUALITY_VALID), (7000, None, 20.0, QUALITY_VALID)],
+                    self.rows(),
+                )
+
+    def test_second_outage_after_an_unchanged_recovery_opens_a_second_gap(self):
+        self.open_dumped_gap()
+        self.write_same_value(5000)
+
+        with self.at(6000):
+            self.item.db_mark_invalid()
+        self.db_plugin._dump()
+
+        self.assertEqual(
+            self.RECOVERED[:2] + [(5000, 1000, 10.0, QUALITY_VALID), (6000, None, None, QUALITY_NO_DATA)], self.rows()
+        )
+
+    def test_shutdown_after_an_unchanged_recovery_keeps_the_gap(self):
+        self.open_dumped_gap()
+        self.write_same_value(5000)
+
+        with self.at(9000):
+            self.db_plugin._dump(finalize=True)
+
+        self.assertEqual(self.RECOVERED[:2] + [(5000, 4000, 10.0, QUALITY_VALID)], self.rows())
+
+    def test_change_after_crash_after_an_unchanged_recovery_keeps_the_gap(self):
+        self.open_dumped_gap()
+        self.write_same_value(5000)
+        self.db_plugin._dump()
+        self.restore_item_from_db()
+        self.db_plugin._plugin_start_ts = self.t(6000)
+        self.db_plugin._close_startup_orphans()
+
+        with self.at(7000):
+            self.item(20.0, 'device')
+        self.db_plugin.update_item(self.item)
+        self.db_plugin._dump()
+
+        self.assertEqual(
+            self.RECOVERED[:2] + [(5000, 2000, 10.0, QUALITY_VALID), (7000, None, 20.0, QUALITY_VALID)], self.rows()
+        )
+
+    def test_compaction_keeps_the_open_row_of_a_resumed_value(self):
+        hour = 3600
+        day = 24 * hour
+        self.item = self.sh.items.return_item('main.maxage_avg')  # maxage 1 day, interval 1 h
+        self.item_id = self.create_item(self.db_plugin, 'main.maxage_avg')
+        self.set_value(10.0, 0, 0)
+        resumed = BufferEntry(time=self.t(600), duration=None, value=10.0)
+        self.db_plugin._buffer_mgr.push(self.item, resumed)
+        self.db_plugin._dump()
+
+        self.db_plugin._compact_maxage(
+            self.item, self.item_id, 'main.maxage_avg', self.db_plugin._datetime(self.t(2 * hour)), 'avg'
+        )
+        self.set_value(20.0, 0, day)
+        self.db_plugin.update_item(self.item)
+        self.db_plugin._dump()
+
+        self.assertEqual(
+            [
+                (0, hour, 10.0, QUALITY_VALID),
+                (hour, hour, 10.0, QUALITY_VALID),
+                (2 * hour, day - 2 * hour, 10.0, QUALITY_VALID),
+                (day, None, 20.0, QUALITY_VALID),
+            ],
+            self.rows(),
+        )
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

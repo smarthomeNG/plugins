@@ -25,6 +25,9 @@ per item.  Each entry represents one *log row*:
   back-filled: ``duration = new_timestamp - entry.time``.
 - On ``_dump()``, the full list is removed from the buffer and written to
   the database.  If the write fails, the entries are restored.
+- An entry flushed while still open is remembered as the item's *open row*,
+  so an open gap stays known, and the row can still be closed, after the
+  buffer was emptied.
 """
 
 import threading
@@ -64,6 +67,8 @@ class BufferManager:
 
     def __init__(self) -> None:
         self._buffer: Dict[object, List[BufferEntry]] = {}
+        # Last entry popped per item, if its duration was unknown; superseded by any buffered entry.
+        self._open_rows: Dict[object, BufferEntry] = {}
         self._lock = threading.Lock()
 
     # ── registration ──────────────────────────────────────────────────────────
@@ -89,6 +94,39 @@ class BufferManager:
         """
         with self._lock:
             self._buffer.pop(item, None)
+            self._open_rows.pop(item, None)
+
+    def set_open_row(self, item, entry: BufferEntry) -> None:
+        """Record *entry* as the item's log row that is already in the database and still open.
+
+        :param item:  SmartHomeNG item object.
+        :param entry: The row's content, with ``duration=None``.
+        """
+        with self._lock:
+            self._open_rows[item] = entry
+
+    def open_row(self, item) -> 'BufferEntry | None':
+        """Return the item's last flushed entry if it was open then, or ``None``.
+
+        :param item: SmartHomeNG item object.
+        :rtype:      BufferEntry | None
+        """
+        with self._lock:
+            return self._open_rows.get(item)
+
+    def move_open_row(self, item, old_time: int, new_time: int) -> None:
+        """Follow a change of the open row's start time in the database (maxage compaction).
+
+        Does nothing if the open row of *item* does not start at *old_time*.
+
+        :param item:     SmartHomeNG item object.
+        :param old_time: Start time of the row so far (milliseconds).
+        :param new_time: New start time (milliseconds).
+        """
+        with self._lock:
+            entry = self._open_rows.get(item)
+            if entry is not None and entry.time == old_time:
+                self._open_rows[item] = entry._replace(time=new_time)
 
     # ── writing ───────────────────────────────────────────────────────────────
 
@@ -129,20 +167,38 @@ class BufferManager:
         becomes known.  This method back-fills it before pushing the new
         entry.
 
-        Does nothing if the buffer is empty or if the last entry already
-        has a duration set (i.e. is already closed).
+        If the open entry was already flushed, a closed copy is buffered; the
+        next dump updates the log row with the same start time.
+
+        Does nothing if there is no open entry.
 
         :param item:   SmartHomeNG item.
         :param end_ts: Timestamp at which the previous value ended
                        (milliseconds since epoch).
         """
         with self._lock:
-            buf = self._buffer.get(item)
-            if buf and buf[-1].duration is None:
-                last = buf[-1]
-                buf[-1] = last._replace(duration=end_ts - last.time)
+            self._close_open(item, end_ts)
 
-    def push_invalid(self, item, start_ts: int) -> None:
+    def _open_entry(self, item) -> 'BufferEntry | None':
+        """Return the item's open entry, buffered or already flushed; the caller holds the lock."""
+        buf = self._buffer.get(item)
+        if buf:
+            return buf[-1] if buf[-1].duration is None else None
+        return self._open_rows.get(item)
+
+    def _close_open(self, item, end_ts: int) -> None:
+        """See :meth:`close_open`; the caller holds the lock."""
+        entry = self._open_entry(item)
+        if entry is None:
+            return
+        closed = entry._replace(duration=end_ts - entry.time)
+        buf = self._buffer[item]
+        if buf:
+            buf[-1] = closed
+        else:
+            buf.append(closed)
+
+    def push_invalid(self, item, start_ts: int) -> bool:
         """Open a *no-data* gap entry for *item*.
 
         Call this when a data source signals that it has lost connectivity.
@@ -150,12 +206,19 @@ class BufferManager:
         value fields ``None``.  Its duration remains open (``None``) until
         :meth:`close_open` is called when connectivity is restored.
 
+        Does nothing if a gap is already open.
+
         :param item:     SmartHomeNG item.
         :param start_ts: Timestamp when the gap started (milliseconds).
+        :return:         ``True`` if a gap was opened, ``False`` if one was already open.
         """
-        # Close any currently-open valid entry first.
-        self.close_open(item, start_ts)
-        self.push(item, BufferEntry(time=start_ts, duration=None, value=None, quality=QUALITY_NO_DATA))
+        with self._lock:
+            entry = self._open_entry(item)
+            if entry is not None and entry.quality == QUALITY_NO_DATA:
+                return False
+            self._close_open(item, start_ts)
+            self._buffer[item].append(BufferEntry(time=start_ts, duration=None, value=None, quality=QUALITY_NO_DATA))
+            return True
 
     # ── reading / introspection ────────────────────────────────────────────────
 
@@ -172,16 +235,34 @@ class BufferManager:
             buf = self._buffer.get(item, [])
             return bool(buf) and buf[-1].duration is None
 
+    def open_entry(self, item) -> 'BufferEntry | None':
+        """Return the open entry of *item*, whether still buffered or already flushed, or ``None``.
+
+        :param item: SmartHomeNG item.
+        :rtype:      BufferEntry | None
+        """
+        with self._lock:
+            return self._open_entry(item)
+
+    def open_gap(self, item) -> 'BufferEntry | None':
+        """Return the open no-data gap of *item*, or ``None``.
+
+        A gap is open from ``push_invalid()`` until ``close_open()``, whether or not it was flushed
+        to the database in between.
+
+        :param item: SmartHomeNG item.
+        :rtype:      BufferEntry | None
+        """
+        entry = self.open_entry(item)
+        return entry if entry is not None and entry.quality == QUALITY_NO_DATA else None
+
     def has_open_gap(self, item) -> bool:
-        """Return ``True`` if *item* currently has an open no-data gap (``push_invalid()`` was
-        called and nothing has closed it since - neither ``close_open()`` nor a new value).
+        """Return ``True`` if *item* has an open no-data gap, see :meth:`open_gap`.
 
         :param item: SmartHomeNG item.
         :rtype:      bool
         """
-        with self._lock:
-            buf = self._buffer.get(item, [])
-            return bool(buf) and buf[-1].duration is None and buf[-1].quality == QUALITY_NO_DATA
+        return self.open_gap(item) is not None
 
     def last_entry(self, item) -> 'BufferEntry | None':
         """Return the last buffered entry for *item*, or ``None``.
@@ -227,6 +308,11 @@ class BufferManager:
             entries = list(self._buffer.get(item, []))
             if item in self._buffer:
                 del self._buffer[item][: len(entries)]
+            if entries:
+                if entries[-1].duration is None:
+                    self._open_rows[item] = entries[-1]
+                else:
+                    self._open_rows.pop(item, None)
             return entries
 
     def restore(self, item, entries: List[BufferEntry]) -> None:

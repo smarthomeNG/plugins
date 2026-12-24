@@ -812,6 +812,8 @@ Verbindung zur Datenquelle unterbrochen wird.
 Der Python-Wert des Items bleibt dabei **unverändert** — die Methode wirkt
 ausschließlich auf den Datenbankpuffer.
 
+Ist für das Item bereits eine Lücke offen, hat ein weiterer Aufruf keine Wirkung.
+
 .. code-block:: python
 
     # Beispiel: im solar-Plugin, wenn die Verbindung verloren geht
@@ -888,3 +890,10 @@ Das bedeutet: Wenn ein Gerät nach einem Verbindungsabbruch wieder Werte liefert
 genügt es, den neuen Messwert direkt zu setzen.  ``db_mark_valid()`` ist dann
 optional und muss nur explizit aufgerufen werden, wenn die Lücke geschlossen
 werden soll, *bevor* der erste neue Messwert bekannt ist.
+
+Das gilt auch, wenn das Gerät denselben Wert wie vor dem Ausfall liefert: Die Lücke
+endet beim letzten Update des Items, spätestens beim nächsten Schreiben des Puffers
+(Parameter ``cycle``) wird dies erkannt.
+
+Eine offene Lücke bleibt über einen Neustart von SmartHomeNG hinweg bestehen und
+endet erst mit dem nächsten Update des Items.
