@@ -430,6 +430,9 @@ dabei ist
    -  **int** eine ganze Zahl
    -  **num** eine beliebige Zahl
 
+Nur der OBIS Code ist Pflicht. Fehlende Angaben am Ende werden durch Index ``0``, ``Value`` und einen Wert ohne
+Konvertierung ersetzt.
+
 Für einen Wertetyp mit ``time`` oder ``date`` wird für das Item ein Python datetime erstellt.
 Das impliziert, das das Item einen Typ ``foo`` in der Definition in der entsprechenden item.yaml bekommt.
 

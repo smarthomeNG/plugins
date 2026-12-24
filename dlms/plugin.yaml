@@ -12,7 +12,7 @@ plugin:
     #documentation: http://smarthomeng.de/user/plugins/dlms/user_doc.html
     support: https://knx-user-forum.de/forum/supportforen/smarthome-py/1002464-support-thread-für-dlms-plugin
 
-    version: 1.9.6                 # Plugin version
+    version: 1.9.7                 # Plugin version
     sh_minversion: '1.8'             # minimum shNG version to use this plugin
     #sh_maxversion:                # maximum shNG version to use this plugin (leave empty if latest)
 #   py_minversion:             # minimum Python version to use for this plugin, due to f-strings
@@ -106,7 +106,7 @@ parameters:
 item_attributes:
     # Definition of item attributes defined by this plugin
     dlms_obis_code:
-        type: list(4,str,int,str,str)
+        type: list(str,int,str,str)
         description:
             de: >
                 Anweisung welcher Teil einer OBIS Zeile geparst und dem Item zugewiesen werden soll

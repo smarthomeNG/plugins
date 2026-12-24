@@ -1,0 +1,21 @@
+single:
+    type: str
+    dlms_obis_code: '1-1:1.8.1'
+code_and_index:
+    type: str
+    dlms_obis_code:
+        - '1-1:1.8.1'
+        - 1
+unit:
+    type: str
+    dlms_obis_code:
+        - '1-1:1.8.1'
+        - 0
+        - Unit
+complete:
+    type: num
+    dlms_obis_code:
+        - '1-1:1.8.1'
+        - 0
+        - Value
+        - num
