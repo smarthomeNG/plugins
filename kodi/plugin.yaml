@@ -1,12 +1,15 @@
 
 plugin:
     type: interface
-    description: Kodi Mediacenter
+    description:
+        de: 'Anbindung von Kodi (ehemals XBMC)'
+        en: 'Connecting Kodi (formerly XBMC)'
     maintainer: Morg
     tester: OnkelAndy
     state: ready
     keywords: iot device mediacenter kodi xmbc sdp
-    version: 2.0.1
+    support: https://knx-user-forum.de/forum/supportforen/smarthome-py/1364598-supportthread-für-kodi-plugin
+    version: 2.0.2
     sh_minversion: '2.0.0'
 #   py_minversion:
     sdp_minversion: '2.0.0'

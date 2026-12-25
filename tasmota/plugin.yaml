@@ -9,7 +9,6 @@ plugin:
     tester: msinn                  # Who tests this plugin?
     state: ready                   # change to ready when done with development
     keywords: iot
-    documentation: http://smarthomeng.de/user/plugins/tasmota/user_doc.html
     support: https://knx-user-forum.de/forum/supportforen/smarthome-py/1520293-support-thread-für-das-tasmota-plugin
 
     version: 2.0.2                 # Plugin version
@@ -139,8 +138,8 @@ item_attributes:
         type: str
         default: delete_retained_messages
         description:
-            de: ""
-            en: ""
+            de: "Admin-Funktion des Plugins, die ausgeführt wird, wenn das Item auf True gesetzt wird; das Plugin setzt das Item danach auf False zurück. delete_retained_messages löscht die vom Plugin empfangenen Retained Messages auf dem MQTT Broker"
+            en: "Admin function of the plugin that is executed when the item is set to True; the plugin resets the item to False afterwards. delete_retained_messages deletes the retained messages received by the plugin from the MQTT broker"
         valid_list:
             - delete_retained_messages
 

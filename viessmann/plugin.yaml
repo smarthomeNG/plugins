@@ -8,7 +8,8 @@ plugin:
     maintainer: Morg
     state: ready
     keywords: iot device sdp
-    version: '3.0.1'
+    support: https://knx-user-forum.de/forum/supportforen/smarthome-py/1455991-viessmann-plugin-neuentwicklung-python-hilfe/
+    version: '3.0.2'
     sh_minversion: '2.0.0'
 #   py_minversion:
     sdp_minversion: '2.0.0'
@@ -21,12 +22,16 @@ parameters:
     serialport:
         type: str
         mandatory: true
-        description: Serieller Port
+        description:
+            de: Serieller Port, an dem der Lesekopf angeschlossen ist (z.B. /dev/ttyUSB0)
+            en: Serial port the optical read head is connected to (e.g. /dev/ttyUSB0)
 
     model:
         type: foo
         default: None
-        description: Gerätemodell
+        description:
+            de: Gerätemodell, bestimmt den verwendeten Befehlssatz (V200HO1C, V200KO1B, V200KW2, V200WO1C oder VScotHO1_200_11)
+            en: Device model, determines the command set used (V200HO1C, V200KO1B, V200KW2, V200WO1C or VScotHO1_200_11)
 
     viess_proto:
         type: str
@@ -34,7 +39,9 @@ parameters:
         valid_list:
         -   P300
         -   KW
-        description: Kommunikationsprotokoll der Heizung
+        description:
+            de: Kommunikationsprotokoll der Heizung
+            en: Communication protocol of the heating system
 
     p300_init_retries:
         type: num
@@ -47,7 +54,9 @@ parameters:
     cycle:
         type: num
         default: 30
-        description: Intervall für regelmäßiges Lesen
+        description:
+            de: Plugin-weites Intervall in Sekunden für regelmäßiges Lesen
+            en: Plugin-wide interval in seconds for cyclic reading
 
     suspend_item:
         type: str
@@ -100,12 +109,17 @@ parameters:
     command_class:
         type: str
         default: SDPCommandViessmann
-        description: Name der Klasse für Commands
+        description:
+            de: Name der Klasse für Commands
+            en: Name of the class used for commands
 
+    # without effect, to be removed with the next major version
     clean_structs:
         type: bool
         default: true
-        description: Entferne Struct-Elemente, die vom gewählten Modell nicht unterstützt werden
+        description:
+            de: Ohne Funktion, wird mit der nächsten Major-Version entfernt
+            en: Without effect, will be removed with the next major version
 
     invalidate_on_disconnect:
         type: bool

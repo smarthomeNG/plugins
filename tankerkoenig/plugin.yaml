@@ -9,10 +9,9 @@ plugin:
     tester: Sandman60
     state: ready
 #    keywords: iot xyz
-    documentation: http://smarthomeng.de/user/plugins_doc/config/tankerkoenig.html
     support: https://knx-user-forum.de/forum/supportforen/smarthome-py/938924-benzinpreis-plugin
     keywords: petrol station, fuel prices, petrol prices
-    version: 2.1.1                 # Plugin version
+    version: 3.0.0                 # Plugin version
     sh_minversion: '1.9'             # minimum shNG version to use this plugin
 #    sh_maxversion:                 # maximum shNG version to use this plugin (leave empty if latest)
 #    py_minversion:                 # minimum Python version to use for this plugin
@@ -74,8 +73,8 @@ item_attributes:
     tankerkoenig_attr:
         type: str
         description:
-            de: ''
-            en: ''
+            de: 'Wert der mit tankerkoenig_id angegebenen Tankstelle, der in das Item geschrieben wird (Preis, Öffnungsstatus oder Stammdaten)'
+            en: 'Value of the petrol station given by tankerkoenig_id that is written to the item (price, opening state or master data)'
         valid_list:
             - 'E5'
             - 'E10'
@@ -160,10 +159,10 @@ logic_parameters: NONE
 plugin_functions:
     # Definition of function interface of the plugin
     get_petrol_stations:
-        type: dict
+        type: list(dict)
         description:
-            de: "Diese Funktion liefert ein DICT mit den Tankstellen im Umkreis."
-            en: "This function returns a DICT with petrol stations around a coordinate."
+            de: "Diese Funktion liefert eine Liste (ein DICT je Tankstelle) mit den Tankstellen im Umkreis."
+            en: "This function returns a list (one DICT per station) of petrol stations around a coordinate."
 
         parameters:
             lat:
@@ -178,7 +177,7 @@ plugin_functions:
                     en: "Longitude of center."
 
 
-            type:
+            price:
                 type: str
                 description:
                     de: "Typ des Benzins: 'e5', 'e10', 'diesel' oder 'all'."
@@ -187,8 +186,8 @@ plugin_functions:
             sort:
                 type: str
                 description:
-                    de: "Sortierreihenfolge der Ergebnisse, 'price' oder 'dist'."
-                    en: "Sort order of results, 'price', or 'dist'."
+                    de: "Sortierreihenfolge der Ergebnisse, nur 'price' wird unterstützt."
+                    en: "Sort order of results, only 'price' is supported."
 
             rad:
                 type: float
@@ -204,7 +203,7 @@ plugin_functions:
             en: "This function returns details about a petrol station as DICT with keys: 'e5', 'e10', 'diesel', 'street', 'houseNumber', 'postCode', 'place', 'brand', 'id', 'lng', 'name', 'lat', 'isOpen'"
 
         parameters:
-            id:
+            station_id:
                 type: str
                 description:
                     de: "UUID für die anzufragende Tankstelle."
@@ -217,7 +216,7 @@ plugin_functions:
             en: "This function returns details about a petrol station as DICT with keys: 'street', 'houseNumber', 'postCode', 'place', 'brand', 'id', 'lng', 'name', 'lat'"
 
         parameters:
-            id:
+            station_id:
                 type: str
                 description:
                     de: "UUID für die anzufragende Tankstelle."
@@ -227,10 +226,10 @@ plugin_functions:
         type: dict
         description:
             de: "Gibt ein DICT mit Preisen für ein Array an Tankstellen-IDs zurück. Benutzung wird vom Tankerkoenig Team aus Performanzgründen empfohlen!!!"
-            en: "Returns a list of prices for an array of petrol station ids. Recommended to be used by tankerkoenig team due to performance issues!!!"
+            en: "Returns a DICT with prices for an array of petrol station ids. Recommended to be used by tankerkoenig team due to performance issues!!!"
 
         parameters:
-            ids:
+            station_ids:
                 type: list(str)
                 description:
                     de: "Array der Tankstellen IDs, für die Preise angefragt werden sollen."

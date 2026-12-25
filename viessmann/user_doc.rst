@@ -84,10 +84,15 @@ plugin.yaml
 .. code:: yaml
 
     viessmann:
-        protocol: P300
+        viess_proto: P300
         plugin_name: viessmann
-        heating_type: V200KO1B
+        model: V200KO1B
         serialport: /dev/ttyUSB_optolink
+
+.. note::
+
+    Der Parameter ``clean_structs`` hat keine Funktion und wird mit der nächsten Major-Version entfernt. Er sollte
+    nicht mehr in der ``plugin.yaml`` angegeben werden. Die Structs sind für jedes Gerätemodell getrennt definiert.
 
 
 items.yaml
