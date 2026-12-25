@@ -53,10 +53,10 @@ class TestPeriodChange(TestDatabaseBase):
         self.source_id = self.create_item(self.database, 'main.num')
         self.noon = self.addon.shtime.now().replace(hour=12, minute=0, second=0, microsecond=0)
 
-    def item(self, path, fct, value=0):
+    def item(self, path, fct, value=0, **conf):
         """The item at *path* as *fct* of main.num, holding *value*."""
         item = get_item(self, path)
-        item.conf.update({'db_addon_fct': fct, 'db_addon_database_item': 'main.num'})
+        item.conf.update({'db_addon_fct': fct, 'db_addon_database_item': 'main.num', **conf})
         self.addon.parse_item(item)
         self.addon._update_database_items()
         item(value, 'test')
@@ -138,6 +138,42 @@ class TestPeriodChange(TestDatabaseBase):
         self.change(3, changed=yesterday)
 
         self.assertEqual([10, 3], [of_day(), of_week()])
+
+    def test_an_ignored_value_changes_no_item(self):
+        minimum = self.item('main.maxage', 'minmax_heute_min', 5, db_addon_ignore_value=0)
+        maximum = self.item('main.maxage_sum', 'minmax_heute_max', 9, db_addon_ignore_value_list=['> -10', '< 50'])
+        consumption = self.item('main.maxage_avg', 'verbrauch_heute', 7, db_addon_ignore_value=0)
+        self.addon.current_values['day'] = {self.source: {'min': 5, 'max': 9}}
+        self.addon.previous_values['day'] = {self.source: 1}
+
+        self.change(0)
+        self.assertEqual([5, 9, 7], [minimum(), maximum(), consumption()])
+        self.change(80)
+
+        self.assertEqual([5, 9, 79], [minimum(), maximum(), consumption()])
+
+    def test_an_ignored_first_value_is_no_minimum(self):
+        minimum = self.item('main.maxage', 'minmax_heute_min', 8, db_addon_ignore_value=0)
+
+        self.log(0.1, 0)
+        self.change(0)
+        self.assertEqual(8, minimum())
+        self.log(0, 4)
+        self.change(4)
+
+        self.assertEqual(4, minimum())
+
+    def test_an_ignored_value_does_not_start_a_period(self):
+        minimum = self.item('main.maxage', 'minmax_heute_min', 8, db_addon_ignore_value=0)
+        self.source(0, 'test')
+
+        self.end('day')
+        self.addon._start_new_periods()
+        self.assertEqual(8, minimum())
+        self.log(0, 6)
+        self.change(6)
+
+        self.assertEqual(6, minimum())
 
     def test_a_suspended_item_is_left_alone(self):
         consumption = self.item('main.maxage', 'verbrauch_heute', 30)

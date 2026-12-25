@@ -56,6 +56,9 @@ WEEK = 'week'
 MONTH = 'month'
 YEAR = 'year'
 
+#: the operators of the ignore value lists
+COMPARISONS = {'!=': operator.ne, '>=': operator.ge, '<=': operator.le, '>': operator.gt, '<': operator.lt}
+
 
 class DatabaseAddOn(SmartPlugin):
     """
@@ -642,9 +645,8 @@ class DatabaseAddOn(SmartPlugin):
             # generate comp_list
             db_addon_ignore_value_list_optimized = [f'{op} {bound}' for op, bound in bounds]
             # a '!=' is only needed for values the bounds let through
-            compare = {'>': operator.gt, '>=': operator.ge, '<': operator.lt, '<=': operator.le}
             for v in sorted(set(max_values['!='])):
-                if all(compare[op](v, bound) for op, bound in bounds):
+                if all(COMPARISONS[op](v, bound) for op, bound in bounds):
                     db_addon_ignore_value_list_optimized.append(f'!= {v}')
 
             if self.debug_log.parse:
@@ -1287,6 +1289,8 @@ class DatabaseAddOn(SmartPlugin):
                 if database_item.property.last_update_by.startswith('Init:'):
                     continue  # it has had no value of its own since the start
                 value = database_item()
+                if is_ignored(value, item_config['query_params'].get('ignore_value_list')):
+                    continue  # no value of the new period yet, the first one which counts sets the item
                 func = item_config['query_params'].get('func')
                 # the query for the first change only sees the log entries made in the new period
                 if func in ('min', 'max'):
@@ -1465,6 +1469,12 @@ class DatabaseAddOn(SmartPlugin):
 
             # a change which waited across the end of a period does not belong to the running one
             if changed is not None and self._timestamp_to_datetime(changed).date() < self.periods[timeframe]:
+                continue
+
+            # the queries leave such a value out, so does the update; a daily mean is queried anew
+            if db_addon_fct_cat != 'tagesmittel' and is_ignored(value, ignore_value_list):
+                if self.debug_log.onchange:
+                    self.logger.debug(f"{value=} is ignored for item '{item.property.path}', it keeps its value.")
                 continue
 
             # handle onchange tagesmittel items like tagesmitteltemperatur_heute
@@ -3753,6 +3763,15 @@ def to_int_float(arg):
         return int(arg)
     except (ValueError, TypeError):
         return to_float(arg)
+
+
+def is_ignored(value, ignore_value_list: Union[list, None] = None) -> bool:
+    """True if a query with *ignore_value_list*, comparisons like '!= 0' which a value has to meet, leaves *value* out"""
+    for entry in ignore_value_list or []:
+        op, bound = entry.split()
+        if not COMPARISONS[op](value, float(bound)):
+            return True
+    return False
 
 
 def timeframe_to_updatecyle(timeframe) -> str:

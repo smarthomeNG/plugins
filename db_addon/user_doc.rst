@@ -95,6 +95,8 @@ Hinweise
       'temp' im Pfadnamen die 0-Werte bei der Auswertung ignoriert.
     - Item-Attribut `db_addon_ignore_value`: (num) Dieser Wert wird bei der Abfrage bzw. Auswertung der Datenbank für dieses Item ignoriert.
 
+   Ein so ausgeblendeter Wert verändert auch kein Item mit der Berechnung "onchange", das Item behält seinen Wert.
+
  - Das Plugin enthält sehr ausführliche Logginginformation. Bei unerwartetem Verhalten, den LogLevel entsprechend anpassen, um mehr information zu erhalten.
 
  - Berechnungen des Plugins können im WebIF unterbrochen werden. Auch das gesamte Plugin kann pausiert werden. Dies kann bei starker Systembelastung nützlich sein.
