@@ -33,7 +33,27 @@ dev1:
         tasmota_topic: dev1
         tasmota_attr: Relay
     button2:
-        type: bool
+        type: str
         tasmota_topic: dev1
         tasmota_attr: button
         tasmota_button: 2
+    rf12:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_attr: rf_key
+        tasmota_rf_details: '12'
+    rf16_true:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_attr: rf_key
+        tasmota_rf_details: '16=true'
+    rf15_false:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_attr: rf_key
+        tasmota_rf_details: '15=false'
+    rf13_toggle:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_attr: rf_key
+        tasmota_rf_details: '13=toggle'

@@ -173,7 +173,7 @@ Die folgenden Attribute (Werte für das Item-Attribut ``tasmota-attr``) sind bis
     * "rf_send": Zu sendende RF Daten bei Tasmota Device mit RF Sendemöglichkeit (SONOFF RF Bridge) -> dict {'RfSync': 12220, 'RfLow': 440, 'RfHigh': 1210, 'RfCode':'#F06104'}, r/w
     * "rf_key_send": Zu sendender RF-Key Tasmota Device mit RF Sendemöglichkeit (SONOFF RF Bridge) -> num [1-16], r/w
     * "rf_key_recv": Zu empfangender RF-Key Tasmota Device mit RF Sendemöglichkeit (SONOFF RF Bridge) -> num [1-16], r/w
-    * "rf_key": RF Key
+    * "rf_key": Empfang und Senden des RF-Keys aus ``tasmota_rf_details`` (SONOFF RF Bridge) -> bool, r/w. Gesendet wird nur, wenn das Item den Wert erhält, den auch der Empfang setzt (``True``, bei ``<key>=false`` ``False``, bei ``<key>=toggle`` jede Änderung); ein Zurücksetzen, z.B. per ``autotimer``, sendet nichts.
     * "zb_permit_join": Schaltet das Pairing an der ZigBee Bridge ein/aus -> bool, r/w
     * "zb_forget": Löscht das Zigbee-Gerät aus dem Item Wert aus der Liste bekannter Geräte in der Zigbee-Bridge -> str, r/w
     * "zb_ping": Sendet ein Ping zum Zigbee-Gerät aus dem Item Wert -> str, r/w

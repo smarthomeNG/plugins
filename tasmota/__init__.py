@@ -36,7 +36,7 @@ class Tasmota(MqttPlugin):
     Main class of the Plugin. Does all plugin specific stuff and provides the update functions for the items
     """
 
-    PLUGIN_VERSION = '2.0.1'
+    PLUGIN_VERSION = '2.0.2'
 
     LIGHT_MSG = ['HSBColor', 'Dimmer', 'Color', 'CT', 'Scheme', 'Fade', 'Speed', 'LedTable', 'White']
 
@@ -67,7 +67,6 @@ class Tasmota(MqttPlugin):
         'zb_forget',
         'zb_ping',
         'rf_key',
-        'button',
     ]
 
     TASMOTA_ZB_ATTR_R_W = ['power', 'hue', 'sat', 'ct', 'dimmer', 'ct_k']
@@ -338,7 +337,6 @@ class Tasmota(MqttPlugin):
             if isinstance(tasmota_attr, str):
                 tasmota_attr = tasmota_attr.lower()  # as in parse_item
             tasmota_relay = self.get_iattr_value(item.conf, 'tasmota_relay')
-            tasmota_button = self.get_iattr_value(item.conf, 'tasmota_button')
             tasmota_rf_details = self.get_iattr_value(item.conf, 'tasmota_rf_details')
             tasmota_zb_device = self.get_iattr_value(item.conf, 'tasmota_zb_device')
             tasmota_zb_group = self.get_iattr_value(item.conf, 'tasmota_zb_group')
@@ -369,7 +367,6 @@ class Tasmota(MqttPlugin):
                     'zb_permit_join': ('ZbPermitJoin', bool, ['0', '1'], None, None),
                     'zb_forget': ('ZbForget', str, None, None, None),  # value: zigbee device
                     'zb_ping': ('ZbPing', str, None, None, None),  # value: zigbee device
-                    'button': ('Power', object, None, None, None),  # any value: press the button
                 }
 
                 if tasmota_attr not in link:
@@ -400,12 +397,6 @@ class Tasmota(MqttPlugin):
                 if tasmota_attr == 'relay':
                     if tasmota_relay:
                         detail = f'{detail}{tasmota_relay}'
-
-                elif tasmota_attr == 'button':
-                    # a button press toggles its relay, as on the device
-                    if tasmota_button:
-                        detail = f'{detail}{tasmota_button}'
-                    value = 'TOGGLE'
 
                 elif tasmota_attr == 'hsb':
                     if not len(value) == 3:
@@ -441,12 +432,18 @@ class Tasmota(MqttPlugin):
                         self.logger.warning('tasmota_rf_details not specified, no action taken.')
                         return
 
-                    if tasmota_rf_details and '=' in tasmota_rf_details:
+                    rf_key_param = 'true'
+                    if '=' in tasmota_rf_details:
                         var = tasmota_rf_details.split('=')
                         if len(var) == 2:
-                            tasmota_rf_details, _ = var
+                            tasmota_rf_details, rf_key_param = var
                         else:
                             return
+
+                    # only the value a received key sets sends the key, the other one resets the item
+                    rf_key_param = rf_key_param.lower()
+                    if rf_key_param != 'toggle' and value is not (rf_key_param != 'false'):
+                        return
 
                     detail = f'{detail}{tasmota_rf_details}'
                     value = 1

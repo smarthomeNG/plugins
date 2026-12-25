@@ -91,5 +91,31 @@ class TestAttributeCase(CommandTestBase):
 
 
 class TestButton(CommandTestBase):
-    def test_button_change_toggles_its_relay(self):
-        self.assertEqual([('cmnd/dev1/Power2', 'TOGGLE')], self.change('dev1.button2', True))
+    def test_button_change_is_not_sent(self):
+        self.assertEqual([], self.change('dev1.button2', 'SINGLE'))
+
+    def test_button_reset_after_a_press_is_not_sent(self):
+        self.tasmota.on_mqtt_message('stat/dev1/RESULT', {'Button2': {'Action': 'SINGLE'}}, 0, False)
+        self.assertEqual('SINGLE', self.item_at('dev1.button2')())
+
+        self.assertEqual([], self.change('dev1.button2', ''))
+
+
+class TestRfKey(CommandTestBase):
+    def test_value_of_the_received_key_sends_the_key(self):
+        for path, value, key in (('rf12', True, 12), ('rf16_true', True, 16), ('rf15_false', False, 15)):
+            with self.subTest(path=path):
+                self.published.reset_mock()
+                self.assertEqual([(f'cmnd/dev1/RfKey{key}', 1)], self.change(f'dev1.{path}', value))
+
+    def test_reset_is_not_sent(self):
+        for path, value in (('rf12', False), ('rf16_true', False), ('rf15_false', True)):
+            with self.subTest(path=path):
+                self.published.reset_mock()
+                self.assertEqual([], self.change(f'dev1.{path}', value))
+
+    def test_toggle_item_sends_the_key_on_every_change(self):
+        for value in (True, False):
+            with self.subTest(value=value):
+                self.published.reset_mock()
+                self.assertEqual([('cmnd/dev1/RfKey13', 1)], self.change('dev1.rf13_toggle', value))
