@@ -56,8 +56,8 @@ class TestHandleOnchange(TestDatabaseBase):
         today = self.addon.shtime.now().replace(second=0, microsecond=0)
         # as for the past days: the first value of each hour counts, the mean of those is the value
         log = [
-            [int(today.replace(hour=hour, minute=minute).timestamp() * 1000), value]
-            for hour, minute, value in ((0, 0, 10), (1, 0, 14), (1, 30, 40), (2, 0, 18))
+            (int(today.replace(hour=hour, minute=minute).timestamp() * 1000), minutes * 60_000, value)
+            for hour, minute, minutes, value in ((0, 0, 60, 10), (1, 0, 30, 14), (1, 30, 30, 40), (2, 0, 60, 18))
         ]
         item = mock.MagicMock()
         with (

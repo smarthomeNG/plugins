@@ -255,6 +255,37 @@ class QueryFunctionCases:
         self.assertEqual([[7, 7], [7, 7]], self.value_list('minmax_day', 2, 1))
         self.assertEqual([[7], [7]], self.value_list('first_hour_avg_day', 2, 1))
 
+    def test_value_list_counts_the_value_held_as_an_hour_with_a_change_begins(self):
+        self.database.deleteLog(self.item_id)
+        half_past = self.midnight(1) + HOUR_MS // 2
+        self.log(self.midnight(2), 24.5, 10)
+        self.log(half_past, 0.5, 20)
+
+        for data_con_func, hour in (('minmax_hour', [10, 20]), ('first_hour', [10]), ('avg_hour', [15])):
+            with self.subTest(data_con_func=data_con_func):
+                self.assertEqual([hour], self.value_list(data_con_func))
+
+    def test_value_list_counts_the_value_held_as_a_day_begins(self):
+        self.database.deleteLog(self.item_id)
+        self.log(self.midnight(2), 30, 5)  # until 6:00 yesterday
+        self.log(self.midnight(1) + 6 * HOUR_MS, 1, 20)
+
+        self.assertEqual([[5, 20]], self.value_list('minmax_day'))
+
+    def test_value_list_does_not_count_a_value_replaced_as_the_day_begins(self):
+        self.database.deleteLog(self.item_id)
+        self.log(self.midnight(2), 24, 5)
+        self.log(self.midnight(1), 24, 20)
+
+        self.assertEqual([[20, 20]], self.value_list('minmax_day'))
+
+    def test_value_list_has_the_values_left_by_ignore_values_written_without_a_space(self):
+        self.database.deleteLog(self.item_id)
+        self.log(self.midnight(1), 0.5, 0)
+        self.log(self.midnight(1) + HOUR_MS // 2, 1.5, 20)
+
+        self.assertEqual([[20], [20]], self.value_list('avg_hour', ignore_value_list=['!=0']))
+
     def test_value_list_holds_no_value_across_a_data_gap_or_after_its_end(self):
         self.database.deleteLog(self.item_id)
         self.log(self.midnight(1), 2, 10)
