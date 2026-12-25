@@ -12,7 +12,7 @@ from unittest import mock
 
 from plugins.database.tests.base import TestDatabaseBase
 from plugins.database.tests.test_timescale_native_live import TimescaleLiveTestBase
-from plugins.db_addon.tests.base import addon_for, mariadb_plugin
+from plugins.db_addon.tests.base import addon_for, get_item, mariadb_plugin
 
 HOUR_MS = 3_600_000
 
@@ -230,14 +230,26 @@ class QueryFunctionCases:
             with self.subTest(func=func):
                 self.assertEqual([21], self.values(func))
 
-    def test_heat_sum_series_item_queries_with_its_parsed_parameters(self):
-        self.item.conf.update({'db_addon_fct': 'serie_waermesumme_monat_24m', 'db_addon_database_item': 'main.num'})
-        self.addon.parse_item(self.item)
-        params = self.addon.get_item_config(self.item)['query_params']
+    def test_sum_series_are_the_monthly_heat_and_cold_sums(self):
+        self.database.deleteLog(self.item_id)
+        self.log(self.midnight(2), 24, 15)
+        self.log(self.midnight(1), 24, -4)
+        self.addon.use_oldest_entry = True  # 24 months, of which two days have data
+        sums = {}
+        for path, fct in (('main.str', 'serie_waermesumme_monat_24m'), ('main.bool', 'serie_kaeltesumme_monat_24m')):
+            item = get_item(self, path)
+            item.conf.update({'db_addon_fct': fct, 'db_addon_database_item': 'main.num'})
+            self.addon.parse_item(item)
+            self.addon._update_database_items()  # as run() does
+            self.addon.handle_ondemand(item)
+            series = self.addon.get_item_config(item)['value']
+            for timestamp, _ in series:
+                month_start = datetime.datetime.fromtimestamp(timestamp / 1000, self.database.shtime.tzinfo())
+                self.assertEqual((1, 0, 0), (month_start.day, month_start.hour, month_start.minute))
+            sums[fct.split('_')[1]] = sum(value for _, value in series)
 
-        result = self.addon._query_item(database_item=self.item, use_oldest_entry=True, **params)
-
-        self.assertNotEqual([[None, None]], result)  # the error result
+        # days from 10 °C on add up to the heat sum, the frost days to the cold sum
+        self.assertEqual({'waermesumme': 15, 'kaeltesumme': -4}, sums)
 
     def series_of_today(self, fct):
         """Values handle_ondemand sets for a serie item *fct*, today being 2 for 1 h from 0:00, then 6 for 1 h."""

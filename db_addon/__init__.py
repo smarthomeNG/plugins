@@ -384,21 +384,12 @@ class DatabaseAddOn(SmartPlugin):
 
                 # handle functions of sub_cat 'summe' in format 'serie_xxsumme_timeframe_count|group' like serie_waermesumme_monat_24m
                 elif db_addon_fct_sub_cat == 'summe':
-                    func = 'sum_max'
+                    func = db_addon_fct_vars[1]  # 'waermesumme' or 'kaeltesumme'
                     start, timeframe = split_sting_letters_numbers(db_addon_fct_vars[3])
                     start = to_int(start)
                     timeframe = translate_timeframe(timeframe)
                     end = 0
-                    group = 'day'
-                    group2 = 'month'
-                    mandatory_params = {
-                        'func': func,
-                        'timeframe': timeframe,
-                        'start': start,
-                        'end': end,
-                        'group': group,
-                        'group2': group2,
-                    }
+                    mandatory_params = {'func': func, 'timeframe': timeframe, 'start': start, 'end': end}
 
                 # handle functions of sub_cat 'mittel_d' in format 'serie_tagesmittelwert_count|timeframe' like 'serie_tagesmittelwert_0d' => Tagesmittelwert der letzten 0 Tage (also heute)
                 elif db_addon_fct_sub_cat == 'mittel_d':
@@ -1206,6 +1197,10 @@ class DatabaseAddOn(SmartPlugin):
             # handle all items of sub_category 'zaehler'
             elif db_addon_fct_sub_cat == 'zaehler':
                 result = self._handle_zaehlerstand_serie(params)
+
+            # handle items of sub_category 'summe' like 'serie_waermesumme_monat_24m'
+            elif db_addon_fct_sub_cat == 'summe':
+                result = self._handle_temp_sum_serie(params)
 
             # handle items of sub_category 'mittel_h1' and 'mittel_d_h' like 'serie_tagesmittelwert_stunde_30_0d' and 'serie_tagesmittelwert_tag_stunde_30d'
             elif db_addon_fct_sub_cat in ['mittel_h1', 'mittel_d_h']:
@@ -2202,6 +2197,22 @@ class DatabaseAddOn(SmartPlugin):
         """*value* with two decimals, as int if it is a whole number"""
         return int(value) if float(value).is_integer() else round(value, 2)
 
+    def _handle_temp_sum_serie(self, params: dict) -> Union[list, None]:
+        """
+        Wärme- or Kältesumme of each month since params['start'] months ago, calculated like the single values
+
+        :return: [timestamp in ms, sum] per month, None without data
+        """
+        ts_start, _ = self._get_start_end_as_timestamp(params['timeframe'], params['start'], params['end'])
+        months = self._handle_temp_sums(
+            func=params['func'],
+            database_item=params['database_item'],
+            ignore_value_list=params.get('ignore_value_list', []),
+            params={'result': 'month'},
+            first_day=self._timestamp_to_datetime(ts_start / 1000).date(),
+        )
+        return None if months is None else [[int(timestamp * 1000), value] for timestamp, value in months]
+
     def _handle_temp_sums(
         self,
         func: str,
@@ -2210,6 +2221,7 @@ class DatabaseAddOn(SmartPlugin):
         month: Union[int, str] = None,
         ignore_value_list: list = None,
         params: dict = None,
+        first_day: Union[datetime.date, None] = None,
     ) -> Union[list, None]:
         """
         Calculates diverse temperature sums and day counts
@@ -2219,6 +2231,7 @@ class DatabaseAddOn(SmartPlugin):
         :param year: year the temperature should be calculated for
         :param month: month the temperature should be calculated for
         :param params: params to be used for executing function (see below)
+        :param first_day: for a series: the days from this one up to today, instead of those of year and month
         :return: temperature sum or day count
 
         - kaeltesumme: Kältesumme nach https://de.wikipedia.org/wiki/K%C3%A4ltesumme
@@ -2534,7 +2547,9 @@ class DatabaseAddOn(SmartPlugin):
         latest = current and func == 'kaeltesumme'
 
         # define start_date, end_date
-        if month is None:
+        if first_day is not None:
+            start_date, end_date = first_day, today
+        elif month is None:
             ((start_year, start_month, start_day), (end_year, end_month, end_day)) = defaults.get(func, {}).get(
                 'start_end', timeframe[3]
             )
