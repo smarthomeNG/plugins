@@ -1461,13 +1461,14 @@ class DatabaseAddOn(SmartPlugin):
             return _new_value if isinstance(_new_value, int) else round(_new_value, 2)
 
         def handle_tagesmittel():
+            # the mean of today so far, calculated as for the days which have passed
             result = self._prepare_value_list(
                 database_item=database_item,
                 timeframe='day',
                 start=0,
                 end=0,
                 ignore_value_list=ignore_value_list,
-                data_con_func='first_hour',
+                data_con_func='first_hour_avg_day',
             )
 
             if isinstance(result, list):

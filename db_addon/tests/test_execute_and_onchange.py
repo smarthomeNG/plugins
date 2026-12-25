@@ -45,6 +45,30 @@ class TestHandleOnchange(TestDatabaseBase):
         item = self.onchange(8.0, 10.0)
         item.assert_not_called()
 
+    def test_daily_mean_item_gets_the_mean_of_the_day_so_far(self):
+        database_item = get_item(self, 'main.num')
+        config = {
+            'cat': 'tagesmittel',
+            'sub_cat': 'onchange',
+            'database_item': database_item,
+            'query_params': {'timeframe': 'day', 'start': 0, 'end': 0},
+        }
+        today = self.addon.shtime.now().replace(second=0, microsecond=0)
+        # as for the past days: the first value of each hour counts, the mean of those is the value
+        log = [
+            [int(today.replace(hour=hour, minute=minute).timestamp() * 1000), value]
+            for hour, minute, value in ((0, 0, 10), (1, 0, 14), (1, 30, 40), (2, 0, 18))
+        ]
+        item = mock.MagicMock()
+        with (
+            mock.patch.object(self.addon, 'get_item_config', return_value=config),
+            mock.patch.object(self.addon, 'get_item_list', return_value=[item]),
+            mock.patch.object(self.addon, '_query_item', return_value=log),
+        ):
+            self.addon.handle_onchange(database_item, 18)
+
+        item.assert_called_once_with(14.0, self.addon.get_fullname())
+
 
 class TestPeriodChange(TestDatabaseBase):
     """Onchange items at the end of a period; a period is ended by moving its first day back by one day."""
