@@ -469,6 +469,25 @@ class TestSuspend(TestDatabaseBase):
             self.assertTrue(self.addon.alive)
 
 
+class TestOldestValue(TestDatabaseBase):
+    def test_an_item_with_an_empty_log_keeps_its_value(self):
+        database = self.plugin()
+        addon = addon_for(self, database)
+        source_id = self.create_item(database, 'main.num')
+        item = get_item(self, 'main.maxage')
+        item.conf.update({'db_addon_fct': 'general_oldest_value', 'db_addon_database_item': 'main.num'})
+        addon.parse_item(item)
+        addon._update_database_items()
+        item(5, 'test')
+
+        addon.handle_ondemand(item)
+        self.assertEqual(5, item())
+
+        database.insertLog(source_id, time=1000, val=3, it='num')
+        addon.handle_ondemand(item)
+        self.assertEqual(3, item())
+
+
 class TestSavePickle(TestDatabaseBase):
     def setUp(self):
         self.addon = addon_for(self, self.plugin())

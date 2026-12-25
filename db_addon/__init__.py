@@ -2909,12 +2909,12 @@ class DatabaseAddOn(SmartPlugin):
         candidates = [ts for ts in (self._get_oldest_log(item), oldest_aggregate) if ts is not None]
         return min(candidates) if candidates else None
 
-    def _get_oldest_value(self, item: Item) -> Union[int, float, bool]:
+    def _get_oldest_value(self, item: Item) -> Union[int, float, bool, None]:
         """
         Get value of the oldest log of item from cache dict or get value from db and put it to cache dict
 
         :param item: Item, for which query should be done
-        :return: the oldest value
+        :return: the oldest value, None without any log entry
         """
 
         _oldest_entry = self.item_cache.get(item, {}).get('oldest_entry', None)
@@ -2929,13 +2929,11 @@ class DatabaseAddOn(SmartPlugin):
             while validity is False:
                 oldest_log = self._get_oldest_log(item)
                 if oldest_log is None:
-                    validity = True
-                    self.logger.error(
-                        f'oldest_log for item={item.property.path} could not be read; value is set to -999999999'
-                    )
+                    self.logger.info(f'No log entry of item={item.property.path}, there is no oldest value.')
+                    return None
                 oldest_entry = self._read_log_timestamp(item_id, oldest_log)
                 i += 1
-                if isinstance(oldest_entry, list) and isinstance(oldest_entry[0], tuple) and len(oldest_entry[0]) >= 4:
+                if oldest_entry and isinstance(oldest_entry[0], tuple) and len(oldest_entry[0]) >= 4:
                     if item not in self.item_cache:
                         self.item_cache[item] = {}
                     self.item_cache[item]['oldest_entry'] = oldest_entry
