@@ -187,6 +187,25 @@ class TestPeriodChange(TestDatabaseBase):
 
         self.assertEqual([10, 15, 30], means)
 
+    def test_changes_leave_a_suspended_item_alone(self):
+        maximum = self.item('main.maxage', 'minmax_heute_max', 9)
+        consumption = self.item('main.maxage_sum', 'verbrauch_heute', 30)
+        self.addon.current_values['day'] = {self.source: {'max': 9}}
+        self.addon.previous_values['day'] = {self.source: 1}
+        for item in (maximum, consumption):
+            self.addon._suspend_item_calculation(item, True)
+
+        self.log(0.2, 80)
+        self.change(80)
+        self.assertEqual([9, 30], [maximum(), consumption()])
+
+        for item in (maximum, consumption):
+            self.addon._suspend_item_calculation(item, False)
+        self.log(1, 1)
+        self.log(0.1, 3)
+        self.change(3)
+        self.assertEqual([80, 2], [maximum(), consumption()])  # the maximum reached meanwhile counts
+
     def test_a_suspended_item_is_left_alone(self):
         consumption = self.item('main.maxage', 'verbrauch_heute', 30)
         self.addon._suspend_item_calculation(consumption, True)

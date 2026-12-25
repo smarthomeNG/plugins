@@ -1462,6 +1462,9 @@ class DatabaseAddOn(SmartPlugin):
             ignore_value_list = item_config['query_params'].get('ignore_value_list')
             new_value = None
 
+            if item_config.get('suspended'):
+                continue
+
             # handle all on_demand functions
             if db_addon_fct_sub_cat != 'onchange':
                 if self.debug_log.onchange:
@@ -1529,6 +1532,9 @@ class DatabaseAddOn(SmartPlugin):
 
         item_config = self.get_item_config(item)
         item_config['suspended'] = suspended
+        if not suspended:
+            # the cached values miss what changed meanwhile
+            self._clean_item_cache(item)
         return suspended
 
     def _create_list_of_relevant_database_items(self):
