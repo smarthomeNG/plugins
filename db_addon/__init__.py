@@ -2062,7 +2062,7 @@ class DatabaseAddOn(SmartPlugin):
         self, database_item: Item, boundaries: list, ignore_value_list: list = None
     ) -> Union[dict, None]:
         """
-        Read the latest log entry up to each of *boundaries* with a single query
+        Read the latest reading up to each of *boundaries* with a single query, data gaps have none
 
         :param database_item: item whose log is read
         :param boundaries: timestamps in milliseconds
@@ -2076,7 +2076,7 @@ class DatabaseAddOn(SmartPlugin):
         if self._db_plugin._buffer_mgr.pending_count(database_item):
             self._db_plugin._dump(items=[database_item])
 
-        where = 'item_id = :item_id'
+        where = 'item_id = :item_id AND val_num IS NOT NULL'
         for entry in ignore_value_list or []:
             where = f'{where} AND val_num {entry.strip()}'
 
@@ -3312,7 +3312,8 @@ class DatabaseAddOn(SmartPlugin):
         over_period = func in ('min', 'max', 'avg') and not group and not group2
 
         if func == 'last_before':
-            _where = 'item_id = :item_id AND time <= :ts_end '
+            # a data gap has no reading, the one before it still holds
+            _where = 'item_id = :item_id AND time <= :ts_end AND val_num IS NOT NULL '
         elif over_period:
             _where = (
                 'item_id = :item_id AND time <= :ts_end AND time >= '

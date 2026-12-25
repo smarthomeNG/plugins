@@ -153,6 +153,22 @@ class ReadingSeriesCases:
         params = {'database_item': self.item, 'timeframe': 'day', 'start': 1, 'end': 1}
         self.assertEqual(0, self.addon._handle_zaehlerstand(params))
 
+    def test_the_reading_before_a_data_gap_holds_through_it(self):
+        # a gap from two days ago to yesterday, over the two midnights around yesterday's beginning
+        days = [self.noon - datetime.timedelta(days=ago) for ago in range(5)]
+        self.meter((days[4], 100), (days[3], 104), (days[2], None), (days[1], 110))
+
+        self.assertEqual(4, self.consumption('day', 4, 2))  # up to a period end within the gap
+        self.assertEqual(6, self.consumption('day', 2, 1))  # from a period end within the gap
+        params = {'database_item': self.item, 'timeframe': 'day', 'start': 2, 'end': 2}
+        self.assertEqual(104, self.addon._handle_zaehlerstand(params))
+        for serie, expected in (
+            (self.addon._handle_verbrauch_serie, [4, 0, 6]),
+            (self.addon._handle_zaehlerstand_serie, [104, 104, 110]),
+        ):
+            result = serie({'database_item': self.item, 'timeframe': 'day', 'start': 3})
+            self.assertEqual(expected, [value for _, value in result])
+
     def test_a_failed_query_gives_no_value(self):
         self.meter((self.noon - datetime.timedelta(days=2), 1000), (self.noon, 1005))
         query = self.addon._query_log_timestamp
