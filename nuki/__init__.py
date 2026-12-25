@@ -208,6 +208,17 @@ class Nuki(MqttPlugin):
         """Remove Nuki bookkeeping for an unregistered item."""
         for items in (nuki_event_items, nuki_door_items, nuki_battery_items, nuki_action_items):
             items.pop(item, None)
+        with self._subscribed_topics_lock:
+            for topic, subscriptions in list(self._subscribed_topics.items()):
+                subscription = subscriptions.pop(item.property.path, None)
+                if subscription is None:
+                    continue
+                if self._subscriptions_started:
+                    self.mod_mqtt.unsubscribe_topic(
+                        self.get_shortname() + '-' + str(subscription['current']), topic
+                    )
+                if not subscriptions:
+                    del self._subscribed_topics[topic]
         super().unparse_item(item)
 
     def parse_logic(self, logic):
