@@ -1038,7 +1038,6 @@ class DatabaseAddOn(SmartPlugin):
             if self.shtime.now().hour == 0:
                 # item zur Aufgabeliste hinzufügen
                 _todo_items.update(set(self._ondemand_daily_items()))
-                self.value_list_raw_data = {}
 
                 # wenn zusätzlich der Wochentag == Montag, werden auch die wöchentlichen Items berechnet
                 if self.shtime.weekday(self.shtime.today()) == 1:
@@ -1113,6 +1112,10 @@ class DatabaseAddOn(SmartPlugin):
                 self._start_new_periods()
             except Exception:
                 self.logger.exception('Error while setting the onchange items of a new period.')
+
+            # the value lists are shared by the items of one calculation run, later calls read the database again
+            if self.item_queue.empty():
+                self.value_list_raw_data = {}
 
             try:
                 queue_entry = self.item_queue.get(True, 10)
@@ -1304,7 +1307,10 @@ class DatabaseAddOn(SmartPlugin):
             self.current_values[timeframe] = {}
             self.previous_values[timeframe] = {}
         if DAY in ended:
-            self.value_list_raw_data = {}
+            # database_maxage removes log entries, so the oldest ones have to be read again
+            for cached in self.item_cache.values():
+                for key in ('oldest_log', 'oldest_entry', 'oldest_aggregate'):
+                    cached.pop(key, None)
 
         for item in self._onchange_items():
             item_config = self.get_item_config(item)

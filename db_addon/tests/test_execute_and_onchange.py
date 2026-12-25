@@ -325,6 +325,20 @@ class TestWorkLoop(TestDatabaseBase):
                 logged.assert_called_once()
                 self.assertIn('main.num', logged.call_args.args[0])
 
+    def test_value_lists_are_shared_by_one_calculation_run_only(self):
+        first, second = get_item(self, 'main.num'), get_item(self, 'main.str')
+        seen = []
+
+        def handle(item):
+            seen.append(list(self.addon.value_list_raw_data))
+            self.addon.value_list_raw_data[item.property.path] = []
+
+        with mock.patch.object(self.addon, 'handle_ondemand', side_effect=handle):
+            self.work(first, second)
+
+        self.assertEqual([[], ['main.num']], seen)
+        self.assertEqual({}, self.addon.value_list_raw_data)
+
     def test_a_failing_period_change_does_not_end_the_loop(self):
         item = get_item(self, 'main.num')
         with (
@@ -542,6 +556,26 @@ class TestOldestValue(TestDatabaseBase):
         database.insertLog(source_id, time=1000, val=3, it='num')
         addon.handle_ondemand(item)
         self.assertEqual(3, item())
+
+    def test_entries_deleted_by_the_database_are_noticed_at_the_next_day(self):
+        database = self.plugin()
+        addon = addon_for(self, database)
+        source_id = self.create_item(database, 'main.num')
+        database.insertLog(source_id, time=1000, val=3, it='num')
+        database.insertLog(source_id, time=2000, val=4, it='num')
+        item = get_item(self, 'main.maxage')
+        item.conf.update({'db_addon_fct': 'general_oldest_value', 'db_addon_database_item': 'main.num'})
+        addon.parse_item(item)
+        addon._update_database_items()
+        addon.handle_ondemand(item)
+        self.assertEqual(3, item())
+
+        database.deleteLog(source_id, time_end=1500)  # what database_maxage does
+        addon.periods['day'] -= datetime.timedelta(days=1)
+        addon._start_new_periods()
+        addon.handle_ondemand(item)
+
+        self.assertEqual(4, item())
 
 
 class TestSavePickle(TestDatabaseBase):
