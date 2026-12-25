@@ -246,6 +246,18 @@ class TestRoutes(TrafficTestBase):
 
         self.assertEqual(1, len(self.api.calls))
 
+    def test_update_item_set_while_stopped_is_reset_on_start(self) -> None:
+        item = self.rig.item('verkehr.maut.abfragen')
+        self.plugin.stop()
+        item(True, 'test')
+
+        self.plugin.run()
+
+        self.assertFalse(item())
+        self.assertEqual([], self.api.calls)
+        self.trigger(self.rig, 'verkehr.maut.abfragen')
+        self.assertEqual(1, len(self.api.calls))
+
     def test_requests_are_counted(self) -> None:
         self.trigger(self.rig, f'{ARBEIT}.update')
         self.trigger(self.rig, 'verkehr.oma.abfragen')

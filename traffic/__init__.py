@@ -27,7 +27,7 @@ import html
 import queue
 import re
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import date, datetime, timezone
 from typing import Any
 
@@ -199,7 +199,7 @@ class Traffic(SmartPlugin):
     Logics can query any route with :meth:`get_route_info`.
     """
 
-    PLUGIN_VERSION = '2.0.0'
+    PLUGIN_VERSION = '2.0.1'
     ALLOW_MULTIINSTANCE = False
 
     _STOP_TIMEOUT = 15
@@ -226,9 +226,10 @@ class Traffic(SmartPlugin):
         self.init_webinterface(WebInterface)
 
     def run(self) -> None:
-        """Start the thread querying the routes."""
+        """Reset the items starting a query and start the thread querying the routes."""
         self.logger.debug('run method called')
         self.alive = True
+        self._reset_update_items(self.get_item_list())
         if self._worker is None or not self._worker.is_alive():
             self._worker = threading.Thread(target=self._work, name=f'plugins.{self.get_fullname()}', daemon=True)
             self._worker.start()
@@ -441,6 +442,10 @@ class Traffic(SmartPlugin):
             value = self.get_item_config(item).get('value')
             if value in values:
                 item(values[value], self.get_fullname())
+        self._reset_update_items(items)
+
+    def _reset_update_items(self, items: Iterable[Item]) -> None:
+        """Set those of *items* that start a query and are True to False."""
         for item in items:
             if self.get_item_config(item).get('value') == UPDATE and item():
                 item(False, self.get_fullname())
