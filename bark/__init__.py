@@ -43,7 +43,7 @@ class Bark(SmartPlugin):
     logics and eval expressions call :meth:`notify`.
     """
 
-    PLUGIN_VERSION = '1.0.1'
+    PLUGIN_VERSION = '1.0.2'
     ALLOW_MULTIINSTANCE = True
 
     _TIMEOUT = 5

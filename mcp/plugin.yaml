@@ -6,10 +6,10 @@ plugin:
         de: 'MCP-Server (Model Context Protocol): stellt Items und Diagnosedaten für KI-Agenten bereit'
         en: 'MCP (Model Context Protocol) server: gives AI agents access to items and diagnostics'
     maintainer: morg42
-    state: develop
+    state: ready
     keywords: mcp, ai, agent, llm, gateway
 
-    version: '0.2.0'                  # Plugin version
+    version: '0.2.1'                  # Plugin version
     sh_minversion: '2.1.0-dev.2'    # minimum shNG version to use this plugin
     py_minversion: '3.11'           # minimum Python version to use this plugin
     restartable: true

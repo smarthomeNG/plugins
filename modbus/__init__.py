@@ -61,7 +61,7 @@ class Modbus(SmartPlugin):
     lives and how it is encoded, a codec from the registry converts registers and values.
     """
 
-    PLUGIN_VERSION = '0.2.0'
+    PLUGIN_VERSION = '0.2.1'
 
     def __init__(self, sh, *args, **kwargs):
         """Read the plugin parameters; nothing connects before run()."""

@@ -11,12 +11,12 @@ plugin:
         en: 'Push notifications via a Bark server'
     maintainer: Morg
     tester: Morg                    # Who tests this plugin?
-    state: develop
+    state: ready
     keywords: iOS Bark Push Notification
 #    documentation: ''
 #    support: ''
 
-    version: 1.0.1                 # Plugin version
+    version: 1.0.2                 # Plugin version
     sh_minversion: '1.10'            # minimum shNG version to use this plugin
     multi_instance: true           # plugin supports multi instance
     restartable: true
