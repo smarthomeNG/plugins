@@ -24,7 +24,6 @@
 #
 #########################################################################
 
-import io
 import os
 import errno
 import logging
@@ -45,6 +44,7 @@ from urllib.parse import unquote
 from . import utils
 
 from .soco import SoCo, discover
+from .soco import __version__ as SOCO_VERSION
 from .soco.exceptions import SoCoUPnPException
 from .soco.music_services import MusicService
 from .soco.data_structures import to_didl_string, DidlItem, DidlMusicTrack
@@ -159,8 +159,8 @@ class ThreadedHTTPServer(socketserver.ThreadingMixIn, HTTPServer):
     allow_reuse_address = True
 
     def shutdown(self):
-        self.socket.close()
         HTTPServer.shutdown(self)
+        self.server_close()
 
 
 class SimpleHttpServer:
@@ -229,9 +229,7 @@ class SubscriptionHandler(object):
                 )
 
             try:
-                self._event = self._service.subscribe(auto_renew=False)
-                # No benefits of automatic renew could be observed.
-                # self._event = self._service.subscribe(auto_renew=True)
+                self._event = self._service.subscribe(auto_renew=True)
 
             except Exception as e:
                 self.logger.error(f'Exception in subscribe(): {e}')
@@ -241,8 +239,9 @@ class SubscriptionHandler(object):
 
                 try:
                     self._event.auto_renew_fail = renew_error_callback
-                    self._thread = threading.Thread(target=self._endpoint, name=self._threadName, args=(self,))
-                    self._thread.setDaemon(True)
+                    self._thread = threading.Thread(
+                        target=self._endpoint, name=self._threadName, args=(self,), daemon=True
+                    )
                     self._thread.start()
                     self.logger.debug('start subscribe finished successfully')
                     if not self._thread.is_alive():
@@ -575,6 +574,21 @@ class Speaker(object):
         self.sonos_favorites()
         self.favorite_radio_stations()
 
+    def restore_lost_subscriptions(self) -> None:
+        """
+        Subscribe again wherever a subscription failed or could not be renewed
+        """
+        if not self._soco:
+            return
+
+        for subscription in self._events:
+            # av events are only subscribed for coordinators, see setter zone_group_members
+            if subscription is self.av_subscription and not self.is_coordinator:
+                continue
+            if not subscription.is_subscribed:
+                subscription.unsubscribe()
+                subscription.subscribe()
+
     def check_subscriptions(self) -> None:
 
         self.logger.debug('Start check_subscriptions fct')
@@ -602,306 +616,260 @@ class Speaker(object):
 
     # Event Handler routines ###########################################################################################
 
+    def _run_event_loop(self, sub_handler: SubscriptionHandler, label: str, handle_event) -> None:
+        """
+        Pass every event of a subscription to its handler until the subscription is ended
+        :param sub_handler: SubscriptionHandler delivering the events
+        :param label: name of the event type, used in log messages
+        :param handle_event: function which processes one event
+        """
+        self.logger.debug(f'{self.uid}: {label} event handler active')
+        while not sub_handler.signal.wait(1):
+            try:
+                event = sub_handler.event.events.get(timeout=0.5)
+            except Empty:
+                continue
+            except Exception as ex:
+                self.logger.error(f'{self.uid}: {label} event could not be read: {ex}')
+                continue
+
+            try:
+                handle_event(event)
+            except Exception as ex:
+                self.logger.error(f'{self.uid}: error while handling a {label} event: {ex}')
+            sub_handler.event.events.task_done()
+
     def _rendering_control_event(self, sub_handler: SubscriptionHandler) -> None:
         """
         Rendering Control event handling
-        :param sub_handler: SubscriptionHandler for the rendering control event
+        :param sub_handler: SubscriptionHandler for the Rendering Control event
         """
-        try:
-            self.logger.debug(f'{self.uid}: rendering control event handler active')
-            while not sub_handler.signal.wait(1):
-                try:
-                    event = sub_handler.event.events.get(timeout=0.5)
-                    if 'mute' in event.variables:
-                        self.mute = int(event.variables['mute']['Master'])
-                    if 'volume' in event.variables:
-                        volume = int(event.variables['volume']['Master'])
-                        self.volume = volume
-                    if 'bass' in event.variables:
-                        self.bass = int(event.variables['bass'])
-                    if 'loudness' in event.variables:
-                        self.loudness = int(event.variables['loudness']['Master'])
-                    if 'night_mode' in event.variables:
-                        self.night_mode = event.variables['night_mode']
-                    if 'dialog_mode' in event.variables:
-                        self.dialog_mode = event.variables['dialog_mode']
-                    self.logger.debug(f'rendering_control_event: {self.uid}: event variables: {event.variables}')
-                    sub_handler.event.events.task_done()
-                    del event
-                except Empty:
-                    pass
-        except Exception as ex:
-            self.logger.error(f'_rendering_control_event: Error {ex} occurred.')
+        self._run_event_loop(sub_handler, 'rendering control', self._handle_rendering_control_event)
+
+    def _handle_rendering_control_event(self, event) -> None:
+        if 'mute' in event.variables:
+            self.mute = int(event.variables['mute']['Master'])
+        if 'volume' in event.variables:
+            volume = int(event.variables['volume']['Master'])
+            self.volume = volume
+        if 'bass' in event.variables:
+            self.bass = int(event.variables['bass'])
+        if 'loudness' in event.variables:
+            self.loudness = int(event.variables['loudness']['Master'])
+        if 'night_mode' in event.variables:
+            self.night_mode = event.variables['night_mode']
+        if 'dialog_mode' in event.variables:
+            self.dialog_mode = event.variables['dialog_mode']
+        self.logger.debug(f'rendering_control_event: {self.uid}: event variables: {event.variables}')
 
     def _alarm_event(self, sub_handler: SubscriptionHandler) -> None:
         """
         AlarmClock event handling
-        :param sub_handler: SubscriptionHandler for the alarm event
+        :param sub_handler: SubscriptionHandler for the AlarmClock event
         """
-        try:
-            self.logger.debug(f'{self.uid}: alarm clock event handler active')
-            while not sub_handler.signal.wait(1):
-                try:
-                    event = sub_handler.event.events.get(timeout=0.5)
-                    # self.logger.debug(f"Sonos alarms: {self.uid}: event variables: {event.variables}")
-                    sub_handler.event.events.task_done()
-                    del event
-                except Empty:
-                    pass
-        except Exception as ex:
-            self.logger.error(f'_alarm_event: Error {ex} occurred.')
+        self._run_event_loop(sub_handler, 'alarm clock', lambda event: None)
 
     def _system_properties_event(self, sub_handler: SubscriptionHandler) -> None:
         """
         System properties event handling
-        :param sub_handler: SubscriptionHandler for the system properties event
+        :param sub_handler: SubscriptionHandler for the System properties event
         """
-        try:
-            self.logger.debug(f'{self.uid}: system properties event handler active')
-            while not sub_handler.signal.wait(1):
-                try:
-                    event = sub_handler.event.events.get(timeout=0.5)
-                    # self.logger.debug(f"Sonos props: {self.uid}: event variables: {event.variables}")
-                    sub_handler.event.events.task_done()
-                    del event
-                except Empty:
-                    pass
-        except Exception as ex:
-            self.logger.error(f'_system_properties_event: Error {ex} occurred.')
+        self._run_event_loop(sub_handler, 'system properties', lambda event: None)
 
     def _device_properties_event(self, sub_handler: SubscriptionHandler) -> None:
         """
         Device properties event handling
-        :param sub_handler: SubscriptionHandler for the device properties event
+        :param sub_handler: SubscriptionHandler for the Device properties event
         """
-        try:
-            self.logger.debug(f'{self.uid}: device properties event handler active')
-            while not sub_handler.signal.wait(1):
-                try:
-                    event = sub_handler.event.events.get(timeout=0.5)
-                    if 'zone_name' in event.variables:
-                        if event.variables['zone_name']:
-                            self.player_name = event.variables['zone_name']
-                        else:
-                            self.player_name = 'unknown'
-                    sub_handler.event.events.task_done()
-                    del event
-                except Empty:
-                    pass
-        except Exception as ex:
-            self.logger.error(f'_device_properties_event: Error {ex} occurred.')
+        self._run_event_loop(sub_handler, 'device properties', self._handle_device_properties_event)
+
+    def _handle_device_properties_event(self, event) -> None:
+        if 'zone_name' in event.variables:
+            if event.variables['zone_name']:
+                self.player_name = event.variables['zone_name']
+            else:
+                self.player_name = 'unknown'
 
     def _zone_topology_event(self, sub_handler: SubscriptionHandler) -> None:
         """
         Zone topology event handling
-        :param sub_handler: SubscriptionHandler for the zone topology event
+        :param sub_handler: SubscriptionHandler for the Zone topology event
         """
-        try:
-            self.logger.debug(f'{self.uid}: topology event handler active')
-            while not sub_handler.signal.wait(1):
-                try:
-                    event = sub_handler.event.events.get(timeout=0.5)
-                    if 'zone_group_state' in event.variables:
-                        tree = XML.fromstring(event.variables['zone_group_state'].encode('utf-8'))
-                        # find group where our uid is located
-                        for group_element in tree.find('ZoneGroups').findall('ZoneGroup'):
-                            coordinator_uid = group_element.attrib['Coordinator'].lower()
-                            zone_group_member = []
-                            uid_found = False
-                            for member_element in group_element.findall('ZoneGroupMember'):
-                                member_uid = member_element.attrib['UUID'].lower()
-                                _initialize_speaker(member_uid, self.logger, self.plugin_shortname)
-                                zone_group_member.append(sonos_speaker[member_uid])
-                                if member_uid == self._uid:
-                                    uid_found = True
-                            if uid_found:
-                                # set coordinator
-                                self.coordinator = coordinator_uid
-                                if coordinator_uid == self._uid:
-                                    self.is_coordinator = True
-                                else:
-                                    self.is_coordinator = False
-                                # set member
-                                self._zone_group_members = zone_group_member
+        self._run_event_loop(sub_handler, 'zone topology', self._handle_zone_topology_event)
 
-                                # get some other properties
-                                self.status_light = self.get_status_light()
-                                self.buttons_enabled = self.get_buttons_enabled()
-                                self.sonos_playlists()
-                                self.sonos_favorites()
-                                self.favorite_radio_stations()
+    def _handle_zone_topology_event(self, event) -> None:
+        if 'zone_group_state' in event.variables:
+            tree = XML.fromstring(event.variables['zone_group_state'].encode('utf-8'))
+            # find group where our uid is located
+            for group_element in tree.find('ZoneGroups').findall('ZoneGroup'):
+                coordinator_uid = group_element.attrib['Coordinator'].lower()
+                zone_group_member = []
+                uid_found = False
+                for member_element in group_element.findall('ZoneGroupMember'):
+                    member_uid = member_element.attrib['UUID'].lower()
+                    _initialize_speaker(member_uid, self.logger, self.plugin_shortname)
+                    zone_group_member.append(sonos_speaker[member_uid])
+                    if member_uid == self._uid:
+                        uid_found = True
+                if uid_found:
+                    # set coordinator
+                    self.coordinator = coordinator_uid
+                    if coordinator_uid == self._uid:
+                        self.is_coordinator = True
+                    else:
+                        self.is_coordinator = False
+                    # set member
+                    self._zone_group_members = zone_group_member
 
-                    sub_handler.event.events.task_done()
-                    del event
-                except Empty:
-                    pass
-        except Exception as ex:
-            self.logger.error(f'_zone_topology_event: Error {ex} occurred.')
+                    # get some other properties
+                    self.status_light = self.get_status_light()
+                    self.buttons_enabled = self.get_buttons_enabled()
+                    self.sonos_playlists()
+                    self.sonos_favorites()
+                    self.favorite_radio_stations()
 
     def _av_transport_event(self, sub_handler: SubscriptionHandler) -> None:
         """
-        AV event handling
-        :param sub_handler: SubscriptionHandler for the av transport event
+        AV transport event handling
+        :param sub_handler: SubscriptionHandler for the AV transport event
         """
-        if sub_handler is None:
-            self.logger.error('_av_transport_event: SubscriptionHandler is None.')
+        self._run_event_loop(sub_handler, 'av transport', self._handle_av_transport_event)
 
-        self.logger.dbghigh(f'_av_transport_event: {self.uid}: av transport event handler active.')
-        while not sub_handler.signal.wait(1):
-            # self.logger.dbglow(f"_av_transport_event: {self.uid}: start try")
+    def _handle_av_transport_event(self, event) -> None:
+        self.logger.dbghigh(f'{self.uid}: received av transport event')
 
-            try:
-                event = sub_handler.event.events.get(timeout=0.5)
-            except Empty:
-                # self.logger.dbglow(f"av_transport_event: got empty exception, which is normal")
-                pass
-            except Exception as e:
-                self.logger.error(f'_av_tranport_event: Exception during events.get(): {e}')
+        # set streaming type
+        try:
+            is_playing_line_in = self.soco.is_playing_line_in
+            is_playing_tv = self.soco.is_playing_tv
+            is_playing_radio = self.soco.is_playing_radio
+        except Exception as e:
+            self.logger.error(f'_av_tranport_event: Exception during soco.get functions: {e}')
+        else:
+            if is_playing_line_in:
+                self.streamtype = 'line_in'
+            elif is_playing_tv:
+                self.streamtype = 'tv'
+            elif is_playing_radio:
+                self.streamtype = 'radio'
             else:
-                self.logger.dbghigh(f'_av_transport_event: {self.uid}: received event')
+                self.streamtype = 'music'
 
-                # set streaming type
-                try:
-                    is_playing_line_in = self.soco.is_playing_line_in
-                    is_playing_tv = self.soco.is_playing_tv
-                    is_playing_radio = self.soco.is_playing_radio
-                except Exception as e:
-                    self.logger.error(f'_av_tranport_event: Exception during soco.get functions: {e}')
+        if 'transport_state' in event.variables:
+            transport_state = event.variables['transport_state']
+            if transport_state:
+                self.handle_transport_state(transport_state)
+        if 'current_crossfade_mode' in event.variables:
+            self.cross_fade = bool(event.variables['current_crossfade_mode'])
+        if 'sleep_timer_generation' in event.variables:
+            if int(event.variables['sleep_timer_generation']) > 0:
+                self.snooze = self.get_snooze()
+            else:
+                self.snooze = 0
+        if 'current_play_mode' in event.variables:
+            self.play_mode = event.variables['current_play_mode']
+        if 'current_track_uri' in event.variables:
+            track_uri = event.variables['current_track_uri']
+            if re.match(r'^x-rincon:RINCON_', track_uri) is not None:
+                # slave call, set uri to the coordinator track uri
+                if self._check_property():
+                    self.track_uri = sonos_speaker[self.coordinator].track_uri
                 else:
-                    if is_playing_line_in:
-                        self.streamtype = 'line_in'
-                    elif is_playing_tv:
-                        self.streamtype = 'tv'
-                    elif is_playing_radio:
-                        self.streamtype = 'radio'
-                    else:
-                        self.streamtype = 'music'
+                    self.track_uri = ''
+            else:
+                self.track_uri = track_uri
+            # empty track is a trigger to reset some other props
+            if not self.track_uri:
+                self.track_artist = ''
+                self.track_album = ''
+                self.track_album_art = ''
+                self.track_title = ''
+                self.radio_show = ''
+                self.radio_station = ''
+        if 'current_track' in event.variables:
+            self.current_track = event.variables['current_track']
+        else:
+            self.current_track = 0
+        if 'number_of_tracks' in event.variables:
+            self.number_of_tracks = event.variables['number_of_tracks']
+        else:
+            self.number_of_tracks = 0
+        if 'current_track_duration' in event.variables:
+            self.current_track_duration = event.variables['current_track_duration']
+        else:
+            self.current_track_duration = ''
 
-                if 'transport_state' in event.variables:
-                    transport_state = event.variables['transport_state']
-                    if transport_state:
-                        self.handle_transport_state(transport_state)
-                if 'current_crossfade_mode' in event.variables:
-                    self.cross_fade = bool(event.variables['current_crossfade_mode'])
-                if 'sleep_timer_generation' in event.variables:
-                    if int(event.variables['sleep_timer_generation']) > 0:
-                        self.snooze = self.get_snooze()
+        # don't do an else here: these value won't always be updated
+        if 'current_transport_actions' in event.variables:
+            self.current_transport_actions = event.variables['current_transport_actions']
+        if 'current_valid_play_modes' in event.variables:
+            self.current_valid_play_modes = event.variables['current_valid_play_modes']
+        if 'current_track_meta_data' in event.variables:
+            if event.variables['current_track_meta_data']:
+                # we have some different data structures, handle it
+                if isinstance(event.variables['current_track_meta_data'], DidlMusicTrack):
+                    metadata = event.variables['current_track_meta_data'].__dict__
+                elif isinstance(event.variables['current_track_meta_data'], DidlItem):
+                    metadata = event.variables['current_track_meta_data'].__dict__
+                else:
+                    metadata = event.variables['current_track_meta_data'].metadata
+                if 'creator' in metadata:
+                    self.track_artist = metadata['creator']
+                else:
+                    self.track_artist = ''
+                if 'title' in metadata:
+                    # ignore x-sonos-api-stream: radio played, title seems wrong
+                    if re.match(r'^x-sonosapi-stream:', metadata['title']) is None:
+                        self.track_title = metadata['title']
+                else:
+                    self.track_title = ''
+                if 'album' in metadata:
+                    self.track_album = metadata['album']
+                else:
+                    self.track_album = ''
+                if 'album_art_uri' in metadata:
+                    cover_url = metadata['album_art_uri']
+                    if not cover_url.startswith(('http:', 'https:')):
+                        self.track_album_art = 'http://' + self.soco.ip_address + ':1400' + cover_url
                     else:
-                        self.snooze = 0
-                if 'current_play_mode' in event.variables:
-                    self.play_mode = event.variables['current_play_mode']
-                if 'current_track_uri' in event.variables:
-                    track_uri = event.variables['current_track_uri']
-                    if re.match(r'^x-rincon:RINCON_', track_uri) is not None:
-                        # slave call, set uri to the coordinator track uri
-                        if self._check_property():
-                            self.track_uri = sonos_speaker[self.coordinator].track_uri
-                        else:
-                            self.track_uri = ''
+                        self.track_album_art = cover_url
+                else:
+                    self.track_album_art = ''
+
+                if 'stream_content' in metadata:
+                    stream_content = metadata['stream_content'].title()
+                    if stream_content.lower() not in ['zpstr_buffering', 'zpstr_connecting', 'x-sonosapi-stream']:
+                        self.stream_content = stream_content
                     else:
-                        self.track_uri = track_uri
-                    # empty track is a trigger to reset some other props
-                    if not self.track_uri:
-                        self.track_artist = ''
-                        self.track_album = ''
-                        self.track_album_art = ''
-                        self.track_title = ''
+                        self.stream_content = ''
+                else:
+                    self.stream_content = ''
+                if 'radio_show' in metadata:
+                    radio_show = metadata['radio_show']
+                    if radio_show:
+                        radio_show = radio_show.split(',p', 1)
+                        if len(radio_show) > 1:
+                            self.radio_show = radio_show[0]
+                    else:
                         self.radio_show = ''
-                        self.radio_station = ''
-                if 'current_track' in event.variables:
-                    self.current_track = event.variables['current_track']
                 else:
-                    self.current_track = 0
-                if 'number_of_tracks' in event.variables:
-                    self.number_of_tracks = event.variables['number_of_tracks']
+                    self.radio_show = ''
+
+        if self.streamtype == 'radio':
+            # we need the title from 'enqueued_transport_uri_meta_data'
+            if 'enqueued_transport_uri_meta_data' in event.variables:
+                radio_metadata = event.variables['enqueued_transport_uri_meta_data']
+                if isinstance(radio_metadata, str):
+                    radio_station = radio_metadata[
+                        radio_metadata.find('<dc:title>') + 10 : radio_metadata.find('</dc:title>')
+                    ]
+                elif hasattr(radio_metadata, 'title'):
+                    radio_station = str(radio_metadata.title)
                 else:
-                    self.number_of_tracks = 0
-                if 'current_track_duration' in event.variables:
-                    self.current_track_duration = event.variables['current_track_duration']
-                else:
-                    self.current_track_duration = ''
-
-                # don't do an else here: these value won't always be updated
-                if 'current_transport_actions' in event.variables:
-                    self.current_transport_actions = event.variables['current_transport_actions']
-                if 'current_valid_play_modes' in event.variables:
-                    self.current_valid_play_modes = event.variables['current_valid_play_modes']
-                if 'current_track_meta_data' in event.variables:
-                    if event.variables['current_track_meta_data']:
-                        # we have some different data structures, handle it
-                        if isinstance(event.variables['current_track_meta_data'], DidlMusicTrack):
-                            metadata = event.variables['current_track_meta_data'].__dict__
-                        elif isinstance(event.variables['current_track_meta_data'], DidlItem):
-                            metadata = event.variables['current_track_meta_data'].__dict__
-                        else:
-                            metadata = event.variables['current_track_meta_data'].metadata
-                        if 'creator' in metadata:
-                            self.track_artist = metadata['creator']
-                        else:
-                            self.track_artist = ''
-                        if 'title' in metadata:
-                            # ignore x-sonos-api-stream: radio played, title seems wrong
-                            if re.match(r'^x-sonosapi-stream:', metadata['title']) is None:
-                                self.track_title = metadata['title']
-                        else:
-                            self.track_title = ''
-                        if 'album' in metadata:
-                            self.track_album = metadata['album']
-                        else:
-                            self.track_album = ''
-                        if 'album_art_uri' in metadata:
-                            cover_url = metadata['album_art_uri']
-                            if not cover_url.startswith(('http:', 'https:')):
-                                self.track_album_art = 'http://' + self.soco.ip_address + ':1400' + cover_url
-                            else:
-                                self.track_album_art = cover_url
-                        else:
-                            self.track_album_art = ''
-
-                        if 'stream_content' in metadata:
-                            stream_content = metadata['stream_content'].title()
-                            if stream_content.lower() not in [
-                                'zpstr_buffering',
-                                'zpstr_connecting',
-                                'x-sonosapi-stream',
-                            ]:
-                                self.stream_content = stream_content
-                            else:
-                                self.stream_content = ''
-                        else:
-                            self.stream_content = ''
-                        if 'radio_show' in metadata:
-                            radio_show = metadata['radio_show']
-                            if radio_show:
-                                radio_show = radio_show.split(',p', 1)
-                                if len(radio_show) > 1:
-                                    self.radio_show = radio_show[0]
-                            else:
-                                self.radio_show = ''
-                        else:
-                            self.radio_show = ''
-
-                if self.streamtype == 'radio':
-                    # we need the title from 'enqueued_transport_uri_meta_data'
-                    if 'enqueued_transport_uri_meta_data' in event.variables:
-                        radio_metadata = event.variables['enqueued_transport_uri_meta_data']
-                        if isinstance(radio_metadata, str):
-                            radio_station = radio_metadata[
-                                radio_metadata.find('<dc:title>') + 10 : radio_metadata.find('</dc:title>')
-                            ]
-                        elif hasattr(radio_metadata, 'title'):
-                            radio_station = str(radio_metadata.title)
-                        else:
-                            radio_station = ''
-                        self.radio_station = radio_station
-                else:
-                    self.radio_station = ''
-
-                sub_handler.event.events.task_done()
-                del event
-                self.logger.dbghigh(f'av_transport_event() for {self.uid}: task_done()')
-
-        self.logger.dbghigh(f'av_transport_event(): {self.uid}: while loop terminated.')
+                    radio_station = ''
+                self.radio_station = radio_station
+        else:
+            self.radio_station = ''
 
     def _check_property(self):
         if not self.is_initialized:
@@ -3100,7 +3068,7 @@ class Sonos(SmartPlugin):
     Main class of the Plugin. Does all plugin specific stuff
     """
 
-    PLUGIN_VERSION = '1.8.13'
+    PLUGIN_VERSION = '1.8.14'
 
     def __init__(self, sh):
         """Initializes the plugin."""
@@ -3109,22 +3077,15 @@ class Sonos(SmartPlugin):
         super().__init__()
 
         # get the parameters for the plugin (as defined in metadata plugin.yaml):
-        try:
-            self._tts = self.get_parameter_value('tts')
-            self._snippet_duration_offset = float(self.get_parameter_value('snippet_duration_offset'))
-            self._discover_cycle = self.get_parameter_value('discover_cycle')
-            local_webservice_path = self.get_parameter_value('local_webservice_path')
-            local_webservice_path_snippet = self.get_parameter_value('local_webservice_path_snippet')
-            webservice_ip = self.get_parameter_value('webservice_ip')
-            webservice_port = self.get_parameter_value('webservice_port')
-            speaker_ips = self.get_parameter_value('speaker_ips')
-            self._pause_item_path = self.get_parameter_value('pause_item')
-        except KeyError as e:
-            self.logger.critical(
-                f"Plugin '{self.get_fullname()}': Inconsistent plugin (invalid metadata definition: {e} not defined)"
-            )
-            self._init_complete = False
-            return
+        self._tts = self.get_parameter_value('tts')
+        self._snippet_duration_offset = float(self.get_parameter_value('snippet_duration_offset'))
+        self._discover_cycle = self.get_parameter_value('discover_cycle')
+        local_webservice_path = self.get_parameter_value('local_webservice_path')
+        local_webservice_path_snippet = self.get_parameter_value('local_webservice_path_snippet')
+        webservice_ip = self.get_parameter_value('webservice_ip')
+        webservice_port = self.get_parameter_value('webservice_port')
+        speaker_ips = self.get_parameter_value('speaker_ips')
+        self._pause_item_path = self.get_parameter_value('pause_item')
 
         # define further properties
         self.zero_zone = False  # sometimes a discovery scan fails, so try it two times; we need to save the state
@@ -3148,10 +3109,10 @@ class Sonos(SmartPlugin):
             if self._init_tts(webservice_ip, webservice_port, local_webservice_path, local_webservice_path_snippet):
                 self.logger.info('TTS successfully enabled')
             else:
+                self._tts = False
                 self.logger.info('TTS initialisation failed.')
 
-        # read SoCo version:
-        self.SoCo_version = self.get_soco_version()
+        self.SoCo_version = SOCO_VERSION
         self.logger.info(f'Loading SoCo version {self.SoCo_version}.')
 
         # configure log level of SoCo modules:
@@ -3167,6 +3128,10 @@ class Sonos(SmartPlugin):
         # let the plugin change the state of pause_item
         if self._pause_item:
             self._pause_item(False, self.get_fullname())
+
+        # the TTS webservice is closed by stop(), so it is created here
+        if self._tts and self.webservice is None:
+            self._init_webservice()
 
         # do initial speaker discovery and set scheduler
         self._discover()
@@ -3186,6 +3151,7 @@ class Sonos(SmartPlugin):
 
     def stop(self):
         self.logger.dbghigh(self.translate("Methode '{method}' aufgerufen", {'method': 'stop()'}))
+        self.alive = False
 
         # let the plugin change the state of pause_item
         if self._pause_item:
@@ -3193,6 +3159,7 @@ class Sonos(SmartPlugin):
 
         if self.webservice:
             self.webservice.stop()
+            self.webservice = None
 
         self.scheduler_remove_all()
 
@@ -3200,8 +3167,6 @@ class Sonos(SmartPlugin):
             speaker.dispose()
 
         event_listener.stop()
-
-        self.alive = False
 
     def parse_item(self, item: Items) -> object:
         """
@@ -3229,10 +3194,10 @@ class Sonos(SmartPlugin):
 
             item_config.update({'uid': uid})
 
-            if self.has_iattr(item.conf, 'sonos_recv'):
-                # create Speaker instance if not exists
-                _initialize_speaker(uid, self.logger, self.get_fullname())
+            # create Speaker instance if not exists
+            _initialize_speaker(uid, self.logger, self.get_fullname())
 
+            if self.has_iattr(item.conf, 'sonos_recv'):
                 # to make code smaller, map sonos_cmd value to the Speaker property by name
                 item_attribute = self.get_iattr_value(item.conf, 'sonos_recv')
                 list_name = f'{item_attribute}_items'
@@ -3307,6 +3272,18 @@ class Sonos(SmartPlugin):
             )
             self.add_item(item, config_data_dict=item_config, updating=True)
             return self._handle_dpt3
+
+    def unparse_item(self, item: Items) -> None:
+        """
+        Remove a changed or deleted item from the item lists of the speakers
+
+        :param item: item to unparse
+        """
+
+        for speaker in sonos_speaker.values():
+            for name, items in vars(speaker).items():
+                if name.endswith('_items'):
+                    items[:] = [entry for entry in items if entry is not item]
 
     def play_alert_all_speakers(self, alert_uri, speaker_list=[], alert_volume=20, alert_duration=0, fade_back=False):
         """
@@ -3519,9 +3496,16 @@ class Sonos(SmartPlugin):
 
         self._webservice_url = f'http://{self._webservice_ip}:{self._webservice_port}'
         self.logger.debug(f'Starting webservice for TTS on {self._webservice_url}')
-        self.webservice = SimpleHttpServer(
-            self._webservice_ip, self._webservice_port, self._local_webservice_path, self._local_webservice_path_snippet
-        )
+        try:
+            self.webservice = SimpleHttpServer(
+                self._webservice_ip,
+                self._webservice_port,
+                self._local_webservice_path,
+                self._local_webservice_path_snippet,
+            )
+        except OSError as e:
+            self.logger.error(f'Webservice for TTS could not be started on {self._webservice_url}: {e}')
+            return
         self.logger.debug(
             f'Webservice init done with: ip={self._webservice_ip}, port={self._webservice_port}, path={self._local_webservice_path}, snippet_path={self._local_webservice_path_snippet}'
         )
@@ -3551,9 +3535,6 @@ class Sonos(SmartPlugin):
         # Check diskspace
         self._get_free_diskspace()
 
-        # Init webservice
-        self._init_webservice()
-
         return True
 
     def _parse_speaker_ips(self, speaker_ips: list) -> list:
@@ -3580,22 +3561,6 @@ class Sonos(SmartPlugin):
         self.logger.warning(
             f'debug_speaker: av_subscription: thread active {sonos_speaker[uid].av_subscription.subscriptionThreadIsActive}, eventSignal: {sonos_speaker[uid].av_subscription.eventSignalIsSet}'
         )
-
-    def get_soco_version(self) -> str:
-        """
-        Get version of used Soco and return it
-        """
-
-        try:
-            src = io.open('plugins/sonos/soco/__init__.py', encoding='utf-8').read()
-            metadata = dict(re.findall(r'__([a-z]+)__ = [\'"]([^\'"]+)[\'"]', src))
-        except Exception as e:
-            self.logger.warning(f'Version of used Soco module not available. Exception: {e}')
-            self.logger.warning(f'DEBUG get socoversion: Current dir: {os.getcwd()}')
-            return ''
-        else:
-            soco_version = metadata['version']
-            return soco_version
 
     def _set_soco_logger(self, level: str = 'WARNING') -> None:
         """
@@ -3629,7 +3594,7 @@ class Sonos(SmartPlugin):
 
         # check for sonos item
         if self.alive and caller != self.get_fullname():
-            self.logger.debug(f'update_item called for {item.path()} with value {item()} {caller=}')
+            self.logger.debug(f'update_item called for {item.property.path} with value {item()} {caller=}')
             item_config = self.get_item_config(item)
             command = item_config.get('sonos_send', '').lower()
             uid = item_config.get('uid')
@@ -3953,34 +3918,27 @@ class Sonos(SmartPlugin):
             if self._is_speaker_up(uid, zone.ip_address):
                 self.logger.dbglow(f'Speaker found: {zone.ip_address}, {uid}')
                 online_speaker_count = online_speaker_count + 1
-                if uid in sonos_speaker:
-                    try:
-                        zone_compare = sonos_speaker[uid].soco
-                    except Exception as e:
-                        self.logger.warning(f'Exception in discover -> sonos_speaker[uid].soco: {e}')
-                    else:
-                        if zone is not zone_compare:
-                            self.logger.dbghigh(
-                                f'zone is not in speaker list, yet. Adding and subscribing zone {zone}.'
-                            )
-                            sonos_speaker[uid].soco = zone
-                            sonos_speaker[uid].subscribe_base_events()
-                        else:
-                            self.logger.dbglow(f'SoCo instance {zone} already initiated, skipping.')
-                            # The following check subscriptions functions triggers an unsubscribe/subscribe. However, this causes
-                            # a massive memory leak increasing with every check_subscription call.
-                            # self.logger.debug("checking subscriptions")
-                            # sonos_speaker[uid].check_subscriptions()
-                else:
+                if uid not in sonos_speaker:
                     self.logger.warning(f'Initializing new speaker with uid={uid} and ip={zone.ip_address}')
                     _initialize_speaker(uid, self.logger, self.get_fullname())
-                    sonos_speaker[uid].soco = zone
+
+                speaker = sonos_speaker[uid]
+                if speaker.soco is not zone:
+                    self.logger.dbghigh(f'Subscribing zone {zone} for speaker {uid}.')
+                    speaker.soco = zone
+                    speaker.subscribe_base_events()
+                else:
+                    # do not resubscribe healthy subscriptions, this leaks memory
+                    speaker.restore_lost_subscriptions()
 
                 sonos_speaker[uid].is_initialized = True
                 sonos_speaker[uid].refresh_static_properties()
 
             else:
                 # Speaker is not online. Disposing...
+                if uid not in sonos_speaker:
+                    self.logger.info(f'Ignoring unknown offline speaker: {zone.ip_address}, {uid}')
+                    continue
                 if sonos_speaker[uid].soco is not None:
                     self.logger.dbghigh(f'Disposing offline speaker: {zone.ip_address}, {uid}')
                     sonos_speaker[uid].dispose()
@@ -4026,13 +3984,15 @@ class Sonos(SmartPlugin):
                 stderr=subprocess.DEVNULL,
                 timeout=1,
             )
-            return True
-        except subprocess.CalledProcessError:
-            self.logger.debug(f'Ping {ip_address} process finished with return code {proc_result.returncode}')
-            return False
         except subprocess.TimeoutExpired:
             self.logger.debug(f'Ping {ip_address} process timed out')
             return False
+        except OSError as e:
+            self.logger.debug(f'Ping {ip_address} could not be run: {e}')
+            return True
+        self.logger.debug(f'Ping {ip_address} process finished with return code {proc_result.returncode}')
+        # only 1 means "no reply"; other codes mean ping itself failed, e.g. missing permissions
+        return proc_result.returncode != 1
 
     def _get_zone_name_from_uid(self, uid: str) -> str:
         """

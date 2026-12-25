@@ -58,7 +58,6 @@ import socketserver
 import threading
 
 from http.server import BaseHTTPRequestHandler
-from urllib.error import URLError
 from urllib.request import urlopen
 
 import requests
@@ -72,6 +71,10 @@ from .events_base import EventNotifyHandlerBase, EventListenerBase, Subscription
 from .exceptions import SoCoException
 
 log = logging.getLogger(__name__)  # pylint: disable=C0103
+
+# Seconds to wait for the dummy request that wakes the event server when
+# stopping it, so that stopping can never block indefinitely.
+STOP_LISTENING_TIMEOUT = 1
 
 
 class EventServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
@@ -198,8 +201,7 @@ class EventListener(EventListenerBase):
 
         self._listener_thread = EventServerThread(server)
         self._listener_thread.daemon = True
-        debugName = 'SonosEventServerThread'
-        self._listener_thread.setName(debugName)
+        self._listener_thread.name = 'SonosEventServerThread'
         self._listener_thread.start()
         if port_number != self.requested_port_number:
             log.debug('The first available port %d was used instead of %d', port_number, self.requested_port_number)
@@ -212,10 +214,11 @@ class EventListener(EventListenerBase):
         # Send a dummy request in case the http server is currently listening
         try:
             # pylint: disable=R1732
-            urlopen('http://{}:{}/'.format(address[0], address[1]))
-        except URLError:
+            urlopen(f'http://{address[0]}:{address[1]}/', timeout=STOP_LISTENING_TIMEOUT)
+        except OSError:
             # If the server is already shut down, we receive a socket error,
-            # which we ignore.
+            # and if it doesn't respond in time, a timeout. Both are ignored.
+            # (URLError and socket timeouts are both subclasses of OSError.)
             pass
         # wait for the thread to finish, with a timeout of one second
         # to ensure the main thread does not hang
@@ -354,8 +357,7 @@ class Subscription(SubscriptionBase):
                     subscription.renew(is_autorenew=True, strict=False)
 
         auto_renew_thread = AutoRenewThread(interval, self._auto_renew_thread_flag, self)
-        debugName = 'SonosAutoRenewThread'
-        auto_renew_thread.setName(debugName)
+        auto_renew_thread.name = 'SonosAutoRenewThread'
         auto_renew_thread.start()
 
     def _auto_renew_cancel(self):

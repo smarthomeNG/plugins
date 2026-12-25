@@ -92,7 +92,7 @@ def discover(
         try:
             _ = socket.inet_aton(interface_addr)
         except OSError as e:
-            raise ValueError('{} is not a valid IP address string'.format(interface_addr)) from e
+            raise ValueError(f'{interface_addr} is not a valid IP address string') from e
         addresses = {interface_addr}
         _LOG.debug('Sending discovery packets on specified interface %s', interface_addr)
     else:  # Use all qualified, discovered network interfaces
@@ -556,8 +556,7 @@ def contactable(speakers):
                 _LOG.debug('%s is contactable', speaker.ip_address)
                 contactable_speakers.add(speaker)
             # The exception is unimportant
-            # pylint: disable=bare-except
-            except:  # noqa: E722
+            except:  # noqa: E722 pylint: disable=bare-except
                 _LOG.debug('%s is not contactable', speaker.ip_address)
 
     contactable_speakers = set()
@@ -686,8 +685,7 @@ def _is_sonos(ip_address):
         _ = config.SOCO_CLASS(ip_address).is_visible
         return True
     # The exception is unimportant
-    # pylint: disable=bare-except
-    except:  # noqa: E722
+    except:  # noqa: E722 pylint: disable=bare-except
         return False
 
 

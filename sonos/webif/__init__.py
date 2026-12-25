@@ -54,6 +54,9 @@ class WebInterface(SmartPluginWebIf):
         self.items = Items.get_instance()
 
         self.tplenv = self.init_template_environment()
+        # escape speaker and item values. Set here because init_template_environment(autoescape_templates=...)
+        # is missing in older cores
+        self.tplenv.autoescape = lambda name: name == 'index.html'
 
     @cherrypy.expose
     def index(self, reload=None):

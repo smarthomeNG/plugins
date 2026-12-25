@@ -71,7 +71,7 @@ class Action(namedtuple('ActionBase', 'name, in_args, out_args')):
     def __str__(self):
         args = ', '.join(str(arg) for arg in self.in_args)
         returns = ', '.join(str(arg) for arg in self.out_args)
-        return '{0}({1}) -> {{{2}}}'.format(self.name, args, returns)
+        return f'{self.name}({args}) -> {{{returns}}}'
 
 
 class Argument(namedtuple('ArgumentBase', 'name, vartype')):
@@ -80,8 +80,8 @@ class Argument(namedtuple('ArgumentBase', 'name, vartype')):
     def __str__(self):
         argument = self.name
         if self.vartype.default:
-            argument = '{}={}'.format(self.name, self.vartype.default)
-        return '{}: {}'.format(argument, str(self.vartype))
+            argument = f'{self.name}={self.vartype.default}'
+        return f'{argument}: {str(self.vartype)}'
 
 
 class Vartype(namedtuple('VartypeBase', 'datatype, default, list, range')):
@@ -91,8 +91,13 @@ class Vartype(namedtuple('VartypeBase', 'datatype, default, list, range')):
         if self.list:
             return '[{}]'.format(', '.join(self.list))
         if self.range:
-            return '[{}..{}]'.format(self.range[0], self.range[1])
+            return f'[{self.range[0]}..{self.range[1]}]'
         return self.datatype
+
+
+def _is_read_only_action(action):
+    """Return whether a UPnP action only reads state, so may be cached."""
+    return action.startswith('Get') or action == 'Browse'
 
 
 class Service:
@@ -139,13 +144,13 @@ class Service:
         self.version = 1
         self.service_id = self.service_type
         #: str: The base URL for sending UPnP Actions.
-        self.base_url = 'http://{}:1400'.format(self.soco.ip_address)
+        self.base_url = self.soco.base_url
         #: str: The UPnP Control URL.
-        self.control_url = '/{}/Control'.format(self.service_type)
+        self.control_url = f'/{self.service_type}/Control'
         #: str: The service control protocol description URL.
-        self.scpd_url = '/xml/{}{}.xml'.format(self.service_type, self.version)
+        self.scpd_url = f'/xml/{self.service_type}{self.version}.xml'
         #: str: The service eventing subscription URL.
-        self.event_subscription_url = '/{}/Event'.format(self.service_type)
+        self.event_subscription_url = f'/{self.service_type}/Event'
         #: A cache for storing the result of network calls. By default, this is
         #: a `TimedCache` with a default timeout=0.
         self.cache = Cache(default_timeout=0)
@@ -199,6 +204,10 @@ class Service:
         Returns:
             callable: The callable to be invoked. .
         """
+
+        # Special method lookups, such as __deepcopy__, are not UPnP actions
+        if action.startswith('__') and action.endswith('__'):
+            raise AttributeError(action)
 
         # Define a function to be invoked as the method, which calls
         # send_command.
@@ -330,7 +339,7 @@ class Service:
                 # The found 'action' will be visible from outside the loop
                 break
         else:
-            raise AttributeError('Unknown Action: {}'.format(action_name))
+            raise AttributeError(f'Unknown Action: {action_name}')
 
         # Check for given argument names which do not occur in the expected
         # argument list
@@ -416,13 +425,21 @@ class Service:
                 service description XML file) to be sent.
             args (list, optional): Relevant arguments as a list of (name,
                 value) tuples, as an alternative to ``kwargs``.
-            cache (Cache): A cache is operated so that the result will be
-                stored for up to ``cache_timeout`` seconds, and a subsequent
-                call with the same arguments within that period will be
-                returned from the cache, saving a further network call. The
-                cache may be invalidated or even primed from another thread
-                (for example if a UPnP event is received to indicate that
-                the state of the Sonos device has changed). If
+            cache (Cache): A cache is operated so that the result of a
+                read-only action (one whose name starts with ``Get``, or
+                ``Browse``) will be stored for up to ``cache_timeout``
+                seconds, and a subsequent call with the same arguments within
+                that period will be returned from the cache, saving a further
+                network call. Other actions, which may change the state of the
+                device, are always sent, and when they succeed they clear
+                this cache and the service's default cache, so that later
+                reads are not stale. An `AVTransport` action that changes
+                a queue also clears the default cache of the
+                `ContentDirectory` service, whose ``Browse`` results
+                include queues. The cache may be invalidated or even
+                primed from another thread (for example if a UPnP event
+                is received to indicate that the state of the Sonos device
+                has changed). If
                 ``cache_timeout`` is missing or `None`, the cache will use a
                 default value (which may be 0 - see
                 :attr:`~soco.services.Service.cache`). By default, the cache
@@ -455,10 +472,12 @@ class Service:
             args = self.compose_args(action, kwargs)
         if cache is None:
             cache = self.cache
-        result = cache.get(action, args)
-        if result is not None:
-            log.debug('Cache hit')
-            return result
+        read_only = _is_read_only_action(action)
+        if read_only:
+            result = cache.get(action, args)
+            if result is not None:
+                log.debug('Cache hit')
+                return result
 
         # Cache miss, so go ahead and make a network call
         headers, body = self.build_command(action, args)
@@ -478,12 +497,22 @@ class Service:
             # params are returned. By using response.text, we rely upon
             # the requests library to convert to unicode for us.
             result = self.unwrap_arguments(response.text) or True
-            # Store in the cache. There is no need to do this if there was an
-            # error, since we would want to try a network call again.
-            cache.put(result, action, args, timeout=cache_timeout)
+            # Store the result of a read in the cache. There is no need to do
+            # this if there was an error, since we would want to try a network
+            # call again. Any other action may have changed the device's
+            # state, so drop anything cached rather than serve stale reads.
+            if read_only:
+                cache.put(result, action, args, timeout=cache_timeout)
+            else:
+                self.cache.clear()
+                if cache is not self.cache:
+                    cache.clear()
+                # AVTransport writes the queues that ContentDirectory browses.
+                if self.service_type == 'AVTransport' and 'Queue' in action:
+                    self.soco.contentDirectory.cache.clear()
             return result
         elif status == 405:
-            raise NotSupportedException('{} not supported on {}'.format(action, self.soco.ip_address))
+            raise NotSupportedException(f'{action} not supported on {self.soco.ip_address}')
         elif status == 500:
             # Internal server error. UPnP requires this to be returned if the
             # device does not like the action for some reason. The returned
@@ -677,33 +706,33 @@ class Service:
         tree = XML.fromstring(scpd_body)
         # parse the state variables to get the relevant variable types
         vartypes = {}
-        srvStateTables = tree.findall('{}serviceStateTable'.format(ns))
+        srvStateTables = tree.findall(f'{ns}serviceStateTable')
         for srvStateTable in srvStateTables:
-            statevars = srvStateTable.findall('{}stateVariable'.format(ns))
+            statevars = srvStateTable.findall(f'{ns}stateVariable')
             for state in statevars:
-                name = state.findtext('{}name'.format(ns))
-                datatype = state.findtext('{}dataType'.format(ns))
-                default = state.findtext('{}defaultValue'.format(ns))
-                value_list_elt = state.find('{}allowedValueList'.format(ns))
+                name = state.findtext(f'{ns}name')
+                datatype = state.findtext(f'{ns}dataType')
+                default = state.findtext(f'{ns}defaultValue')
+                value_list_elt = state.find(f'{ns}allowedValueList')
                 value_list = ([item.text for item in value_list_elt] or None) if value_list_elt is not None else None
-                value_range_elt = state.find('{}allowedValueRange'.format(ns))
+                value_range_elt = state.find(f'{ns}allowedValueRange')
                 value_range = ([item.text for item in value_range_elt] or None) if value_range_elt is not None else None
                 vartypes[name] = Vartype(datatype, default, value_list, value_range)
         # find all the actions
-        actionLists = tree.findall('{}actionList'.format(ns))
+        actionLists = tree.findall(f'{ns}actionList')
         for actionList in actionLists:
-            actions = actionList.findall('{}action'.format(ns))
+            actions = actionList.findall(f'{ns}action')
             for i in actions:
-                action_name = i.findtext('{}name'.format(ns))
-                argLists = i.findall('{}argumentList'.format(ns))
+                action_name = i.findtext(f'{ns}name')
+                argLists = i.findall(f'{ns}argumentList')
                 for argList in argLists:
-                    args_iter = argList.findall('{}argument'.format(ns))
+                    args_iter = argList.findall(f'{ns}argument')
                     in_args = []
                     out_args = []
                     for arg in args_iter:
-                        arg_name = arg.findtext('{}name'.format(ns))
-                        direction = arg.findtext('{}direction'.format(ns))
-                        related_variable = arg.findtext('{}relatedStateVariable'.format(ns))
+                        arg_name = arg.findtext(f'{ns}name')
+                        direction = arg.findtext(f'{ns}direction')
+                        related_variable = arg.findtext(f'{ns}relatedStateVariable')
                         vartype = vartypes[related_variable]
                         if direction == 'in':
                             in_args.append(Argument(arg_name, vartype))
@@ -734,13 +763,13 @@ class Service:
         scpd_body = requests.get(self.base_url + self.scpd_url, timeout=10).text
         tree = XML.fromstring(scpd_body.encode('utf-8'))
         # parse the state variables to get the relevant variable types
-        statevars = tree.findall('{}stateVariable'.format(ns))
+        statevars = tree.findall(f'{ns}stateVariable')
         for state in statevars:
             # We are only interested if 'sendEvents' is 'yes', i.e this
             # is an eventable variable
             if state.attrib['sendEvents'] == 'yes':
-                name = state.findtext('{}name'.format(ns))
-                vartype = state.findtext('{}dataType'.format(ns))
+                name = state.findtext(f'{ns}name')
+                vartype = state.findtext(f'{ns}dataType')
                 yield (name, vartype)
 
 
@@ -774,6 +803,25 @@ class SystemProperties(Service):
 class ZoneGroupTopology(Service):
     """Sonos zone group topology service, for functions relating to network
     topology, diagnostics and updates."""
+
+    def _update_cache_on_event(self, event):
+        """Keep the shared ZoneGroupState in sync with ZGS events.
+
+        The shared-state update is safe without extra locking here because
+        process_payload() serializes updates under the ZoneGroupState lock.
+        """
+        super()._update_cache_on_event(event)
+        zone_group_state = event.variables.get('zone_group_state')
+        if zone_group_state is None:
+            return
+
+        try:
+            self.soco.zone_group_state.process_payload(
+                payload=zone_group_state, source='event', source_ip=self.soco.ip_address
+            )
+        except Exception:  # pylint: disable=broad-except
+            # A bad payload must not stop event delivery.
+            log.exception('Failed to process zone_group_state event')
 
 
 class GroupManagement(Service):
