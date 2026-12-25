@@ -100,6 +100,59 @@ class TestNukiContract(base.BasePluginContractTest, with_yaml.YamlPluginContract
                 if trigger == 'mqtt_state':
                     self.assertNotIn('nuki/1/state', self.plugin._subscribed_topics)
 
+    def test_unparse_item_unsubscribes_active_topics_and_preserves_other_items(self):
+        target = self._make_item('nuki.target', {'nuki_id': '1', 'nuki_trigger': 'mqtt_state'})
+        shared = self._make_item('nuki.shared', {'nuki_id': '1', 'nuki_trigger': 'mqtt_state'})
+        other = self._make_item('nuki.other', {'nuki_id': '2', 'nuki_trigger': 'mqtt_state'})
+        for item in (target, shared, other):
+            self.plugin.parse_item(item)
+        for topic in ('nuki/extra/one', 'nuki/extra/two'):
+            self.plugin.add_subscription(topic, 'str', item=target)
+        self.plugin.start_subscriptions()
+        topics = ('nuki/1/state', 'nuki/extra/one', 'nuki/extra/two')
+        expected = [(self.plugin._subscriber_name(topic, target.property.path), topic) for topic in topics]
+
+        self.plugin.unparse_item(target)
+
+        self.assertNotIn(target, nuki.nuki_event_items)
+        self.assertIn(shared, nuki.nuki_event_items)
+        self.assertIn(other, nuki.nuki_event_items)
+        self.assertNotIn(target.property.path, self.plugin._subscribed_topics['nuki/1/state'])
+        self.assertIn(shared.property.path, self.plugin._subscribed_topics['nuki/1/state'])
+        self.assertIn(other.property.path, self.plugin._subscribed_topics['nuki/2/state'])
+        self.assertNotIn('nuki/extra/one', self.plugin._subscribed_topics)
+        self.assertNotIn('nuki/extra/two', self.plugin._subscribed_topics)
+        self.assertCountEqual(self.mock_mqtt.unsubscribed, expected)
+
+    def test_unparse_item_before_start_does_not_unsubscribe(self):
+        target = self._make_item('nuki.target', {'nuki_id': '1', 'nuki_trigger': 'mqtt_state'})
+        other = self._make_item('nuki.other', {'nuki_id': '1', 'nuki_trigger': 'mqtt_state'})
+        self.plugin.parse_item(target)
+        self.plugin.parse_item(other)
+
+        self.plugin.unparse_item(target)
+        self.assertNotIn(target, nuki.nuki_event_items)
+        self.assertIn(other.property.path, self.plugin._subscribed_topics['nuki/1/state'])
+        self.assertEqual(self.mock_mqtt.unsubscribed, [])
+
+        self.plugin.unparse_item(other)
+        self.assertNotIn('nuki/1/state', self.plugin._subscribed_topics)
+        self.assertEqual(self.mock_mqtt.unsubscribed, [])
+
+    def test_unparse_item_reports_missing_mqtt_module(self):
+        target = self._make_item('nuki.target', {'nuki_id': '1', 'nuki_trigger': 'mqtt_state'})
+        self.plugin.parse_item(target)
+        self.plugin.start_subscriptions()
+        self.plugin.mod_mqtt = None
+        self.plugin.logger = logging.getLogger('test.nuki.mqtt')
+
+        with self.assertLogs('test.nuki.mqtt', level='ERROR') as logs:
+            self.plugin.unparse_item(target)
+
+        self.assertNotIn(target, nuki.nuki_event_items)
+        self.assertNotIn('nuki/1/state', self.plugin._subscribed_topics)
+        self.assertTrue(any('MQTT' in message and 'nuki/1/state' in message for message in logs.output))
+
     def test_start_survives_callback_registration_timeout(self):
         self.plugin._mode = 2
         self.plugin._nuki_lock = nuki.threading.Lock()

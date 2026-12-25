@@ -215,9 +215,12 @@ class Nuki(MqttPlugin):
                 if subscription is None:
                     continue
                 if self._subscriptions_started:
-                    self.mod_mqtt.unsubscribe_topic(
-                        self.get_shortname() + '-' + str(subscription['current']), topic
-                    )
+                    if self.mod_mqtt is None:
+                        self.logger.error("Cannot unsubscribe from MQTT topic '%s': MQTT module is unavailable", topic)
+                    else:
+                        self.mod_mqtt.unsubscribe_topic(
+                            self.get_shortname() + '-' + str(subscription['current']), topic
+                        )
                 if not subscriptions:
                     del self._subscribed_topics[topic]
         super().unparse_item(item)
