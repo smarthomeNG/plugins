@@ -22,7 +22,7 @@
 #
 #########################################################################
 
-import urllib.request
+import urllib.parse
 import json
 import requests
 import cherrypy
@@ -41,7 +41,8 @@ paired_nukis = []
 
 
 class Nuki(MqttPlugin):
-    PLUGIN_VERSION = '1.7.1'
+    PLUGIN_VERSION = '1.7.2'
+    ALLOW_MULTIINSTANCE = False
 
     def __init__(self, sh, *args, **kwargs):
         super().__init__()
@@ -66,8 +67,9 @@ class Nuki(MqttPlugin):
         self._noWait = self.get_parameter_value('no_wait')
         self.items = Items.get_instance()
 
-        if not self.init_webinterfaces():
+        if not self.init_webinterfaces() or self.mod_http is None:
             self._init_complete = False
+            return
 
         if self._mode != 1:
             self._nuki_lock = threading.Lock()
@@ -193,6 +195,7 @@ class Nuki(MqttPlugin):
                         bool_values=bool_values,
                         callback=callback,
                     )
+                self.add_item(item)
             else:
                 self.logger.warning(
                     "Plugin '{pluginname}': Item {item} defines a Nuki ID but no Nuki trigger! "
@@ -200,6 +203,12 @@ class Nuki(MqttPlugin):
                 )
                 return
             return self.update_item
+
+    def unparse_item(self, item):
+        """Remove Nuki bookkeeping for an unregistered item."""
+        for items in (nuki_event_items, nuki_door_items, nuki_battery_items, nuki_action_items):
+            items.pop(item, None)
+        super().unparse_item(item)
 
     def parse_logic(self, logic):
         pass
@@ -280,6 +289,10 @@ class Nuki(MqttPlugin):
 
     def update_lock_state_via_list(self, nuki_id, nuki_data):
         if self._mode != 1:
+            if 'lastKnownState' not in nuki_data:
+                self.logger.warning("Plugin '%s': No lastKnownState for Nuki ID %s", self.get_shortname(), nuki_id)
+                return
+
             nuki_battery = None
             nuki_state = None
             nuki_doorstate = None
@@ -499,10 +512,8 @@ class Nuki(MqttPlugin):
 
         This method is only needed if the plugin is implementing a web interface
         """
-        try:
-            self.mod_http = Modules.get_instance().get_module('http')  # try/except to handle disabled http module
-        except Exception:
-            self.mod_http = None
+        modules = Modules.get_instance()
+        self.mod_http = modules.get_module('http') if modules is not None else None
         if self.mod_http is None:
             self.logger.error(
                 "Plugin '{}': Not initializing the web interface. If not already done so, please configure "

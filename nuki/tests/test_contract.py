@@ -1,0 +1,123 @@
+import logging
+from unittest import TestCase
+from unittest.mock import Mock, patch
+
+import plugins.nuki as nuki
+import pytest
+from tests.plugin_contract import base, mqtt, with_yaml
+from tests.plugin_contract._mockitem import MockItem
+
+
+class RecordingItem(MockItem):
+    def __init__(self, path, conf):
+        super().__init__(path, conf)
+        self.writes = []
+
+    def __call__(self, *args, **kwargs):
+        if args or kwargs:
+            self.writes.append((args, kwargs))
+        return super().__call__(*args, **kwargs)
+
+
+class TestNukiContract(base.BasePluginContractTest, with_yaml.YamlPluginContractTest, mqtt.MqttPluginContractTest):
+    PLUGIN_CLASS = nuki.Nuki
+    PLUGIN_INIT_PARAMS = {
+        'mode': 1,
+        'protocol': 'http',
+        'bridge_ip': '127.0.0.1',
+        'bridge_port': 8080,
+        'bridge_api_token': 'test',
+        'no_wait': True,
+    }
+    ITEM_ATTR_SETS = [
+        {'nuki_id': '1', 'nuki_trigger': trigger}
+        for trigger in ('state', 'doorstate', 'battery', 'action', 'mqtt_state')
+    ]
+
+    def setUp(self):
+        http_patcher = patch.object(nuki.Nuki, 'mod_http', Mock(), create=True)
+        http_patcher.start()
+        self.addCleanup(http_patcher.stop)
+        for name in ('init_webinterfaces', 'init_webinterface'):
+            patcher = patch.object(nuki.Nuki, name, return_value=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for items in (nuki.nuki_event_items, nuki.nuki_door_items, nuki.nuki_battery_items, nuki.nuki_action_items):
+            patcher = patch.dict(items, clear=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        super().setUp()
+
+    def test_missing_bridge_state_does_not_stop_other_locks(self):
+        self.plugin._mode = 2
+        self.plugin.logger = logging.getLogger('test.nuki')
+        missing = [
+            RecordingItem(f'missing.{trigger}', {'nuki_id': '1', 'nuki_trigger': trigger})
+            for trigger in ('state', 'doorstate', 'battery')
+        ]
+        present = [
+            RecordingItem(f'present.{trigger}', {'nuki_id': '2', 'nuki_trigger': trigger})
+            for trigger in ('state', 'doorstate', 'battery')
+        ]
+        for item in missing + present:
+            item(42)
+            item.writes.clear()
+            self.plugin.parse_item(item)
+
+        response = [
+            {'nukiId': 1},
+            {'nukiId': 2, 'lastKnownState': {'state': 3, 'doorsensorState': 2, 'batteryCritical': True}},
+        ]
+        with (
+            patch.object(nuki, 'paired_nukis', [1, 2]),
+            patch.object(self.plugin, '_api_call', return_value=response),
+            self.assertLogs('test.nuki', level='WARNING') as logs,
+        ):
+            self.plugin._get_nuki_status_via_list()
+
+        self.assertIn('lastKnownState', logs.output[0])
+        self.assertIn('1', logs.output[0])
+        self.assertEqual([item() for item in missing], [42, 42, 42])
+        self.assertEqual([item.writes for item in missing], [[], [], []])
+        self.assertEqual([item() for item in present], [3, 2, 1])
+
+    def test_removing_item_cleans_up_nuki_data_and_subscription(self):
+        for trigger, items in (
+            ('state', nuki.nuki_event_items),
+            ('doorstate', nuki.nuki_door_items),
+            ('battery', nuki.nuki_battery_items),
+            ('action', nuki.nuki_action_items),
+            ('mqtt_state', nuki.nuki_event_items),
+        ):
+            with self.subTest(trigger=trigger):
+                item = self._make_item(f'nuki.{trigger}', {'nuki_id': '1', 'nuki_trigger': trigger})
+                self.plugin.parse_item(item)
+                self.assertIn(item, self.plugin.get_item_list())
+                self.assertIn(item, items)
+                self.assertTrue(self.plugin.remove_item(item))
+                self.assertNotIn(item, self.plugin.get_item_list())
+                self.assertNotIn(item, items)
+                if trigger == 'mqtt_state':
+                    self.assertNotIn('nuki/1/state', self.plugin._subscribed_topics)
+
+
+@pytest.mark.parametrize('registry_available', [False, True])
+def test_missing_http_stops_initialization(registry_available):
+    modules = None
+    if registry_available:
+        modules = Mock()
+        modules.get_module.side_effect = lambda name: mqtt.MockMqttModule() if name == 'mqtt' else None
+    params = {**TestNukiContract.PLUGIN_INIT_PARAMS, 'mode': 2}
+    sh = base.MockSmartHome()
+
+    with (
+        patch.object(nuki.Modules, 'get_instance', return_value=modules),
+        patch.object(nuki.Nuki, 'init_webinterface') as init_webinterface,
+        TestCase().assertLogs('lib.model.smartplugin', level='ERROR') as logs,
+    ):
+        plugin = base.make_plugin_instance(nuki.Nuki, sh, params)
+
+    assert plugin._init_complete is False
+    assert plugin.mod_http is None
+    assert any('Not initializing the web interface' in message for message in logs.output)
+    init_webinterface.assert_not_called()
