@@ -11,7 +11,7 @@ plugin:
 #    keywords: iot xyz
 #    documentation: https://github.com/smarthomeNG/smarthome/wiki/CLI-Plugin        # url of documentation (wiki) page
     support: https://knx-user-forum.de/forum/supportforen/smarthome-py/1848494-support-thread-databaseaddon-plugin
-    version: 2.0.2                 # Plugin version (must match the version specified in __init__.py)
+    version: 2.0.3                 # Plugin version (must match the version specified in __init__.py)
     sh_minversion: '2.0.0'                # minimum shNG version to use this plugin
 #    sh_maxversion:                 # maximum shNG version to use this plugin (leave empty if latest)
 #   py_minversion:              # minimum Python version to use for this plugin
@@ -376,8 +376,8 @@ item_attributes:
             - Zählerstand am Tagesende der letzten 30 Tage
             - Zählerstand am Wochenende der letzten 30 Wochen
             - Zählerstand am Monatsende der letzten 18 Monate
-            - monatliche Wärmesumme der letzten 24 Monate
-            - monatliche Kältesumme der letzten 24 Monate
+            - monatliche Wärmesumme der letzten 24 Monate (noch nicht umgesetzt, das Item erhält keinen Wert)
+            - monatliche Kältesumme der letzten 24 Monate (noch nicht umgesetzt, das Item erhält keinen Wert)
             - Tagesmittelwert für den aktuellen Tag
             - Stundenmittelwert für den aktuellen Tag
             - Stundenmittelwert für den aktuellen Tag

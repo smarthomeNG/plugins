@@ -400,9 +400,9 @@ db_addon_fct
 
 - serie_zaehlerstand_monat_18m: Zählerstand am Monatsende der letzten 18 Monate | Berechnung: monthly | Item-Type: list
 
-- serie_waermesumme_monat_24m: monatliche Wärmesumme der letzten 24 Monate | Berechnung: monthly | Item-Type: list
+- serie_waermesumme_monat_24m: monatliche Wärmesumme der letzten 24 Monate (noch nicht umgesetzt, das Item erhält keinen Wert) | Berechnung: monthly | Item-Type: list
 
-- serie_kaeltesumme_monat_24m: monatliche Kältesumme der letzten 24 Monate | Berechnung: monthly | Item-Type: list
+- serie_kaeltesumme_monat_24m: monatliche Kältesumme der letzten 24 Monate (noch nicht umgesetzt, das Item erhält keinen Wert) | Berechnung: monthly | Item-Type: list
 
 - serie_tagesmittelwert_0d: Tagesmittelwert für den aktuellen Tag | Berechnung: daily | Item-Type: list
 

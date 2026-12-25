@@ -1123,7 +1123,7 @@ ITEM_ATTRIBUTES = {
             'item_type': 'list',
             'cycle': 'monthly',
             'params': None,
-            'description': 'monatliche Wärmesumme der letzten 24 Monate',
+            'description': 'monatliche Wärmesumme der letzten 24 Monate (noch nicht umgesetzt, das Item erhält keinen Wert)',
         },
         'serie_kaeltesumme_monat_24m': {
             'cat': 'serie',
@@ -1131,7 +1131,7 @@ ITEM_ATTRIBUTES = {
             'item_type': 'list',
             'cycle': 'monthly',
             'params': None,
-            'description': 'monatliche Kältesumme der letzten 24 Monate',
+            'description': 'monatliche Kältesumme der letzten 24 Monate (noch nicht umgesetzt, das Item erhält keinen Wert)',
         },
         'serie_tagesmittelwert_0d': {
             'cat': 'serie',

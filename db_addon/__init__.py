@@ -62,7 +62,7 @@ class DatabaseAddOn(SmartPlugin):
     Main class of the Plugin. Does all plugin specific stuff and provides the update functions for the items
     """
 
-    PLUGIN_VERSION = '2.0.2'
+    PLUGIN_VERSION = '2.0.3'
 
     def __init__(self, sh):
         """
