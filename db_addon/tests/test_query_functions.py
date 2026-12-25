@@ -232,6 +232,52 @@ class QueryFunctionCases:
             with self.subTest(func=func):
                 self.assertEqual([21], self.values(func))
 
+    def value_list(self, data_con_func, start=1, end=1, **kwargs):
+        rows = self.addon._prepare_value_list(
+            database_item=self.item, timeframe='day', start=start, end=end, data_con_func=data_con_func, **kwargs
+        )
+        return rows and [row[1:] for row in rows]
+
+    def test_value_list_has_the_value_held_in_hours_without_a_change(self):
+        self.database.deleteLog(self.item_id)
+        hours = (self.midnight(0) - self.midnight(1)) // HOUR_MS
+        self.log(self.midnight(1), 5, 10)
+        self.log(self.midnight(1) + 5 * HOUR_MS, hours - 5, 20)
+
+        self.assertEqual([[10]] * 5 + [[20]] * (hours - 5), self.value_list('avg_hour'))
+        [[mean]] = self.value_list('first_hour_avg_day')
+        self.assertEqual(round((5 * 10 + (hours - 5) * 20) / hours, 2), mean)
+
+    def test_value_list_has_the_value_held_on_days_without_a_change(self):
+        self.database.deleteLog(self.item_id)
+        self.log(self.midnight(3), None, 7)  # still held, nothing logged since
+
+        self.assertEqual([[7, 7], [7, 7]], self.value_list('minmax_day', 2, 1))
+        self.assertEqual([[7], [7]], self.value_list('first_hour_avg_day', 2, 1))
+
+    def test_value_list_holds_no_value_across_a_data_gap_or_after_its_end(self):
+        self.database.deleteLog(self.item_id)
+        self.log(self.midnight(1), 2, 10)
+        self.log(self.midnight(1) + 2 * HOUR_MS, 3, None, quality=1)
+        self.log(self.midnight(1) + 5 * HOUR_MS, 2, 20)  # nothing from 7:00 on
+
+        self.assertEqual([[10], [10], [20], [20]], self.value_list('avg_hour'))
+
+    def test_value_list_holds_no_ignored_value(self):
+        self.database.deleteLog(self.item_id)
+        self.log(self.midnight(1), 2, 10)
+        self.log(self.midnight(1) + 2 * HOUR_MS, 2, 0)
+        self.log(self.midnight(1) + 4 * HOUR_MS, 1, 20)
+
+        self.assertEqual([[10], [10], [20]], self.value_list('avg_hour', ignore_value_list=['!= 0']))
+
+    def test_value_list_has_no_value_for_hours_which_have_not_begun(self):
+        self.database.deleteLog(self.item_id)
+        self.log(self.midnight(1), None, 5)
+        hours_begun = (int(self.database.shtime.now().timestamp() * 1000) - self.midnight(0)) // HOUR_MS + 1
+
+        self.assertEqual([[5]] * hours_begun, self.value_list('avg_hour', 0, 0))
+
     def test_sum_series_are_the_monthly_heat_and_cold_sums(self):
         self.database.deleteLog(self.item_id)
         self.log(self.midnight(2), 24, 15)

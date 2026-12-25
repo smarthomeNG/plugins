@@ -2663,14 +2663,8 @@ class DatabaseAddOn(SmartPlugin):
                 # format timestamp
                 if len(str(ts)) > 10:
                     ts = ts / 1000
-                # format datetime object
-                dt = self._timestamp_to_datetime(ts).replace(second=0, microsecond=0, tzinfo=None)
-                if block == 'hour':
-                    dt = dt.replace(minute=0)
-                if block == 'day':
-                    dt = dt.replace(minute=0, hour=0)
                 # fill dict
-                _value_dict.setdefault(dt, []).append(value)
+                _value_dict.setdefault(self._block_of(ts, block), []).append(value)
 
             return dict(sorted(_value_dict.items()))
 
@@ -2742,7 +2736,7 @@ class DatabaseAddOn(SmartPlugin):
             _block1 = 'hour'
         elif len(data_con_func_list) == 2:
             _data_con1, _block1 = data_con_func_list
-        elif len(data_con_func_list) == 4:
+        else:  # the known functions have 1, 2 or 4 parts
             _data_con1, _block1, _data_con2, _block2 = data_con_func_list
 
         # define quere params
@@ -2756,21 +2750,29 @@ class DatabaseAddOn(SmartPlugin):
         }
 
         # get raw data from database
-        if not cache or str(_query_params) not in self.value_list_raw_data:
+        cache_key = f'{_block1} {_query_params}'
+        if not cache or cache_key not in self.value_list_raw_data:
             raw_data = self._query_item(**_query_params)
 
-            if raw_data == [[None, None]] or raw_data == [[0, 0]]:
+            held = None
+            if raw_data != [[None, None]]:
+                # no entry in the whole timeframe, a value from before may still hold
+                if raw_data == [[0, 0]]:
+                    raw_data = []
+                held = self._held_value_rows(database_item, timeframe, start, end, _block1, raw_data, ignore_value_list)
+            if held is None or not (raw_data or held):
                 self.logger.info(
                     f'no valid data from database query for item={database_item.property.path} received during _prepare_value_list. Aborting...'
                 )
                 return
+            raw_data = raw_data + held
 
             if cache:
                 self.logger.debug(f'raw_data for {_query_params=} put to cache.')
-                self.value_list_raw_data[str(_query_params)] = raw_data
+                self.value_list_raw_data[cache_key] = raw_data
         else:
             self.logger.debug(f'raw_data for {_query_params=} read from cache.')
-            raw_data = self.value_list_raw_data[str(_query_params)]
+            raw_data = self.value_list_raw_data[cache_key]
 
         if _data_con1 and _block1:
             # create nested dict with values
@@ -2798,6 +2800,65 @@ class DatabaseAddOn(SmartPlugin):
                 self.logger.debug(f'{_data_con2=}, {result=}')
 
         return result
+
+    def _block_of(self, timestamp: float, block: str) -> datetime.datetime:
+        """Start of the hour or day of *timestamp* in seconds, local time"""
+        dt = self._timestamp_to_datetime(timestamp).replace(minute=0, second=0, microsecond=0, tzinfo=None)
+        return dt.replace(hour=0) if block == DAY else dt
+
+    def _held_value_rows(
+        self,
+        database_item: Item,
+        timeframe: str,
+        start: int,
+        end: int,
+        block: str,
+        raw_data: list,
+        ignore_value_list: Union[list, None] = None,
+    ) -> Union[list, None]:
+        """
+        The log has entries for changes only. For each hour or day of the timeframe without one in *raw_data*,
+        the value held as it begins.
+
+        :return: rows (time in ms, value) like those of *raw_data*, None on errors
+        """
+        ts_start, ts_end = self._get_start_end_as_timestamp(timeframe, start, end)
+        ts_end = min(ts_end, int(time.time() * 1000))
+        logged = {self._block_of(timestamp / 1000, block) for timestamp, _ in raw_data}
+
+        missing = []
+        period = ts_start
+        while period < ts_end:
+            if self._block_of(period / 1000, block) not in logged:
+                missing.append(period)
+            period = self._next_period_start(block, period)
+        if not missing:
+            return []
+
+        # the entry holding as the first of them begins, and those up to the last one
+        entries = self._fetchall(
+            f'SELECT time, duration, val_num FROM log WHERE {self._period_where()}ORDER BY time ASC',
+            {'item_id': self._get_itemid(database_item), 'ts_start': missing[0], 'ts_end': missing[-1]},
+        )
+        if entries is None:
+            return None
+
+        rows = []
+        latest, upcoming = None, 0
+        for period in missing:
+            while upcoming < len(entries) and entries[upcoming][0] <= period:
+                latest = entries[upcoming]
+                upcoming += 1
+            if latest is None:
+                continue
+            changed, duration, value = latest
+            # a data gap has no value, and an entry may have ended without a following one
+            if value is None or (duration is not None and changed + duration <= period):
+                continue
+            value = round(float(value), 2)
+            if not is_ignored(value, ignore_value_list):
+                rows.append([period, value])
+        return rows
 
     ####################
     #   Support stuff
