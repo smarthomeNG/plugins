@@ -341,7 +341,13 @@ class DatabaseAddOn(SmartPlugin):
                 if db_addon_fct_sub_cat == 'onchange':
                     timeframe = translate_timeframe(db_addon_fct_vars[1])
                     start = end = 0
-                    mandatory_params = {'timeframe': timeframe, 'start': start, 'end': end}
+                    data_con_func = 'first_hour_avg_day'
+                    mandatory_params = {
+                        'timeframe': timeframe,
+                        'start': start,
+                        'end': end,
+                        'data_con_func': data_con_func,
+                    }
 
                 # handle functions of sub_cat 'timeframe' like 'tagesmitteltemperatur_timeframe_timedelta' like 'tagesmitteltemperatur_heute_minus1'
                 elif db_addon_fct_sub_cat == 'timeframe':
@@ -1217,8 +1223,9 @@ class DatabaseAddOn(SmartPlugin):
 
         # handle all items of category 'tagesmittel'
         elif db_addon_fct_cat == 'tagesmittel':
-            # handle all items of sub_category 'timeframe' like tagesmitteltemperatur_heute_minus1
-            if db_addon_fct_sub_cat == 'timeframe':
+            # handle all items of sub_category 'timeframe' like tagesmitteltemperatur_heute_minus1, and those of
+            # sub_category 'onchange' like tagesmitteltemperatur_heute when they are calculated as a whole
+            if db_addon_fct_sub_cat in ('timeframe', 'onchange'):
                 _result = self._prepare_value_list(**params)
 
                 if isinstance(_result, list):

@@ -266,6 +266,28 @@ class TestPeriodChange(TestDatabaseBase):
 
         self.assertEqual(15, added())
 
+    def test_daily_mean_items_get_a_value_at_startup_and_on_recalculation(self):
+        yesterday = int((self.noon - datetime.timedelta(days=1)).timestamp() * 1000)
+        self.database.insertLog(self.source_id, time=yesterday, duration=None, val=10, it='num')  # still held
+        items = [
+            self.item(path, fct, db_addon_startup=True)
+            for path, fct in (
+                ('main.maxage', 'tagesmitteltemperatur_heute'),
+                ('main.maxage_empty', 'tagesmitteltemperatur_tag'),
+                ('main.maxage_sum', 'tagesmittelwert_tag'),
+            )
+        ]
+
+        for option in ('startup', 'all'):
+            with self.subTest(option=option):
+                for item in items:
+                    item(0, 'test')
+                self.addon.execute_items(option=option)
+                while not self.addon.item_queue.empty():
+                    self.addon.handle_ondemand(self.addon.item_queue.get())
+
+                self.assertEqual([10, 10, 10], [item() for item in items])
+
     def test_items_of_the_oldest_entry_are_recalculated_daily_and_leave_changes_alone(self):
         maximum = self.item('main.maxage', 'minmax_heute_max')
         oldest = [
