@@ -3259,7 +3259,7 @@ class DatabaseAddOn(SmartPlugin):
 
         return ts_start, ts_end
 
-    def _datetime_to_timestamp(self, dt: datetime) -> int:
+    def _datetime_to_timestamp(self, dt: datetime.datetime) -> int:
         """Provides timestamp from given datetime"""
 
         return int(dt.replace(tzinfo=self.shtime.tzinfo()).timestamp())
@@ -3378,10 +3378,7 @@ class DatabaseAddOn(SmartPlugin):
             # a data gap has no reading, the one before it still holds
             _where = 'item_id = :item_id AND time <= :ts_end AND val_num IS NOT NULL '
         elif over_period:
-            _where = (
-                'item_id = :item_id AND time <= :ts_end AND time >= '
-                '(SELECT COALESCE(MAX(time), :ts_start) FROM log WHERE item_id = :item_id AND time <= :ts_start) '
-            )
+            _where = self._period_where()
         else:
             _where = 'item_id = :item_id AND time BETWEEN :ts_start AND :ts_end '
 
@@ -3435,6 +3432,10 @@ class DatabaseAddOn(SmartPlugin):
             self.logger.error(f'Requested {group2=} for item={item_id=} not defined. Query cancelled.')
             return
 
+        # a value counts in every period it holds in, which GROUP BY cannot tell
+        if func == 'avg' and group and not group2:
+            return self._query_period_means(item_id, ts_start, ts_end, group, ignore_value_list)
+
         # entries without a value, like data gaps, are no readings; 0 is one, unless ignored below
         # a mean would still weigh a gap with its duration
         if func == 'on':
@@ -3453,20 +3454,9 @@ class DatabaseAddOn(SmartPlugin):
 
         select = _select[func]
         if over_period:
+            select = self._period_select(func)
             if func == 'avg':
-                # each value weighs with its time within the period; data gaps have no value and do not weigh
-                until = 'time + COALESCE(duration, :ts_now - time)'
-                within = (
-                    f'(CASE WHEN {until} > :ts_start '
-                    f'THEN (CASE WHEN {until} < :ts_end THEN {until} ELSE :ts_end END) '
-                    '- (CASE WHEN time > :ts_start THEN time ELSE :ts_start END) ELSE 0 END)'
-                )
-                value = f'SUM(val_num * {within}) / NULLIF(SUM({within}), 0)'
                 params['ts_now'] = int(time.time() * 1000)
-            else:
-                value = f'{func}(val_num)'
-            # a value held since before the period counts from its beginning
-            select = f'CASE WHEN MIN(time) > :ts_start THEN MIN(time) ELSE :ts_start END AS time, {value} as value '
 
         # assemble query
         query = f'SELECT {select}FROM {_db_table}WHERE {_where}{_group_by.get(group, "")}{_order.get(func, "")}{_limit.get(func, "")}{_table_alias.get(func, "")}{_group_by.get(group2, "")}{" ORDER BY time ASC" if group2 else ""}'.strip()
@@ -3477,6 +3467,93 @@ class DatabaseAddOn(SmartPlugin):
 
         # request database and return result
         return self._fetchall(query, params)
+
+    @staticmethod
+    def _period_where(
+        item_id: Union[str, int] = ':item_id', start: Union[str, int] = ':ts_start', end: Union[str, int] = ':ts_end'
+    ) -> str:
+        """Condition for the log entries of *item_id* which hold within the period from *start* to *end*, each a
+        placeholder or a number
+        """
+        return (
+            f'item_id = {item_id} AND time <= {end} AND time >= '
+            f'(SELECT COALESCE(MAX(time), {start}) FROM log WHERE item_id = {item_id} AND time <= {start}) '
+        )
+
+    @staticmethod
+    def _period_select(
+        func: str,
+        start: Union[str, int] = ':ts_start',
+        end: Union[str, int] = ':ts_end',
+        now: Union[str, int] = ':ts_now',
+    ) -> str:
+        """Select list for *func* over such a period; a value held since before it counts from its beginning"""
+        if func == 'avg':
+            # each value weighs with its time within the period, the open entry up to *now*
+            until = f'time + COALESCE(duration, {now} - time)'
+            within = (
+                f'(CASE WHEN {until} > {start} '
+                f'THEN (CASE WHEN {until} < {end} THEN {until} ELSE {end} END) '
+                f'- (CASE WHEN time > {start} THEN time ELSE {start} END) ELSE 0 END)'
+            )
+            value = f'SUM(val_num * {within}) / NULLIF(SUM({within}), 0)'
+        else:
+            value = f'{func}(val_num)'
+        return f'CASE WHEN MIN(time) > {start} THEN MIN(time) ELSE {start} END AS time, {value} as value '
+
+    def _next_period_start(self, group: str, timestamp: int) -> int:
+        """Timestamp in milliseconds at which the period of *group* after the one of *timestamp* begins, local time"""
+        if group == HOUR:
+            return (timestamp // 3_600_000 + 1) * 3_600_000
+        day = self._timestamp_to_datetime(timestamp / 1000).date()
+        lengths = {
+            DAY: relativedelta(days=1),
+            WEEK: relativedelta(weeks=1),
+            MONTH: relativedelta(months=1),
+            YEAR: relativedelta(years=1),
+        }
+        first = self._period_starts(day)[group] + lengths[group]
+        return self._datetime_to_timestamp(datetime.datetime.combine(first, datetime.datetime.min.time())) * 1000
+
+    def _query_period_means(
+        self, item_id: int, ts_start: int, ts_end: int, group: str, ignore_value_list: Union[list, None] = None
+    ) -> Union[list, None]:
+        """
+        Mean of each period of *group* between *ts_start* and *ts_end*, a query per period joined by UNION ALL
+
+        :return: rows (time, value) by time, value None for periods without a value; None on errors
+        """
+        boundaries = [ts_start]
+        while boundaries[-1] < ts_end:
+            boundaries.append(min(self._next_period_start(group, boundaries[-1]), ts_end))
+        periods = list(zip(boundaries, boundaries[1:]))
+
+        conditions = 'AND val_num IS NOT NULL '
+        for entry in ignore_value_list or []:
+            conditions = f'{conditions}AND val_num {entry.strip()} '
+
+        # the values are written into the query: lib.db replaces named parameters one by one in the whole
+        # statement, which takes seconds with hundreds of periods
+        item_id, ts_now = int(item_id), int(time.time() * 1000)
+        branches = []
+        for start, end in periods:
+            start, end = int(start), int(end)
+            select = self._period_select('avg', start, end, ts_now)
+            where = self._period_where(item_id, start, end)
+            branches.append(f'SELECT {select}FROM log WHERE {where}{conditions}')
+
+        rows = []
+        # sqlite joins at most 500 queries
+        for first in range(0, len(branches), 400):
+            query = 'UNION ALL '.join(branches[first : first + 400]).strip()
+            if self.debug_log.prepare:
+                self.logger.debug(f'{query=}')
+            result = self._fetchall(query)
+            if result is None:
+                return None
+            rows.extend(result)
+
+        return sorted(rows, key=lambda row: row[0])
 
     def _read_log_oldest(self, item_id: int) -> int:
         """

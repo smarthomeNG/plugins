@@ -163,6 +163,38 @@ class QueryFunctionCases:
         self.assertEqual([10], self.values('avg', 'day'))
         self.assertEqual([1], self.values('on'))
 
+    def means(self, start, end):
+        result = self.addon._query_item(
+            func='avg', database_item=self.item, timeframe='day', start=start, end=end, group='day'
+        )
+        return [value for _, value in result]
+
+    def test_grouped_mean_counts_the_value_still_held(self):
+        self.database.deleteLog(self.item_id)
+        self.log(self.midnight(1), 2, 10)
+        self.log(self.midnight(1) + 2 * HOUR_MS, None, 20)
+
+        self.assertEqual([19.17, 20], self.means(1, 0))
+
+    def test_grouped_mean_weighs_a_value_in_every_period_it_holds_in(self):
+        self.database.deleteLog(self.item_id)
+        self.log(self.midnight(3), 36, 8)  # until the day before yesterday noon
+        self.log(self.midnight(2) + 12 * HOUR_MS, 24, 6)
+        self.log(self.midnight(1) + 12 * HOUR_MS, 12, 2)
+
+        self.assertEqual([7, 4], self.means(2, 1))
+
+    def test_grouped_mean_of_more_periods_than_sqlite_joins_in_one_query(self):
+        self.database.deleteLog(self.item_id)
+        self.log(self.midnight(30), None, 3)
+
+        result = self.addon._query_item(
+            func='avg', database_item=self.item, timeframe='day', start=25, end=1, group='hour'
+        )
+
+        self.assertEqual({3}, {value for _, value in result})
+        self.assertEqual((self.midnight(0) - self.midnight(25)) // HOUR_MS, len(result))
+
     def test_an_unchanged_value_is_minimum_maximum_and_mean(self):
         self.database.deleteLog(self.item_id)
         self.log(self.midnight(3), None, 21)  # no entry within yesterday
