@@ -21,7 +21,7 @@ Anforderungen
 SmartHomeNG
 -----------
 
-SmartHomeNG Version **2.0.1** oder höher.
+SmartHomeNG Version **2.0.0** oder höher.
 
 Erforderliche Python Module
 ---------------------------

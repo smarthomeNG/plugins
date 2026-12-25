@@ -10,8 +10,8 @@ plugin:
     keywords: weather openmeteo
     documentation: ''
     support: ''
-    version: 1.0.0
-    sh_minversion: '2.0.1'
+    version: 1.0.1
+    sh_minversion: '2.0.0'
     multi_instance: true
     restartable: true
     classname: OpenMeteo

@@ -65,7 +65,7 @@ class OpenMeteo(SmartPlugin):
     No API key required for non-commercial use.
     """
 
-    PLUGIN_VERSION = '1.0.0'
+    PLUGIN_VERSION = '1.0.1'
     ALLOW_MULTIINSTANCE = True
 
     _base_url = 'https://api.open-meteo.com/v1/forecast'
