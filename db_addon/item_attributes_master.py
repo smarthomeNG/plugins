@@ -1210,7 +1210,7 @@ ITEM_ATTRIBUTES = {
             'sub_cat': None,
             'item_type': 'num',
             'cycle': 'daily',
-            'params': ([], ['year', 'month', 'threshold', 'result'], {}),
+            'params': ([], ['year', 'month', 'threshold', 'variant', 'result'], {}),
             'description': 'Berechnet die Wachstumsgradtage auf Basis der stündlichen Durchschnittswerte eines Tages für das laufende Jahr mit an Angabe des Temperaturschwellenwertes, db_addon_params: (year=optional, ignore_value_list=optional, variant=optional, threshold=optional, result=optional)',
         },
         'wuestentage': {
