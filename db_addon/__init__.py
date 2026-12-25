@@ -818,6 +818,8 @@ class DatabaseAddOn(SmartPlugin):
             if self.alive:
                 self._update_database_items()
                 self._create_list_of_relevant_database_items()
+                # an unchanged cached value would never reach the new item
+                self._clean_item_cache(item)
 
         # handle all items with db_addon_info
         elif self.has_iattr(item.conf, 'db_addon_info'):
@@ -1344,7 +1346,8 @@ class DatabaseAddOn(SmartPlugin):
                 func = item_config['query_params'].get('func')
                 # the query for the first change only sees the log entries made in the new period
                 if func in ('min', 'max'):
-                    self.current_values[timeframe].setdefault(database_item, {})[func] = value
+                    key = self._extreme_cache_key(func, item_config['query_params'].get('ignore_value_list'))
+                    self.current_values[timeframe].setdefault(database_item, {})[key] = value
 
             item_config.update({'value': value})
             item(value, self.get_fullname())
@@ -1370,10 +1373,11 @@ class DatabaseAddOn(SmartPlugin):
             # make sure, that database item is in cache dict
             if database_item not in cache_dict:
                 cache_dict[database_item] = {}
+            key = self._extreme_cache_key(func, ignore_value_list)
 
             # get _recent_value; if not already cached, create cache
             # a mean can't be carried on from one value to the next, it is queried at every change
-            cached_value = None if func == 'avg' else cache_dict[database_item].get(func)
+            cached_value = None if func == 'avg' else cache_dict[database_item].get(key)
             if cached_value is None:
                 if self.debug_log.onchange:
                     self.logger.debug(
@@ -1406,7 +1410,7 @@ class DatabaseAddOn(SmartPlugin):
                     self.logger.debug(
                         f'initial {func} value for {timeframe=} of item={item.property.path} with will be set to {cached_value}'
                     )
-                cache_dict[database_item][func] = cached_value
+                cache_dict[database_item][key] = cached_value
                 return cached_value
 
             # check value for update of cache dict min
@@ -1415,7 +1419,7 @@ class DatabaseAddOn(SmartPlugin):
                     self.logger.debug(
                         f'new value={value} lower then current min_value={cached_value} for {timeframe=}. cache_dict will be updated'
                     )
-                cache_dict[database_item][func] = value
+                cache_dict[database_item][key] = value
                 return value
 
             # check value for update of cache dict max
@@ -1424,7 +1428,7 @@ class DatabaseAddOn(SmartPlugin):
                     self.logger.debug(
                         f'new value={value} higher then current max_value={cached_value} for {timeframe=}. cache_dict will be updated'
                     )
-                cache_dict[database_item][func] = value
+                cache_dict[database_item][key] = value
                 return value
 
             # no impact
@@ -1441,7 +1445,11 @@ class DatabaseAddOn(SmartPlugin):
                 )
 
             # get _cached_value for value at end of last period; if not already cached, create cache
-            cached_value = cache_dict.get(database_item)
+            start_values = cache_dict.get(database_item)
+            if not isinstance(start_values, dict):
+                start_values = cache_dict[database_item] = {}
+            key = str(ignore_value_list or '')  # the reading a query takes depends on the values it ignores
+            cached_value = start_values.get(key)
             if cached_value is None:
                 if self.debug_log.onchange:
                     self.logger.debug(
@@ -1465,7 +1473,7 @@ class DatabaseAddOn(SmartPlugin):
                     )
                     return
 
-                cache_dict[database_item] = cached_value
+                start_values[key] = cached_value
                 if self.debug_log.onchange:
                     self.logger.debug(
                         f'Value for Item={updated_item.property.path} at end of last {timeframe} not in cache dict. Value={cached_value} has been added.'
@@ -1503,6 +1511,9 @@ class DatabaseAddOn(SmartPlugin):
         if self.debug_log.onchange:
             self.logger.debug(f'Following items where identified for update: {relevant_item_list}.')
 
+        # one result per value: the first item updates the cache, the others would find nothing new there
+        results = {}
+
         for item in relevant_item_list:
             item_config = self.get_item_config(item)
             if self.debug_log.onchange:
@@ -1534,17 +1545,21 @@ class DatabaseAddOn(SmartPlugin):
                     self.logger.debug(f"{value=} is ignored for item '{item.property.path}', it keeps its value.")
                 continue
 
+            result_key = (db_addon_fct_cat, timeframe, func, str(ignore_value_list or ''))
+            if result_key in results:
+                new_value = results[result_key]
+
             # handle onchange tagesmittel items like tagesmitteltemperatur_heute
-            if db_addon_fct_cat == 'tagesmittel':
-                new_value = handle_tagesmittel()
+            elif db_addon_fct_cat == 'tagesmittel':
+                new_value = results[result_key] = handle_tagesmittel()
 
             # handle all onchange wertehistorie items like minmax_heute_max, minmax_heute_min, minmax_woche_max, minmax_woche_min.....
             elif db_addon_fct_cat == 'wertehistorie':
-                new_value = handle_minmax()
+                new_value = results[result_key] = handle_minmax()
 
             # handle onchange verbrauch items like verbrauch_heute
             elif db_addon_fct_cat == 'verbrauch':
-                new_value = handle_verbrauch()
+                new_value = results[result_key] = handle_verbrauch()
 
             if new_value is None:
                 if self.debug_log.onchange:
@@ -3216,6 +3231,11 @@ class DatabaseAddOn(SmartPlugin):
         self.previous_values = {HOUR: {}, DAY: {}, WEEK: {}, MONTH: {}, YEAR: {}}
 
         self.value_list_raw_data = {}
+
+    @staticmethod
+    def _extreme_cache_key(func: str, ignore_value_list: Union[list, None]) -> str:
+        """Key of a minimum or maximum in current_values: items which ignore other values have another one"""
+        return f'{func} {ignore_value_list}' if ignore_value_list else func
 
     def _clean_item_cache(self, item: Union[str, Item]) -> bool:
         """set cached values for item to None"""

@@ -102,7 +102,7 @@ class TestPeriodChange(TestDatabaseBase):
 
     def test_consumption_of_a_new_day_counts_from_its_own_start_value(self):
         consumption = self.item('main.maxage', 'verbrauch_heute')
-        self.addon.previous_values['day'] = {self.source: 100}
+        self.addon.previous_values['day'] = {self.source: {'': 100}}
         self.log(1, 150)
         self.end('day')
 
@@ -146,8 +146,14 @@ class TestPeriodChange(TestDatabaseBase):
         minimum = self.item('main.maxage', 'minmax_heute_min', 5, db_addon_ignore_value=0)
         maximum = self.item('main.maxage_sum', 'minmax_heute_max', 9, db_addon_ignore_value_list=['> -10', '< 50'])
         consumption = self.item('main.maxage_avg', 'verbrauch_heute', 7, db_addon_ignore_value=0)
-        self.addon.current_values['day'] = {self.source: {'min': 5, 'max': 9}}
-        self.addon.previous_values['day'] = {self.source: 1}
+        ignored = [self.addon.get_item_config(item)['query_params']['ignore_value_list'] for item in (minimum, maximum)]
+        self.addon.current_values['day'] = {
+            self.source: {
+                self.addon._extreme_cache_key('min', ignored[0]): 5,
+                self.addon._extreme_cache_key('max', ignored[1]): 9,
+            }
+        }
+        self.addon.previous_values['day'] = {self.source: {str(ignored[0]): 1}}  # the consumption ignores 0, too
 
         self.change(0)
         self.assertEqual([5, 9, 7], [minimum(), maximum(), consumption()])
@@ -190,11 +196,57 @@ class TestPeriodChange(TestDatabaseBase):
 
         self.assertEqual([10, 15, 30], means)
 
+    def test_two_items_for_the_same_value_are_both_updated(self):
+        first = self.item('main.maxage', 'minmax_heute_max')
+        second = self.item('main.maxage_sum', 'minmax_heute_max')
+        values = []
+        for days_ago, value in ((0.3, 10), (0.2, 12), (0.1, 15)):
+            self.log(days_ago, value)
+            self.change(value)
+            values.append((first(), second()))
+
+        self.assertEqual([(10, 10), (12, 12), (15, 15)], values)
+
+    def test_items_with_their_own_ignore_list_have_their_own_maximum(self):
+        of_all = self.item('main.maxage', 'minmax_heute_max')
+        up_to_50 = self.item('main.maxage_sum', 'minmax_heute_max', db_addon_ignore_value_list=['< 50'])
+        self.log(0.3, 80)
+        values = []
+        for days_ago, value in ((0.2, 10), (0.1, 20)):
+            self.log(days_ago, value)
+            self.change(value)
+            values.append((of_all(), up_to_50()))
+
+        self.assertEqual([(80, 10), (80, 20)], values)
+
+    def test_items_with_their_own_ignore_list_have_their_own_start_value(self):
+        of_all = self.item('main.maxage', 'verbrauch_heute')
+        without_0 = self.item('main.maxage_sum', 'verbrauch_heute', db_addon_ignore_value=0)
+        self.log(1.2, 100)
+        self.log(1.1, 0)
+
+        self.log(0.1, 110)
+        self.change(110)
+
+        self.assertEqual([110, 10], [of_all(), without_0()])
+
+    def test_an_item_added_while_the_plugin_runs_gets_the_value_of_its_like(self):
+        self.item('main.maxage', 'minmax_heute_max')
+        self.log(0.2, 15)
+        self.change(15)
+        self.addon.alive = True
+        added = self.item('main.maxage_sum', 'minmax_heute_max')
+
+        self.log(0.1, 12)
+        self.change(12)
+
+        self.assertEqual(15, added())
+
     def test_changes_leave_a_suspended_item_alone(self):
         maximum = self.item('main.maxage', 'minmax_heute_max', 9)
         consumption = self.item('main.maxage_sum', 'verbrauch_heute', 30)
         self.addon.current_values['day'] = {self.source: {'max': 9}}
-        self.addon.previous_values['day'] = {self.source: 1}
+        self.addon.previous_values['day'] = {self.source: {'': 1}}
         for item in (maximum, consumption):
             self.addon._suspend_item_calculation(item, True)
 
@@ -213,7 +265,7 @@ class TestPeriodChange(TestDatabaseBase):
         maximum = self.item('main.maxage', 'minmax_heute_max', 9)
         consumption = self.item('main.maxage_sum', 'verbrauch_heute', 30)
         self.addon.current_values['day'] = {self.source: {'max': 9}}
-        self.addon.previous_values['day'] = {self.source: 1}
+        self.addon.previous_values['day'] = {self.source: {'': 1}}
         self.addon.suspend(True)
 
         self.log(0.2, 80)
