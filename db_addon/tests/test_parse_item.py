@@ -59,6 +59,14 @@ class TestParseItem(TestDatabaseBase):
         self.assertEqual(['> 0'], given)
         self.assertEqual(['> 0', '!= 5'], config['query_params']['ignore_value_list'])
 
+    def test_unknown_function_warning_names_item_and_function(self):
+        # in the valid_list of plugin.yaml, so the core lets it pass, but not a function of the plugin
+        with self.assertLogs(self.addon.logger, 'WARNING') as logs:
+            config = self.parsed('main.str', 'minmax_last')
+
+        self.assertEqual({}, config)
+        self.assertIn("Item 'main.str' with db_addon_fct='minmax_last' ignored", '\n'.join(logs.output))
+
     def test_invalid_func_warning_names_the_func(self):
         with self.assertLogs(self.addon.logger, 'WARNING') as logs:
             config = self.parsed('main.str', 'db_request', db_addon_params='func=median, timeframe=day')

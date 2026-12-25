@@ -690,6 +690,11 @@ class DatabaseAddOn(SmartPlugin):
 
             # read item_attribute_dict aus item_attributes_master
             item_attribute_dict = ITEM_ATTRIBUTES['db_addon_fct'].get(db_addon_fct, {})
+            if not item_attribute_dict:
+                self.logger.warning(
+                    f"Item '{item.property.path}' with {db_addon_fct=} ignored, since the plugin has no such function."
+                )
+                return
             db_addon_fct_cat = item_attribute_dict['cat']
             db_addon_fct_sub_cat = item_attribute_dict['sub_cat']
 
