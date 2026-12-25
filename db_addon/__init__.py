@@ -103,6 +103,7 @@ class DatabaseAddOn(SmartPlugin):
         )
         self.last_connect_time = 0  # mechanism for limiting db connection requests
         self.alive = None  # Is plugin alive?
+        self.suspended = False  # are calculations suspended, set by suspend()
         self.active_queue_item: str = '-'  # String holding item path of currently executed item
         self.onchange_delay_time = (
             30  # delay time in seconds between change of database item start of reevaluation of db_addon item
@@ -181,6 +182,10 @@ class DatabaseAddOn(SmartPlugin):
         # let the plugin change the state of pause_item
         if self._pause_item:
             self._pause_item(False, self.get_fullname())
+
+        # a suspend item may have kept its state over the restart
+        if any(item() for item in self._suspend_items()):
+            self.suspend(True)
 
         # set plugin to alive
         self.alive = True
@@ -850,7 +855,9 @@ class DatabaseAddOn(SmartPlugin):
                 self.logger.debug(
                     f'update_item was called with item {item.property.path} from caller {caller}, source {source} and dest {dest}'
                 )
-                if self.get_iattr_value(item.conf, 'db_addon_admin') == 'recalc_all':
+                if self.get_iattr_value(item.conf, 'db_addon_admin') == 'suspend':
+                    self.suspend(bool(item()))
+                elif self.get_iattr_value(item.conf, 'db_addon_admin') == 'recalc_all':
                     self.execute_items(option='all')
                     item(False, self.get_fullname())
                 elif self.get_iattr_value(item.conf, 'db_addon_admin') == 'clean_cache_values':
@@ -1033,6 +1040,10 @@ class DatabaseAddOn(SmartPlugin):
 
         if self.debug_log.execute:
             self.logger.debug(f'execute_items called with {option=}')
+
+        if self.suspended:
+            self.logger.info(f'Plugin is suspended, nothing will be calculated for {option=}.')
+            return False
 
         suspended_items = self._suspended_items()
         if len(suspended_items) > 0:
@@ -1275,7 +1286,7 @@ class DatabaseAddOn(SmartPlugin):
 
         for item in self._onchange_items():
             item_config = self.get_item_config(item)
-            if item_config['sub_cat'] != 'onchange' or item_config['suspended']:
+            if item_config['sub_cat'] != 'onchange' or item_config['suspended'] or self.suspended:
                 continue
             timeframe = item_config['query_params']['timeframe']
             # parsed at runtime, the database item may still be the path given; nothing updates such an item
@@ -1438,6 +1449,9 @@ class DatabaseAddOn(SmartPlugin):
             if isinstance(result, list):
                 return result[0][1]
 
+        if self.suspended:
+            return
+
         if self.debug_log.onchange:
             self.logger.debug(f'called with updated_item={updated_item.property.path} and value={value}.')
 
@@ -1522,6 +1536,28 @@ class DatabaseAddOn(SmartPlugin):
                 if db_addon_startup:
                     item_config.update({'startup': True})
 
+    def suspend(self, state: bool) -> bool:
+        """
+        Suspend or resume all calculations, the plugin keeps running
+
+        :param state: True to suspend
+        :return: the state
+        """
+        if state != self.suspended:
+            self.suspended = state
+            if state:
+                self.logger.info('Plugin is suspended, no items will be calculated.')
+                self._clear_queue()
+            else:
+                self.logger.info('Plugin is no longer suspended.')
+                # the cached values miss what changed meanwhile
+                self._init_cache_dicts()
+
+        # the suspend items show the state, whoever has changed it
+        for item in self._suspend_items():
+            item(state, self.get_fullname())
+        return state
+
     def _suspend_item_calculation(self, item: Union[str, Item], suspended: bool = False) -> Union[bool, None]:
         """suspend calculation of dedicated item"""
         if isinstance(item, str):
@@ -1598,6 +1634,9 @@ class DatabaseAddOn(SmartPlugin):
 
     def _static_items(self) -> list:
         return self.get_item_list('cycle', 'static')
+
+    def _suspend_items(self) -> list:
+        return self.get_item_list('db_addon_fct', 'admin_suspend')
 
     def _admin_items(self) -> list:
         return self.get_item_list('db_addon', 'admin')

@@ -99,7 +99,10 @@ Hinweise
 
  - Das Plugin enthält sehr ausführliche Logginginformation. Bei unerwartetem Verhalten, den LogLevel entsprechend anpassen, um mehr information zu erhalten.
 
- - Berechnungen des Plugins können im WebIF unterbrochen werden. Auch das gesamte Plugin kann pausiert werden. Dies kann bei starker Systembelastung nützlich sein.
+ - Berechnungen des Plugins können im WebIF unterbrochen werden. Auch das gesamte Plugin kann pausiert werden, im WebIF oder mit
+   einem Item mit `db_addon_admin: suspend`. Dies kann bei starker Systembelastung nützlich sein. Solange wird nichts
+   berechnet, das Plugin läuft weiter. Ausgelassene Werte werden bei der nächsten fälligen Berechnung bzw. Wertänderung
+   nachgeholt, `recalc_all` holt sie sofort nach.
 
  - Verbrauchs- und Zählerstandsfunktionen (`verbrauch_*`, `zaehlerstand_*` und die zugehörigen `serie_*`-Funktionen) lesen
    Zählerstände aus der Datenbank. Hat das Database Plugin alte Rohdaten über die native Aufbewahrung von TimescaleDB

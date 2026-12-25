@@ -123,6 +123,7 @@ class WebInterface(SmartPluginWebIf):
                 )
 
             data['maintenance'] = True if self.plugin.log_level == 10 else False
+            data['plugin_suspended'] = self.plugin.suspended
             data['queue_length'] = self.plugin.queue_backlog()
             data['active_queue_item'] = self.plugin.active_queue_item
 
@@ -159,12 +160,8 @@ class WebInterface(SmartPluginWebIf):
             elif cmd.startswith('pause_plugin'):
                 self.logger.debug(f'pause_plugin {cmd=}')
                 cmd, value = cmd.split(',')
-                if value == 'True':
-                    self.plugin.stop()
-                else:
-                    self.plugin.run()
-                self.logger.warning(f'Plugin will be set to paused: {value} via WebIF.')
-                result = not (self.plugin.alive)
+                self.logger.warning(f'Plugin will be set to suspended: {value} via WebIF.')
+                result = self.plugin.suspend(value == 'True')
                 self.logger.debug(f'Result for web interface: {result}')
                 return json.dumps(result).encode('utf-8')
 

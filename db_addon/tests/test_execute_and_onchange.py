@@ -2,6 +2,7 @@
 """db_addon's handle_onchange, execute_items, admin items and the pickle it writes."""
 
 import datetime
+import json
 import os
 import queue
 import tempfile
@@ -10,6 +11,7 @@ from unittest import mock
 
 from plugins.database.tests.base import TestDatabaseBase
 from plugins.db_addon.tests.base import addon_for, get_item
+from plugins.db_addon.webif import WebInterface
 
 
 class TestHandleOnchange(TestDatabaseBase):
@@ -206,6 +208,25 @@ class TestPeriodChange(TestDatabaseBase):
         self.change(3)
         self.assertEqual([80, 2], [maximum(), consumption()])  # the maximum reached meanwhile counts
 
+    def test_a_suspended_plugin_changes_no_item(self):
+        maximum = self.item('main.maxage', 'minmax_heute_max', 9)
+        consumption = self.item('main.maxage_sum', 'verbrauch_heute', 30)
+        self.addon.current_values['day'] = {self.source: {'max': 9}}
+        self.addon.previous_values['day'] = {self.source: 1}
+        self.addon.suspend(True)
+
+        self.log(0.2, 80)
+        self.change(80)
+        self.end('day')
+        self.addon._start_new_periods()
+        self.assertEqual([9, 30], [maximum(), consumption()])
+
+        self.addon.suspend(False)
+        self.log(1, 1)
+        self.log(0.1, 3)
+        self.change(3)
+        self.assertEqual([80, 2], [maximum(), consumption()])
+
     def test_a_suspended_item_is_left_alone(self):
         consumption = self.item('main.maxage', 'verbrauch_heute', 30)
         self.addon._suspend_item_calculation(consumption, True)
@@ -374,6 +395,65 @@ class TestAdminItem(TestDatabaseBase):
             self.addon.update_item(item, caller='test')
         self.assertIs(due, self.addon.item_queue.get_nowait())
         item.assert_called_once_with(False, self.addon.get_fullname())
+
+
+class TestSuspend(TestDatabaseBase):
+    """The admin item suspend and the plugin button of the web interface."""
+
+    def setUp(self):
+        self.addon = addon_for(self, self.plugin())
+        self.addon.alive = True
+        self.switch = get_item(self, 'main.bool')
+        self.switch.conf.update({'db_addon_admin': 'suspend'})
+        self.addon.parse_item(self.switch)
+
+    def set_switch(self, value):
+        self.switch(value, 'test')
+        self.addon.update_item(self.switch, caller='test')
+
+    def test_nothing_is_calculated_while_suspended(self):
+        due = get_item(self, 'main.num')
+        self.addon.item_queue.put(due)
+
+        self.set_switch(True)
+        self.assertTrue(self.addon.item_queue.empty())
+        with mock.patch.object(self.addon, '_all_items', return_value=[due]):
+            self.assertFalse(self.addon.execute_items(option='all'))
+            self.assertTrue(self.addon.item_queue.empty())
+
+            self.set_switch(False)
+            self.assertTrue(self.addon.execute_items(option='all'))
+
+        self.assertIs(due, self.addon.item_queue.get_nowait())
+
+    def test_the_admin_item_shows_the_state(self):
+        self.addon.suspend(True)
+        self.assertTrue(self.switch())
+        self.addon.suspend(False)
+        self.assertFalse(self.switch())
+
+    def test_a_suspend_item_which_is_set_at_start_suspends(self):
+        self.switch(True, 'cache')
+        with (
+            mock.patch.object(self.addon, '_check_db_existence', return_value=True),
+            mock.patch.object(self.addon, '_open_database', return_value=True),
+            mock.patch.object(self.addon, 'scheduler_add'),
+            mock.patch.object(self.addon, 'work_item_queue'),
+            mock.patch.object(self.addon, 'translate', return_value=''),
+        ):
+            self.addon.run()
+
+        self.assertTrue(self.addon.suspended)
+
+    def test_the_plugin_button_of_the_web_interface_suspends_and_resumes(self):
+        webif = WebInterface.__new__(WebInterface)
+        webif.plugin, webif.logger = self.addon, self.addon.logger
+
+        for button, state in (('True', True), ('False', False)):
+            self.assertEqual(json.dumps(state).encode(), webif.submit(f'plugin_button:pause_plugin,{button}'))
+            self.assertEqual(state, json.loads(webif.get_data_html() or '{}')['plugin_suspended'])
+            self.assertEqual(state, self.switch())
+            self.assertTrue(self.addon.alive)
 
 
 class TestSavePickle(TestDatabaseBase):
