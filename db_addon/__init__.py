@@ -3436,7 +3436,10 @@ class DatabaseAddOn(SmartPlugin):
             return
 
         # entries without a value, like data gaps, are no readings; 0 is one, unless ignored below
-        if func in ['min', 'max', 'max1', 'sum_max', 'sum_avg', 'sum_min_neg', 'diff_max']:
+        # a mean would still weigh a gap with its duration
+        if func == 'on':
+            _where = f'{_where}AND val_bool IS NOT NULL '  # a text has no val_num
+        elif func in ['avg', 'min', 'max', 'max1', 'sum_max', 'sum_avg', 'sum_min_neg', 'diff_max']:
             _where = f'{_where}AND val_num IS NOT NULL '
         # handle ignore values
         if ignore_value_list:  # if comparison to be applied during query, extend _where statement
@@ -3459,7 +3462,6 @@ class DatabaseAddOn(SmartPlugin):
                     '- (CASE WHEN time > :ts_start THEN time ELSE :ts_start END) ELSE 0 END)'
                 )
                 value = f'SUM(val_num * {within}) / NULLIF(SUM({within}), 0)'
-                _where = f'{_where}AND val_num IS NOT NULL '
                 params['ts_now'] = int(time.time() * 1000)
             else:
                 value = f'{func}(val_num)'

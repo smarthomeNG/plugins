@@ -153,6 +153,16 @@ class QueryFunctionCases:
         self.log(self.midnight(1) + 22 * HOUR_MS, 2, 10)
         self.assertEqual([10], self.values('avg'))
 
+    def test_grouped_mean_and_share_of_time_leave_a_data_gap_out(self):
+        self.database.deleteLog(self.item_id)
+        noon = self.midnight(1) + 12 * HOUR_MS  # around noon, one day in local time and in UTC
+        self.log(noon - 2 * HOUR_MS, 1, 10)
+        self.log(noon - HOUR_MS, 3, None, quality=1)
+        self.log(noon + 2 * HOUR_MS, 1, 10)
+
+        self.assertEqual([10], self.values('avg', 'day'))
+        self.assertEqual([1], self.values('on'))
+
     def test_an_unchanged_value_is_minimum_maximum_and_mean(self):
         self.database.deleteLog(self.item_id)
         self.log(self.midnight(3), None, 21)  # no entry within yesterday
