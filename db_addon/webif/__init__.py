@@ -58,7 +58,7 @@ class WebInterface(SmartPluginWebIf):
         self.tplenv = self.init_template_environment()
 
     @cherrypy.expose
-    def index(self, reload=None, action=None, item_path=None, active=None, option=None):
+    def index(self, reload=None, action=None, item_path=None, option=None):
         """
         Build index.html for cherrypy
 
@@ -80,10 +80,6 @@ class WebInterface(SmartPluginWebIf):
                     f'Clean item cache of item={item_path} called via WebIF. Plugin item value cache will be cleaned.'
                 )
                 self.plugin._clean_item_cache(item=item_path)
-
-            elif action == '_activate_item_calculation' and item_path is not None and active is not None:
-                self.logger.info(f'Item calculation of item={item_path} will be set to {bool(int(active))} via WebIF.')
-                self.plugin._activate_item_calculation(item=item_path, active=bool(int(active)))
 
         return tmpl.render(
             p=self.plugin,
