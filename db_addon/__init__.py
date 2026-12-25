@@ -1737,7 +1737,8 @@ class DatabaseAddOn(SmartPlugin):
         https://de.wikipedia.org/wiki/K%C3%A4ltesumme
 
         :param item_path: item object or item_id for which the query should be done
-        :param year: year the kaeltesumme should be calculated for
+        :param year: year in which the winter starts (September 21st to March 22nd of the next year), with month
+            the year of that month; None or 'current' for the latest winter or month
         :param month: month the kaeltesumme should be calculated for
         :param ignore_value_list: list of comparison operators for val_num, which will be applied during query
         :param result: total-Gesamtwert, month-Serie mit Monatswerten, day-Serie mit Tageswerten (default: total)
@@ -2486,25 +2487,31 @@ class DatabaseAddOn(SmartPlugin):
         today = self.shtime.today(offset=0)
 
         # define year or check validity of given year
-        if not year or year == 'current':
+        current = not year or year == 'current'
+        if current:
             year = today.year
         elif not self._valid_year(year):
             self.logger.error(
                 f'Year for item={database_item.property.path} was {year}. This is not a valid year. Aborting...'
             )
             return
-        if func == 'kaeltesumme' and 1 <= today.month <= 9:
-            year -= 1
+        # the year of a kaeltesumme is the one its winter starts in; without a year, what lies in the future
+        # means the one before: the last winter, or the latest month of that name
+        latest = current and func == 'kaeltesumme'
 
         # define start_date, end_date
         if month is None:
             ((start_year, start_month, start_day), (end_year, end_month, end_day)) = defaults.get(func, {}).get(
                 'start_end', timeframe[3]
             )
+            if latest and datetime.date(year + start_year, start_month, start_day) > today:
+                year -= 1
             start_date = datetime.date(int(year) + start_year, start_month, start_day)
             end_date = datetime.date(int(year) + end_year, end_month, end_day)
         elif self._valid_month(month):
             start_date = datetime.date(int(year), int(month), 1)
+            if latest and start_date > today:
+                start_date -= relativedelta(years=1)
             end_date = start_date + relativedelta(months=+1) - datetime.timedelta(days=1)
         else:
             self.logger.error(
