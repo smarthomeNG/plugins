@@ -236,6 +236,36 @@ class TestWorkLoop(TestDatabaseBase):
         logged.assert_called_once()
 
 
+class TestQueryLock(TestDatabaseBase):
+    """The lock of the database, with lock_db_for_query, after a query which fails."""
+
+    def setUp(self):
+        self.addon = addon_for(self, self.plugin())
+        self.addon.lock_db_for_query = True
+        self.addCleanup(self.release)
+
+    def release(self):
+        """Release a lock left behind, else closing the database after the test fails."""
+        if self.addon._db._fdb_lock.locked():
+            self.addon._db.release()
+
+    def test_the_lock_is_released_after_a_failure(self):
+        lost = OSError('connection lost')
+        for case, method, broken in (
+            ('commit fails', 'commit', mock.Mock(side_effect=lost)),
+            ('cursor fails', 'cursor', mock.Mock(side_effect=lost)),
+            ('no cursor, the connection was lost just before', 'cursor', mock.Mock(return_value=None)),
+        ):
+            with self.subTest(case):
+                with (
+                    mock.patch.object(self.addon._db, 'verify', return_value=1),
+                    mock.patch.object(self.addon._db, method, broken),
+                ):
+                    self.assertIsNone(self.addon._fetchall('SELECT 1'))
+                self.assertFalse(self.addon._db._fdb_lock.locked())
+                self.assertEqual([(1,)], [tuple(row) for row in self.addon._fetchall('SELECT 1')])
+
+
 class TestExecuteItems(TestDatabaseBase):
     def setUp(self):
         self.addon = addon_for(self, self.plugin())

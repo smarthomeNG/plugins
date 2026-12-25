@@ -3567,34 +3567,41 @@ class DatabaseAddOn(SmartPlugin):
                 return None
 
         locked_here = cur is NO_CURSOR and self.lock_db_for_query
-        if locked_here:
-            if not self._db.lock(300):
-                self.logger.error("Can't query database due to fail to acquire lock.")
-                return None
-            # explicit cursor once locked: fetch's own cur-omitted path (it's
-            # always self._db.execute/fetchone/fetchall) now locks
-            # internally too - self._db.lock() is a plain non-reentrant
-            # Lock, so calling fetch(...) with cur omitted here while already
-            # holding it would deadlock against itself.
-            cur = self._db.cursor()
+        if locked_here and not self._db.lock(300):
+            self.logger.error("Can't query database due to fail to acquire lock.")
+            return None
 
-        query_readable = re.sub(r':([a-z_][a-z0-9_]*)', r'{\1}', query).format(**params)
-
-        # do commit to get latest data during fetch
-        self._db.commit()
-
-        # fetch data
+        tuples = None
+        query_readable = query
         try:
+            if locked_here:
+                # explicit cursor once locked: fetch's own cur-omitted path (it's
+                # always self._db.execute/fetchone/fetchall) now locks
+                # internally too - self._db.lock() is a plain non-reentrant
+                # Lock, so calling fetch(...) with cur omitted here while already
+                # holding it would deadlock against itself.
+                cur = self._db.cursor()
+
+            query_readable = re.sub(r':([a-z_][a-z0-9_]*)', r'{\1}', query).format(**params)
+
+            # do commit to get latest data during fetch
+            self._db.commit()
+
+            # fetch data
             tuples = fetch(query, params, cur=cur)
         except Exception as e:
             self.logger.error(f"Error '{e}' for query={query_readable} occurred.")
-            tuples = None
-            pass
-
-        if locked_here:
-            if cur is not NO_CURSOR:
-                cur.close()
-            self._db.release()
+        finally:
+            # whatever failed, a lock left behind would block every further query
+            if locked_here:
+                try:
+                    # there is no cursor if the connection was lost
+                    if cur is not NO_CURSOR and cur is not None:
+                        cur.close()
+                except Exception as e:
+                    self.logger.debug(f'Error on closing the cursor: {e}')
+                finally:
+                    self._db.release()
 
         if self.debug_log.sql:
             self.logger.debug(f'Result of query={query_readable}: {tuples}')
