@@ -1,10 +1,41 @@
 #!/usr/bin/env python3
-"""db_addon's execute_items and admin items."""
+"""db_addon's handle_onchange, execute_items and admin items."""
 
 from unittest import mock
 
 from plugins.database.tests.base import TestDatabaseBase
 from plugins.db_addon.tests.base import addon_for, get_item
+
+
+class TestHandleOnchange(TestDatabaseBase):
+    def setUp(self):
+        self.addon = addon_for(self, self.plugin())
+
+    def onchange(self, value, cached):
+        """The item mock after a change to *value* of a day maximum which is *cached* so far."""
+        database_item = get_item(self, 'main.num')
+        config = {
+            'cat': 'wertehistorie',
+            'sub_cat': 'onchange',
+            'database_item': database_item,
+            'query_params': {'timeframe': 'day', 'func': 'max'},
+        }
+        self.addon.current_values['day'] = {database_item: {'max': cached}}
+        item = mock.MagicMock()
+        with (
+            mock.patch.object(self.addon, 'get_item_config', return_value=config),
+            mock.patch.object(self.addon, 'get_item_list', return_value=[item]),
+        ):
+            self.addon.handle_onchange(database_item, value)
+        return item
+
+    def test_item_gets_a_new_maximum(self):
+        item = self.onchange(12.0, 10.0)
+        item.assert_called_once_with(12.0, self.addon.get_fullname())
+
+    def test_item_is_left_alone_without_a_new_maximum(self):
+        item = self.onchange(8.0, 10.0)
+        item.assert_not_called()
 
 
 class TestExecuteItems(TestDatabaseBase):

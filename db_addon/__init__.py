@@ -1434,6 +1434,11 @@ class DatabaseAddOn(SmartPlugin):
             elif db_addon_fct_cat == 'verbrauch':
                 new_value = handle_verbrauch()
 
+            if new_value is None:
+                if self.debug_log.onchange:
+                    self.logger.debug(f"No new value for item '{item.property.path}', it keeps its value.")
+                continue
+
             self.logger.info(f"  Item value for '{item.property.path}' with func={func} will be set to {new_value}")
             item_config = self.get_item_config(item)
             item_config.update({'value': new_value})
