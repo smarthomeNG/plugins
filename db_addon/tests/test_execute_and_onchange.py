@@ -6,6 +6,7 @@ import json
 import os
 import queue
 import tempfile
+import threading
 import time
 from unittest import mock
 
@@ -467,6 +468,61 @@ class TestSuspend(TestDatabaseBase):
             self.assertEqual(state, json.loads(webif.get_data_html() or '{}')['plugin_suspended'])
             self.assertEqual(state, self.switch())
             self.assertTrue(self.addon.alive)
+
+
+class TestRunAndStop(TestDatabaseBase):
+    """run() and stop() as the pause item calls them."""
+
+    def setUp(self):
+        self.addon = addon_for(self, self.plugin())
+        for name, result in (
+            ('_check_db_existence', True),
+            ('_open_database', True),
+            ('scheduler_add', None),
+            ('scheduler_remove_all', None),
+            ('save_cache_data', None),
+            ('translate', ''),
+        ):
+            patcher = mock.patch.object(self.addon, name, return_value=result)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def run_plugin(self):
+        """run() as another thread calls it, which gets it back."""
+        caller = threading.Thread(target=self.addon.run, daemon=True)
+        caller.start()
+        caller.join(5)
+        self.addCleanup(setattr, self.addon, 'alive', False)
+        self.assertFalse(caller.is_alive(), 'run() does not return')
+
+    def work_loops(self):
+        name = f'{self.addon.get_fullname()}.work'
+        return [thread for thread in threading.enumerate() if thread.name == name]
+
+    def test_run_returns_and_one_work_loop_processes_the_queue(self):
+        processed = threading.Event()
+        with mock.patch.object(self.addon, 'handle_ondemand', side_effect=lambda item: processed.set()):
+            self.run_plugin()
+            self.addon.stop()
+            self.assertEqual([], self.work_loops())
+            self.run_plugin()
+            self.addon.item_queue.put(get_item(self, 'main.num'))
+            self.assertTrue(processed.wait(5))
+
+        self.assertEqual(1, len(self.work_loops()))
+        self.addon.stop()
+        self.assertEqual([], self.work_loops())
+
+    def test_a_resumed_plugin_drops_the_cached_values(self):
+        self.addon.current_values['day'] = {'item': {'max': 1}}
+        self.run_plugin()
+        self.assertEqual({'item': {'max': 1}}, self.addon.current_values['day'])  # restored at the start
+
+        self.addon.stop()
+        self.run_plugin()
+
+        self.assertEqual({}, self.addon.current_values['day'])
+        self.addon.stop()
 
 
 class TestOldestValue(TestDatabaseBase):

@@ -32,6 +32,7 @@ import decimal
 import time
 import re
 import queue
+import threading
 import pickle
 import operator
 from dateutil.relativedelta import relativedelta
@@ -104,6 +105,7 @@ class DatabaseAddOn(SmartPlugin):
         self.last_connect_time = 0  # mechanism for limiting db connection requests
         self.alive = None  # Is plugin alive?
         self.suspended = False  # are calculations suspended, set by suspend()
+        self._work_loop = None  # thread of work_item_queue()
         self.active_queue_item: str = '-'  # String holding item path of currently executed item
         self.onchange_delay_time = (
             30  # delay time in seconds between change of database item start of reevaluation of db_addon item
@@ -145,6 +147,10 @@ class DatabaseAddOn(SmartPlugin):
         """
 
         self.logger.dbghigh(self.translate("Methode '{method}' aufgerufen", {'method': 'run()'}))
+
+        # resumed after stop(): the cached values miss what changed meanwhile
+        if self.alive is False:
+            self._init_cache_dicts()
 
         # check existence of db-plugin, get parameters, and init connection to db
         if not self._check_db_existence():
@@ -190,8 +196,9 @@ class DatabaseAddOn(SmartPlugin):
         # set plugin to alive
         self.alive = True
 
-        # work item queue
-        self.work_item_queue()
+        # the work loop gets its own thread: run() returns, also to the pause item which resumes the plugin
+        self._work_loop = threading.Thread(target=self.work_item_queue, name=f'{self.get_fullname()}.work')
+        self._work_loop.start()
 
     def stop(self):
         """
@@ -202,6 +209,11 @@ class DatabaseAddOn(SmartPlugin):
 
         # set plugin to alive
         self.alive = False
+
+        # wake the work loop and wait for it to finish its item, the database is closed below
+        if self._work_loop and self._work_loop is not threading.current_thread():
+            self.item_queue.put(None)
+            self._work_loop.join(10)
 
         # let the plugin change the state of pause_item
         if self._pause_item:
@@ -1089,8 +1101,8 @@ class DatabaseAddOn(SmartPlugin):
     def work_item_queue(self) -> None:
         """Handles item queue were all to be executed items were be placed in."""
 
-        # an error must not end the loop, run() is not started again
-        while self.alive:
+        # an error must not end the loop, run() is not started again; a loop which outlived stop() ends here
+        while self.alive and self._work_loop in (None, threading.current_thread()):
             # within 10 s of a period change, whether or not anything is queued
             try:
                 self._start_new_periods()
@@ -1102,6 +1114,9 @@ class DatabaseAddOn(SmartPlugin):
                 self.logger.debug(f'{queue_entry=}')
             except queue.Empty:
                 self.active_queue_item = '-'
+                continue
+
+            if queue_entry is None:  # put by stop()
                 continue
 
             try:
