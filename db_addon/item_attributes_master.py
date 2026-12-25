@@ -1283,7 +1283,15 @@ ITEM_ATTRIBUTES = {
             'item_type': 'list',
             'cycle': 'daily',
             'params': (['timeframe', 'start', 'end'], [], {'data_con_func': 'avg_hour'}),
-            'description': 'Berechnet die Tagesmittelwert auf Basis der stündlichen Durchschnittswerte eines Tages für die angegebene Anzahl von Tagen (timeframe=day, count=integer)',
+            'description': 'Berechnet den Tagesmittelwert auf Basis der stündlichen Durchschnittswerte eines Tages für die angegebene Anzahl von Tagen (timeframe=day, count=integer)',
+        },
+        'tagesmitteltemperatur': {
+            'cat': 'tagesmittel',
+            'sub_cat': 'complex',
+            'item_type': 'list',
+            'cycle': 'daily',
+            'params': (['timeframe', 'start', 'end'], [], {'data_con_func': 'avg_hour'}),
+            'description': 'Anderer Name für tagesmittelwert',
         },
         'db_request': {
             'cat': 'complex',
@@ -1304,6 +1312,14 @@ ITEM_ATTRIBUTES = {
             'cycle': 'timeframe',
             'params': (['func', 'timeframe', 'start'], ['end'], {}),
             'description': 'Ermittelt einen min/max/avg Wert für einen bestimmen Zeitraum:  db_addon_params: (func=mandatory, timeframe=mandatory, start=mandatory, end=optional)',
+        },
+        'minmax_last': {
+            'cat': 'wertehistorie',
+            'sub_cat': 'complex',
+            'item_type': 'num',
+            'cycle': 'timeframe',
+            'params': (['func', 'timeframe', 'start'], ['end'], {}),
+            'description': 'Anderer Name für minmax',
         },
         'verbrauch': {
             'cat': 'verbrauch',
@@ -1333,6 +1349,14 @@ ITEM_ATTRIBUTES = {
         }
     },
     'db_addon_admin': {
+        'suspend': {
+            'cat': 'admin',
+            'sub_cat': None,
+            'item_type': 'bool',
+            'cycle': None,
+            'params': None,
+            'description': 'Unterbricht die Aktivitäten des Plugin',
+        },
         'recalc_all': {
             'cat': 'admin',
             'sub_cat': None,

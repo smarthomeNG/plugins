@@ -60,12 +60,11 @@ class TestParseItem(TestDatabaseBase):
         self.assertEqual(['> 0', '!= 5'], config['query_params']['ignore_value_list'])
 
     def test_unknown_function_warning_names_item_and_function(self):
-        # in the valid_list of plugin.yaml, so the core lets it pass, but not a function of the plugin
         with self.assertLogs(self.addon.logger, 'WARNING') as logs:
-            config = self.parsed('main.str', 'minmax_last')
+            config = self.parsed('main.str', 'minmax_gestern')
 
         self.assertEqual({}, config)
-        self.assertIn("Item 'main.str' with db_addon_fct='minmax_last' ignored", '\n'.join(logs.output))
+        self.assertIn("Item 'main.str' with db_addon_fct='minmax_gestern' ignored", '\n'.join(logs.output))
 
     def test_an_item_added_while_the_plugin_runs_is_updated_on_change(self):
         self.addon.alive = True  # run() is done, it will not see the item

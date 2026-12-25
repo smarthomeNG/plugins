@@ -378,6 +378,14 @@ db_addon_fct
 
 - tagesmitteltemperatur_tag_minus3: Tagesmitteltemperatur des vorvorletzten Tages (heute -3 Tag) | Berechnung: daily | Item-Type: num
 
+- tagesmittelwert_tag: Tagesmittelwert heute | Berechnung: onchange | Item-Type: num
+
+- tagesmittelwert_tag_minus1: Tagesmittelwert des letzten Tages (heute -1 Tag) | Berechnung: daily | Item-Type: num
+
+- tagesmittelwert_tag_minus2: Tagesmittelwert des vorletzten Tages (heute -2 Tag) | Berechnung: daily | Item-Type: num
+
+- tagesmittelwert_tag_minus3: Tagesmittelwert des vorvorletzten Tages (heute -3 Tag) | Berechnung: daily | Item-Type: num
+
 - serie_minmax_monat_min_15m: monatlicher Minimalwert der letzten 15 Monate (gleitend) | Berechnung: monthly | Item-Type: list
 
 - serie_minmax_monat_max_15m: monatlicher Maximalwert der letzten 15 Monate (gleitend) | Berechnung: monthly | Item-Type: list
@@ -448,13 +456,15 @@ db_addon_fct
 
 - eistage: Berechnet die Anzahl der Eistage des Jahres, db_addon_params: (year=optional) | Berechnung: daily | Item-Type: num
 
-- tagesmitteltemperatur: Berechnet die Tagesmitteltemperatur auf Basis der stündlichen Durchschnittswerte eines Tages für die angegebene Anzahl von Tagen (timeframe=day, count=integer) | Berechnung: daily | Item-Type: list
+- tagesmittelwert: Berechnet den Tagesmittelwert auf Basis der stündlichen Durchschnittswerte eines Tages für die angegebene Anzahl von Tagen (timeframe=day, count=integer) | Berechnung: daily | Item-Type: list
+
+- tagesmitteltemperatur: Anderer Name für tagesmittelwert | Berechnung: daily | Item-Type: list
 
 - db_request: Abfrage der DB: db_addon_params: (func=mandatory, item=mandatory, timespan=mandatory, start=optional, end=optional, count=optional, group=optional, group2=optional) | Berechnung: group | Item-Type: list
 
-- minmax: Berechnet einen min/max/avg Wert für einen bestimmen Zeitraum:  db_addon_params: (func=mandatory, timeframe=mandatory, start=mandatory) | Berechnung: timeframe | Item-Type: num
+- minmax: Ermittelt einen min/max/avg Wert für einen bestimmen Zeitraum:  db_addon_params: (func=mandatory, timeframe=mandatory, start=mandatory, end=optional) | Berechnung: timeframe | Item-Type: num
 
-- minmax_last: Berechnet einen min/max/avg Wert für ein bestimmtes Zeitfenster von jetzt zurück:  db_addon_params: (func=mandatory, timeframe=mandatory, start=mandatory, end=mandatory) | Berechnung: timeframe | Item-Type: num
+- minmax_last: Anderer Name für minmax | Berechnung: timeframe | Item-Type: num
 
 - verbrauch: Berechnet einen Verbrauchswert für einen bestimmen Zeitraum:  db_addon_params: (timeframe=mandatory, start=mandatory end=mandatory) | Berechnung: timeframe | Item-Type: num
 
@@ -533,7 +543,7 @@ Verwendung von eigenen Zeiträumen
 ---------------------------------
 
 Die Verwendung vorgefertigter Attribute wie bspw "minmax_tag_minus1" bieten eine gute und einfache Möglichkeit, entsprechende Werte ermitteln zu lassen.
-Mehr Möglichkeiten bieten die Attribute "minmax", "minmax_last", "zaehlerstand" und "verbrauch". Hier müssen die weiteren Parameterwerte über das Attribut
+Mehr Möglichkeiten bieten die Attribute "minmax", "zaehlerstand" und "verbrauch". Hier müssen die weiteren Parameterwerte über das Attribut
 "db_addon_params_dict" oder "db_addon_params" definiert werden.
 
 Bei Verwendung von "db_addon_params" müssen die Parameter im Format 'kwargs' eingerahmt von Quotes angegeben werden: 'func=min, timeframe=day'
@@ -562,6 +572,9 @@ In den db_addon_params müssen folgenden Parameter definiert sein:
 - func: min/max/avg
 - timeframe: day/week/month/year
 - start: integer wert
+- end: integer wert (optional), für ein Zeitfenster von ``start`` bis ``end``
+
+``minmax_last`` ist ein anderer Name für ``minmax``.
 
 Hier ein Beispiel:
 
@@ -574,21 +587,9 @@ Hier ein Beispiel:
             db_addon_params_dict: "{'func': 'min', 'timeframe': 'day', 'start': 1}"
 
 
-minmax_last
------------
-'Berechnet einen min/max/avg Wert für ein bestimmtes Zeitfenster von jetzt zurück.
-In den db_addon_params müssen folgenden Parameter definiert sein:
-
-- func: min/max/avg
-- timeframe: day/week/month/year
-- start: integer wert
-- end: integer wert
-
-.. code-block:: yaml
-
         minmax_last_21:
             type: num
-            db_addon_fct: minmax_last
+            db_addon_fct: minmax
             db_addon_params_dict: "{'func': 'min', 'timeframe': 'day', 'start': 2, 'end': 1}"
 
 

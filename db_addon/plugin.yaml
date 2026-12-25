@@ -201,6 +201,10 @@ item_attributes:
             - tagesmitteltemperatur_tag_minus1
             - tagesmitteltemperatur_tag_minus2
             - tagesmitteltemperatur_tag_minus3
+            - tagesmittelwert_tag
+            - tagesmittelwert_tag_minus1
+            - tagesmittelwert_tag_minus2
+            - tagesmittelwert_tag_minus3
             - serie_minmax_monat_min_15m
             - serie_minmax_monat_max_15m
             - serie_minmax_monat_avg_15m
@@ -236,6 +240,7 @@ item_attributes:
             - vegetationstage
             - frosttage
             - eistage
+            - tagesmittelwert
             - tagesmitteltemperatur
             - db_request
             - minmax
@@ -310,7 +315,7 @@ item_attributes:
             - durchschnittlicher Wert der letzten 7 Tage
             - Minimalwert seit Tagesbeginn
             - Maximalwert seit Tagesbeginn
-            - Durschnittswert seit Tagesbeginn
+            - Durchschnittswert seit Tagesbeginn
             - Minimalwert gestern (heute -1 Tag)
             - Maximalwert gestern (heute -1 Tag)
             - Durchschnittswert gestern (heute -1 Tag)
@@ -322,7 +327,7 @@ item_attributes:
             - Durchschnittswert heute vor 3 Tagen
             - Minimalwert seit Tagesbeginn
             - Maximalwert seit Tagesbeginn
-            - Durschnittswert seit Tagesbeginn
+            - Durchschnittswert seit Tagesbeginn
             - Minimalwert gestern (heute -1 Tag)
             - Maximalwert gestern (heute -1 Tag)
             - Durchschnittswert gestern (heute -1 Tag)
@@ -361,6 +366,10 @@ item_attributes:
             - Tagesmitteltemperatur des letzten Tages (heute -1 Tag)
             - Tagesmitteltemperatur des vorletzten Tages (heute -2 Tag)
             - Tagesmitteltemperatur des vorvorletzten Tages (heute -3 Tag)
+            - Tagesmittelwert heute
+            - Tagesmittelwert des letzten Tages (heute -1 Tag)
+            - Tagesmittelwert des vorletzten Tages (heute -2 Tag)
+            - Tagesmittelwert des vorvorletzten Tages (heute -3 Tag)
             - monatlicher Minimalwert der letzten 15 Monate (gleitend)
             - monatlicher Maximalwert der letzten 15 Monate (gleitend)
             - monatlicher Mittelwert der letzten 15 Monate (gleitend)
@@ -384,10 +393,11 @@ item_attributes:
             - Stundenmittelwert pro Tag der letzten 30 Tage (bspw. zur Berechnung der Tagesmitteltemperatur basierend auf den Mittelwert der Temperatur pro Stunde
             - Ausgabe des ältesten Wertes des entsprechenden "Parent-Items" mit database Attribut
             - Ausgabe des Timestamp des ältesten Eintrages des entsprechenden "Parent-Items" mit database Attribut
-            - 'Berechnet die Kältesumme für einen Zeitraum, db_addon_params: (year=optional, month=optional)'
-            - 'Berechnet die Wärmesumme für einen Zeitraum, db_addon_params: (year=optional, month=optional)'
-            - 'Berechnet die Grünlandtemperatursumme für einen Zeitraum, db_addon_params: (year=optional)'
-            - Berechnet die Wachstumsgradtage auf Basis der stündlichen Durchschnittswerte eines Tages für das laufende Jahr mit an Angabe des Temperaturschwellenwertes (threshold=Schwellentemperatur)
+            - 'Berechnet die Kältesumme für einen Zeitraum, db_addon_params: (year=optional, month=optional, ignore_value_list=optional, result=optional)'
+            - 'Berechnet die Wärmesumme für einen Zeitraum, db_addon_params: (year=optional, month=optional, ignore_value_list=optional, threshold=optional, result=optional)'
+            - 'Berechnet die Grünlandtemperatursumme für einen Zeitraum, db_addon_params: (year=optional, ignore_value_list=optional, result=optional)'
+            - 'Berechnet die Wachstumsgradtage auf Basis der stündlichen Durchschnittswerte eines Tages für das laufende Jahr mit an Angabe des Temperaturschwellenwertes, db_addon_params: (year=optional,
+            ignore_value_list=optional, variant=optional, threshold=optional, result=optional)'
             - 'Berechnet die Anzahl der Wüstentage des Jahres, db_addon_params: (year=optional)'
             - 'Berechnet die Anzahl der heissen Tage des Jahres, db_addon_params: (year=optional)'
             - 'Berechnet die Anzahl der Tropennächte des Jahres, db_addon_params: (year=optional)'
@@ -396,12 +406,13 @@ item_attributes:
             - 'Berechnet die Anzahl der Vegatationstage des Jahres, db_addon_params: (year=optional)'
             - 'Berechnet die Anzahl der Frosttage des Jahres, db_addon_params: (year=optional)'
             - 'Berechnet die Anzahl der Eistage des Jahres, db_addon_params: (year=optional)'
-            - Berechnet die Tagesmitteltemperatur auf Basis der stündlichen Durchschnittswerte eines Tages für die angegebene Anzahl von Tagen (timeframe=day, count=integer)
+            - Berechnet den Tagesmittelwert auf Basis der stündlichen Durchschnittswerte eines Tages für die angegebene Anzahl von Tagen (timeframe=day, count=integer)
+            - Anderer Name für tagesmittelwert
             - 'Abfrage der DB: db_addon_params: (func=mandatory, item=mandatory, timespan=mandatory, start=optional, end=optional, count=optional, group=optional, group2=optional)'
-            - 'Berechnet einen min/max/avg Wert für einen bestimmen Zeitraum:  db_addon_params: (func=mandatory, timeframe=mandatory, start=mandatory)'
-            - 'Berechnet einen min/max/avg Wert für ein bestimmtes Zeitfenster von jetzt zurück:  db_addon_params: (func=mandatory, timeframe=mandatory, start=mandatory, end=mandatory)'
+            - 'Ermittelt einen min/max/avg Wert für einen bestimmen Zeitraum:  db_addon_params: (func=mandatory, timeframe=mandatory, start=mandatory, end=optional)'
+            - Anderer Name für minmax
             - 'Berechnet einen Verbrauchswert für einen bestimmen Zeitraum:  db_addon_params: (timeframe=mandatory, start=mandatory end=mandatory)'
-            - 'Berechnet einen Zählerstand für einen bestimmen Zeitpunkt:  db_addon_params: (timeframe=mandatory, start=mandatory)'
+            - 'Ermittelt einen Zählerstand für einen bestimmen Zeitpunkt:  db_addon_params: (timeframe=mandatory, start=mandatory)'
         valid_list_item_type:
         # NOTE: valid_list_item_type is automatically created by using item_attributes_master.py
             - num
@@ -521,6 +532,10 @@ item_attributes:
             - num
             - num
             - num
+            - num
+            - num
+            - num
+            - num
             - list
             - list
             - list
@@ -556,6 +571,7 @@ item_attributes:
             - num
             - num
             - num
+            - list
             - list
             - list
             - num
@@ -564,11 +580,11 @@ item_attributes:
             - num
         valid_list_calculation:
         # NOTE: valid_list_calculation is automatically created by using item_attributes_master.py
-            - daily
-            - daily
-            - weekly
-            - monthly
-            - yearly
+            - ''
+            - ''
+            - ''
+            - ''
+            - ''
             - hourly
             - hourly
             - daily
@@ -628,6 +644,9 @@ item_attributes:
             - daily
             - daily
             - daily
+            - ''
+            - ''
+            - ''
             - daily
             - daily
             - daily
@@ -637,6 +656,9 @@ item_attributes:
             - daily
             - daily
             - daily
+            - ''
+            - ''
+            - ''
             - daily
             - daily
             - daily
@@ -646,38 +668,36 @@ item_attributes:
             - daily
             - daily
             - daily
-            - daily
-            - daily
-            - daily
-            - daily
-            - daily
-            - daily
+            - ''
+            - ''
             - weekly
             - weekly
             - weekly
             - weekly
             - weekly
             - weekly
-            - weekly
-            - weekly
+            - ''
+            - ''
             - monthly
             - monthly
             - monthly
             - monthly
             - monthly
             - monthly
-            - monthly
-            - monthly
+            - ''
+            - ''
             - yearly
             - yearly
             - yearly
-            - yearly
-            - yearly
+            - ''
             - daily
             - daily
             - daily
+            - ''
             - daily
             - daily
+            - daily
+            - ''
             - daily
             - daily
             - daily
@@ -702,8 +722,9 @@ item_attributes:
             - daily
             - daily
             - daily
-            - None
-            - None
+            - ''
+            - ''
+            - daily
             - daily
             - daily
             - daily
@@ -738,7 +759,7 @@ item_attributes:
             - str
         valid_list_calculation:
         # NOTE: valid_list_calculation is automatically created by using item_attributes_master.py
-            - no
+            - ''
     db_addon_admin:
         type: str
         description:
@@ -761,9 +782,9 @@ item_attributes:
             - bool
         valid_list_calculation:
         # NOTE: valid_list_calculation is automatically created by using item_attributes_master.py
-            - no
-            - no
-            - no
+            - ''
+            - ''
+            - ''
     db_addon_params:
         type: str
         description:
