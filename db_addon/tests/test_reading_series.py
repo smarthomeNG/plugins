@@ -13,7 +13,7 @@ from unittest import mock
 
 from plugins.database.tests.base import TestDatabaseBase
 from plugins.database.tests.test_timescale_native_live import TimescaleLiveTestBase
-from plugins.db_addon.tests.base import addon_for
+from plugins.db_addon.tests.base import addon_for, mariadb_plugin
 
 DAY_MS = 86_400_000
 
@@ -147,13 +147,5 @@ class TestReadingSeriesPostgres(ReadingSeriesCases, TimescaleLiveTestBase):
 
 @unittest.skipUnless(os.environ.get('SHNG_TEST_MARIADB_PORT'), 'SHNG_TEST_MARIADB_PORT not set')
 class TestReadingSeriesMariaDB(ReadingSeriesCases, TestDatabaseBase):
-    """Against a server on localhost with user root without password, in the database db_addon_test (dropped!)."""
-
     def setUp(self):
-        import pymysql
-
-        connect = {'host': '127.0.0.1', 'port': int(os.environ['SHNG_TEST_MARIADB_PORT']), 'user': 'root'}
-        with pymysql.connect(**connect) as server, server.cursor() as cursor:
-            cursor.execute('DROP DATABASE IF EXISTS db_addon_test')
-            cursor.execute('CREATE DATABASE db_addon_test')
-        self.fill(self.plugin(driver='pymysql', connect={**connect, 'database': 'db_addon_test'}))
+        self.fill(mariadb_plugin(self))

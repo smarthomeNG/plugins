@@ -3293,11 +3293,18 @@ class DatabaseAddOn(SmartPlugin):
 
         _limit = {'last_before': 'LIMIT 1 ', 'first': 'LIMIT 1 ', 'last': 'LIMIT 1 '}
 
-        _where = (
-            'item_id = :item_id AND time <= :ts_end '
-            if func == 'last_before'
-            else 'item_id = :item_id AND time BETWEEN :ts_start AND :ts_end '
-        )
+        # minimum, maximum and mean of a period count the value held as it begins, as the database plugin does
+        over_period = func in ('min', 'max', 'avg') and not group and not group2
+
+        if func == 'last_before':
+            _where = 'item_id = :item_id AND time <= :ts_end '
+        elif over_period:
+            _where = (
+                'item_id = :item_id AND time <= :ts_end AND time >= '
+                '(SELECT COALESCE(MAX(time), :ts_start) FROM log WHERE item_id = :item_id AND time <= :ts_start) '
+            )
+        else:
+            _where = 'item_id = :item_id AND time BETWEEN :ts_start AND :ts_end '
 
         _db_table = 'log '
 
@@ -3369,8 +3376,26 @@ class DatabaseAddOn(SmartPlugin):
         if func == 'last_before':
             params.pop('ts_start', None)
 
+        select = _select[func]
+        if over_period:
+            if func == 'avg':
+                # each value weighs with its time within the period; data gaps have no value and do not weigh
+                until = 'time + COALESCE(duration, :ts_now - time)'
+                within = (
+                    f'(CASE WHEN {until} > :ts_start '
+                    f'THEN (CASE WHEN {until} < :ts_end THEN {until} ELSE :ts_end END) '
+                    '- (CASE WHEN time > :ts_start THEN time ELSE :ts_start END) ELSE 0 END)'
+                )
+                value = f'SUM(val_num * {within}) / NULLIF(SUM({within}), 0)'
+                _where = f'{_where}AND val_num IS NOT NULL '
+                params['ts_now'] = int(time.time() * 1000)
+            else:
+                value = f'{func}(val_num)'
+            # a value held since before the period counts from its beginning
+            select = f'CASE WHEN MIN(time) > :ts_start THEN MIN(time) ELSE :ts_start END AS time, {value} as value '
+
         # assemble query
-        query = f'SELECT {_select[func]}FROM {_db_table}WHERE {_where}{_group_by.get(group, "")}{_order.get(func, "")}{_limit.get(func, "")}{_table_alias.get(func, "")}{_group_by.get(group2, "")}{" ORDER BY time ASC" if group2 else ""}'.strip()
+        query = f'SELECT {select}FROM {_db_table}WHERE {_where}{_group_by.get(group, "")}{_order.get(func, "")}{_limit.get(func, "")}{_table_alias.get(func, "")}{_group_by.get(group2, "")}{" ORDER BY time ASC" if group2 else ""}'.strip()
 
         # do debug log
         if self.debug_log.prepare:

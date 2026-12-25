@@ -1,18 +1,28 @@
 #!/usr/bin/env python3
-"""db_addon's aggregating log queries, on sqlite and, with ``SHNG_TEST_TIMESCALE_DSN`` set, on PostgreSQL."""
+"""db_addon's aggregating log queries, on sqlite, with ``SHNG_TEST_MARIADB_PORT`` set on MariaDB and with
+``SHNG_TEST_TIMESCALE_DSN`` set on PostgreSQL.
+"""
 
 import datetime
+import os
+import unittest
+from collections.abc import Callable
+from typing import Any
 from unittest import mock
 
 from plugins.database.tests.base import TestDatabaseBase
 from plugins.database.tests.test_timescale_native_live import TimescaleLiveTestBase
-from plugins.db_addon.tests.base import addon_for
+from plugins.db_addon.tests.base import addon_for, mariadb_plugin
 
 HOUR_MS = 3_600_000
 
 
 class QueryFunctionCases:
     """Yesterday: value 2 for 1 h from 10:00, 4 for 3 h, -3 for 2 h, then 0 for 6 h."""
+
+    # of the TestCase each subclass mixes in
+    assertEqual: Callable[..., None]
+    subTest: Callable[..., Any]
 
     def fill(self, database):
         self.item = self.sh.items.return_item('main.num')
@@ -77,6 +87,45 @@ class QueryFunctionCases:
     def test_diff_max_is_the_change_between_group_maxima(self):
         self.assertEqual([2, -7], self.values('diff_max', 'hour'))
 
+    def midnight(self, days_ago):
+        today = self.database.shtime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        return int((today - datetime.timedelta(days=days_ago)).timestamp() * 1000)
+
+    def log(self, time, hours, value, **kwargs):
+        duration = None if hours is None else hours * HOUR_MS
+        self.database.insertLog(self.item_id, time=time, duration=duration, val=value, it='num', **kwargs)
+
+    def test_minimum_and_maximum_include_the_value_held_when_the_period_begins(self):
+        for func, held in (('max', 9), ('min', -8)):
+            with self.subTest(func=func):
+                self.database.deleteLog(self.item_id, time=self.midnight(2))
+                self.log(self.midnight(2), 34, held)  # until the first value of yesterday at 10:00
+                self.assertEqual([held], self.values(func))
+
+    def test_a_value_replaced_as_the_period_begins_is_not_counted(self):
+        self.log(self.midnight(2), 24, 9)
+        self.log(self.midnight(1), 10, 1)
+        self.assertEqual([4], self.values('max'))
+
+    def test_mean_weighs_the_value_held_with_its_time_within_the_period(self):
+        self.log(self.midnight(2), 34, 9)
+        # 9 for 10 h, 2 for 1 h, 4 for 3 h, -3 for 2 h, 0 for 6 h
+        self.assertEqual([4.45], self.values('avg'))
+
+    def test_mean_leaves_a_data_gap_out(self):
+        self.database.deleteLog(self.item_id)
+        self.log(self.midnight(1), 6, 10)
+        self.log(self.midnight(1) + 6 * HOUR_MS, 16, None, quality=1)
+        self.log(self.midnight(1) + 22 * HOUR_MS, 2, 10)
+        self.assertEqual([10], self.values('avg'))
+
+    def test_an_unchanged_value_is_minimum_maximum_and_mean(self):
+        self.database.deleteLog(self.item_id)
+        self.log(self.midnight(3), None, 21)  # no entry within yesterday
+        for func in ('min', 'max', 'avg'):
+            with self.subTest(func=func):
+                self.assertEqual([21], self.values(func))
+
     def test_heat_sum_series_item_queries_with_its_parsed_parameters(self):
         self.item.conf.update({'db_addon_fct': 'serie_waermesumme_monat_24m', 'db_addon_database_item': 'main.num'})
         self.addon.parse_item(self.item)
@@ -117,3 +166,9 @@ class TestQueryFunctionsPostgres(QueryFunctionCases, TimescaleLiveTestBase):
     def setUp(self):
         super().setUp()
         self.fill(self.native_plugin())
+
+
+@unittest.skipUnless(os.environ.get('SHNG_TEST_MARIADB_PORT'), 'SHNG_TEST_MARIADB_PORT not set')
+class TestQueryFunctionsMariaDB(QueryFunctionCases, TestDatabaseBase):
+    def setUp(self):
+        self.fill(mariadb_plugin(self))
