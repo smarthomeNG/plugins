@@ -67,6 +67,26 @@ class TestParseItem(TestDatabaseBase):
         self.assertEqual({}, config)
         self.assertIn("Item 'main.str' with db_addon_fct='minmax_last' ignored", '\n'.join(logs.output))
 
+    def test_an_item_added_while_the_plugin_runs_is_updated_on_change(self):
+        self.addon.alive = True  # run() is done, it will not see the item
+        source = get_item(self, 'main.num')
+
+        config = self.parsed('main.str', 'minmax_heute_max')
+        self.addon.update_item(source, caller='test')
+
+        self.assertIs(source, config['database_item'])
+        self.assertEqual([source], [entry[0] for entry in self.addon.update_item_delay_deque])
+
+    def test_an_item_added_while_the_plugin_runs_needs_an_existing_database_item(self):
+        self.addon.alive = True
+
+        with self.assertLogs(self.addon.logger, 'WARNING') as logs:
+            config = self.parsed('main.str', 'minmax_heute_max', db_addon_database_item='main.gone')
+
+        self.assertEqual({}, config)
+        self.assertTrue(self.addon.alive)
+        self.assertIn("'main.gone' not found", '\n'.join(logs.output))
+
     def test_invalid_func_warning_names_the_func(self):
         with self.assertLogs(self.addon.logger, 'WARNING') as logs:
             config = self.parsed('main.str', 'db_request', db_addon_params='func=median, timeframe=day')

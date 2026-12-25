@@ -760,6 +760,12 @@ class DatabaseAddOn(SmartPlugin):
                 'sub_cat': db_addon_fct_sub_cat,
             }
             if isinstance(database_item, str):
+                # an item added while the plugin runs: its path has to exist already, run() will not come to check it
+                if self.alive and self.items is not None and self.items.return_item(database_item) is None:
+                    self.logger.warning(
+                        f"Database-Item {database_item!r} not found. Item '{item.property.path}' is ignored."
+                    )
+                    return
                 item_config_data_dict.update({'database_item_path': True})
             else:
                 database_item = database_item.property.path
@@ -807,6 +813,11 @@ class DatabaseAddOn(SmartPlugin):
             if self.debug_log.parse:
                 self.logger.debug(f"Item '{item.property.path}' completely parsed: {item_config_data_dict=}.")
             self.add_item(item, config_data_dict=item_config_data_dict)
+
+            # an item added while the plugin runs; run() does this for the others
+            if self.alive:
+                self._update_database_items()
+                self._create_list_of_relevant_database_items()
 
         # handle all items with db_addon_info
         elif self.has_iattr(item.conf, 'db_addon_info'):
