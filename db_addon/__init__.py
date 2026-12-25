@@ -3371,17 +3371,10 @@ class DatabaseAddOn(SmartPlugin):
             self.logger.error(f'Requested {group2=} for item={item_id=} not defined. Query cancelled.')
             return
 
+        # entries without a value, like data gaps, are no readings; 0 is one, unless ignored below
+        if func in ['min', 'max', 'max1', 'sum_max', 'sum_avg', 'sum_min_neg', 'diff_max']:
+            _where = f'{_where}AND val_num IS NOT NULL '
         # handle ignore values
-        if func in [
-            'min',
-            'max',
-            'max1',
-            'sum_max',
-            'sum_avg',
-            'sum_min_neg',
-            'diff_max',
-        ]:  # extend _where statement for excluding boolean values == 0 for defined functions
-            _where = f'{_where}AND val_bool = 1 '
         if ignore_value_list:  # if comparison to be applied during query, extend _where statement
             for entry in ignore_value_list:
                 _where = f'{_where}AND val_num {entry.strip()} '

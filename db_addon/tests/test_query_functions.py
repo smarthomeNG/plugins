@@ -85,7 +85,7 @@ class QueryFunctionCases:
         self.assertEqual([-3], self.values('sum_min_neg', 'hour', 'day'))
 
     def test_diff_max_is_the_change_between_group_maxima(self):
-        self.assertEqual([2, -7], self.values('diff_max', 'hour'))
+        self.assertEqual([2, -7, 3], self.values('diff_max', 'hour'))
 
     def midnight(self, days_ago):
         today = self.database.shtime.now().replace(hour=0, minute=0, second=0, microsecond=0)
@@ -101,6 +101,40 @@ class QueryFunctionCases:
                 self.database.deleteLog(self.item_id, time=self.midnight(2))
                 self.log(self.midnight(2), 34, held)  # until the first value of yesterday at 10:00
                 self.assertEqual([held], self.values(func))
+
+    def test_0_is_a_value_like_any_other(self):
+        for func, values, expected in (('min', (5, 0, 8), 0), ('max', (-5, 0, -8), 0)):
+            with self.subTest(func=func):
+                self.database.deleteLog(self.item_id)
+                for hour, value in enumerate(values):
+                    self.log(self.midnight(1) + hour * HOUR_MS, 1, value)
+                self.assertEqual([expected], self.values(func))
+                self.assertEqual([expected], self.values(func, 'day'))
+
+    def test_0_held_when_the_period_begins_counts(self):
+        self.database.deleteLog(self.item_id)
+        self.log(self.midnight(2), 34, 0)
+        self.log(self.midnight(1) + 10 * HOUR_MS, 14, 5)
+        self.assertEqual([0], self.values('min'))
+
+    def test_a_0_can_be_ignored(self):
+        result = self.addon._query_item(
+            func='max',
+            database_item=self.item,
+            timeframe='day',
+            start=1,
+            end=1,
+            ignore_value_list=['!= 0', '< 2'],
+            use_oldest_entry=True,
+        )
+
+        self.assertEqual([-3], [value for _, value in result])
+
+    def test_sum_of_maxima_counts_a_maximum_of_0(self):
+        self.database.deleteLog(self.item_id)
+        self.log(self.midnight(1), 1, -5)
+        self.log(self.midnight(1) + HOUR_MS, 1, 0)
+        self.assertEqual([0], self.values('sum_max', 'day', 'month'))
 
     def test_a_value_replaced_as_the_period_begins_is_not_counted(self):
         self.log(self.midnight(2), 24, 9)
