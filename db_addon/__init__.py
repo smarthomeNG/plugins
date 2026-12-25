@@ -859,18 +859,13 @@ class DatabaseAddOn(SmartPlugin):
 
         if data and len(data) > 0:
             self.logger.debug(f"Start writing {data=} to '{self.data_storage_path}'")
-            os.makedirs(os.path.dirname(self.data_storage_path), exist_ok=True)
             try:
+                os.makedirs(os.path.dirname(self.data_storage_path), exist_ok=True)
                 with open(self.data_storage_path, 'wb') as output:
-                    try:
-                        pickle.dump(data, output, pickle.HIGHEST_PROTOCOL)
-                        self.logger.debug(f"Successfully wrote data to '{self.data_storage_path}'")
-                    except Exception as e:
-                        self.logger.debug(f"Unable to write data to '{self.data_storage_path}': {e}")
-                        pass
-            except OSError as e:
+                    pickle.dump(data, output, pickle.HIGHEST_PROTOCOL)
+                self.logger.debug(f"Successfully wrote data to '{self.data_storage_path}'")
+            except Exception as e:
                 self.logger.debug(f"Unable to write data to '{self.data_storage_path}': {e}")
-                pass
 
     def _read_pickle(self):
         """read a pickle file to gather data"""

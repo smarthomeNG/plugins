@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""db_addon's handle_onchange, execute_items and admin items."""
+"""db_addon's handle_onchange, execute_items, admin items and the pickle it writes."""
 
+import os
+import tempfile
 from unittest import mock
 
 from plugins.database.tests.base import TestDatabaseBase
@@ -68,3 +70,24 @@ class TestAdminItem(TestDatabaseBase):
             self.addon.update_item(item, caller='test')
         self.assertIs(due, self.addon.item_queue.get_nowait())
         item.assert_called_once_with(False, self.addon.get_fullname())
+
+
+class TestSavePickle(TestDatabaseBase):
+    def setUp(self):
+        self.addon = addon_for(self, self.plugin())
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.directory = directory.name
+
+    def test_data_is_written_and_read_back(self):
+        self.addon.data_storage_path = os.path.join(self.directory, 'sub', 'data.pkl')
+        self.addon._save_pickle({'a': 1})
+        self.assertEqual({'a': 1}, self.addon._read_pickle())
+
+    def test_directory_which_cannot_be_created_is_not_an_error(self):
+        blocker = os.path.join(self.directory, 'file')
+        with open(blocker, 'w') as f:
+            f.write('x')
+        self.addon.data_storage_path = os.path.join(blocker, 'data.pkl')
+        self.addon._save_pickle({'a': 1})
+        self.assertFalse(os.path.exists(self.addon.data_storage_path))
