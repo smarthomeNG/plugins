@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""db_addon's consumption and meter reading series, on sqlite, with ``SHNG_TEST_MARIADB_PORT`` set on MariaDB
-and with ``SHNG_TEST_TIMESCALE_DSN`` set on PostgreSQL.
+"""db_addon's consumption values and its consumption and meter reading series, on sqlite, with
+``SHNG_TEST_MARIADB_PORT`` set on MariaDB and with ``SHNG_TEST_TIMESCALE_DSN`` set on PostgreSQL.
 
-The value of each period is compared with the query for that period alone.
+The value of each period of a series is compared with the query for that period alone.
 """
 
 import datetime
 import os
 import unittest
+from collections.abc import Callable
 from unittest import mock
 
 from plugins.database.tests.base import TestDatabaseBase
@@ -20,17 +21,30 @@ DAY_MS = 86_400_000
 class ReadingSeriesCases:
     """A meter read at noon, rising by day, with days without reading, a NULL reading and a zero."""
 
+    assertEqual: Callable[..., None]  # of the TestCase each subclass mixes in
+
     #: days ago -> reading; the first one is 20 days ago
     READINGS = {20: 3, 19: 5, 18: 8, 15: 20, 14: 21, 12: None, 11: 40, 10: 0, 9: 4, 5: 30.257, 4: 31, 1: 50, 0: 52}
 
     def fill(self, database):
         self.item = self.sh.items.return_item('main.num')
-        item_id = self.create_item(database, 'main.num')
-        today = database.shtime.now().replace(hour=12, minute=0, second=0, microsecond=0)
+        self.database = database
+        self.item_id = self.create_item(database, 'main.num')
+        self.noon = database.shtime.now().replace(hour=12, minute=0, second=0, microsecond=0)
         for days_ago, value in self.READINGS.items():
-            time = int((today - datetime.timedelta(days=days_ago)).timestamp() * 1000)
-            database.insertLog(item_id, time=time, duration=DAY_MS, val=value, it='num')
+            time = int((self.noon - datetime.timedelta(days=days_ago)).timestamp() * 1000)
+            database.insertLog(self.item_id, time=time, duration=DAY_MS, val=value, it='num')
         self.addon = addon_for(self, database)
+
+    def meter(self, *readings):
+        """Replace the log of the meter with *readings*, pairs of time and value."""
+        self.database.deleteLog(self.item_id)
+        for time, value in readings:
+            self.database.insertLog(self.item_id, time=int(time.timestamp() * 1000), val=value, it='num')
+
+    def consumption(self, timeframe, start, end):
+        params = {'database_item': self.item, 'timeframe': timeframe, 'start': start, 'end': end}
+        return self.addon._handle_verbrauch(params)
 
     def single_verbrauch(self, timeframe, i, ignore):
         params = {'database_item': self.item, 'timeframe': timeframe, 'start': i + 1, 'end': i}
@@ -98,6 +112,26 @@ class ReadingSeriesCases:
         ):
             self.assertEqual(expected, self.addon._handle_verbrauch_serie(dict(params)))
         self.assertEqual(5, single.call_count)
+
+    def test_consumption_of_the_last_24_hours(self):
+        # no reading in the running hour, and none near the bounds of the window, which move with it
+        hour = self.database.shtime.now().replace(minute=0, second=0, microsecond=0)
+        self.meter((hour - datetime.timedelta(hours=30), 100), (hour - datetime.timedelta(hours=12), 103))
+        self.assertEqual(3, self.consumption('hour', 24, 0))
+
+    def test_consumption_without_a_reading_in_the_last_period(self):
+        self.meter((self.noon - datetime.timedelta(days=20), 100), (self.noon - datetime.timedelta(days=5), 200))
+        self.assertEqual(100, self.consumption('day', 10, 1))
+
+    def test_no_consumption_without_a_reading_since_the_start(self):
+        self.meter((self.noon - datetime.timedelta(days=30), 100))
+        self.assertEqual(0, self.consumption('hour', 24, 0))
+        self.assertEqual(0, self.consumption('day', 1, 0))
+
+    def test_no_consumption_for_a_log_beginning_in_the_start_period(self):
+        # without use_oldest_entry there is no start value here, the reading itself must not count
+        self.meter((self.noon - datetime.timedelta(days=1), 100))
+        self.assertEqual(0, self.consumption('day', 1, 0))
 
 
 class TestReadingSeriesSqlite(ReadingSeriesCases, TestDatabaseBase):

@@ -1831,8 +1831,8 @@ class DatabaseAddOn(SmartPlugin):
         Ermittlung des Verbrauches innerhalb eines Zeitraumes
 
         Die Vorgehensweise ist:
-            - Endwert / Endzählerstand: Abfrage des letzten Eintrages (Zählerstandes) im Zeitraum
-                - Ergibt diese Abfrage keinen Wert, gab eines keinen Eintrag im Zeitraum in der DB, es wurde also nichts verbraucht -> Rückgabe von 0
+            - Endwert / Endzählerstand: Abfrage des letzten Eintrages (Zählerstandes) bis zum Ende des Zeitraumes
+                - Stammt er nicht aus dem Abfragezeitraum, wurde nichts verbraucht -> Rückgabe von 0
             - Startwert / Anfangszählerstand: Abfrage des letzten Eintrages (Zählerstandes) vor dem Abfragezeitraum
                 - Ergibt diese Abfrage einen Wert, entspricht dieser dem Anfangszählerstand
                 - Ergibt diese Abfrage keinen Wert, Anfangszählerstand = 0
@@ -1856,15 +1856,19 @@ class DatabaseAddOn(SmartPlugin):
         _start = query_params.pop('start')
         _end = query_params.pop('end')
 
-        # get value for end and check it
-        query_params.update({'func': 'last', 'start': _end, 'end': _end})
-        value_end = self._query_item(**query_params)[0][1]
+        # get value for end and check it: the latest reading up to the end, the last period need not have one
+        query_params.update({'func': 'last_before', 'start': _end, 'end': _end})
+        time_end, value_end = self._query_item(**query_params)[0]
 
         if self.debug_log.prepare:
             self.logger.debug(f'{value_end=}')
 
         if value_end is None or value_end == 0:
             return value_end
+
+        # without a reading since the start nothing was consumed; the start value may be missing then
+        if time_end <= self._get_start_end_as_timestamp(query_params['timeframe'], _start, _start)[1]:
+            return 0
 
         # get value for start and check it
         # ToDo: Check if right start and end is used
