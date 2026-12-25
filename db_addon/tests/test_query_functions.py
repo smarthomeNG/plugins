@@ -2,6 +2,7 @@
 """db_addon's aggregating log queries, on sqlite and, with ``SHNG_TEST_TIMESCALE_DSN`` set, on PostgreSQL."""
 
 import datetime
+from unittest import mock
 
 from plugins.database.tests.base import TestDatabaseBase
 from plugins.database.tests.test_timescale_native_live import TimescaleLiveTestBase
@@ -40,6 +41,20 @@ class QueryFunctionCases:
         for value in values:
             self.assertIsInstance(value, (int, float), f'{func}: {result}')
         return values
+
+    def test_last_before_reads_the_latest_value_up_to_the_end_of_the_period(self):
+        self.assertEqual([0], self.values('last_before'))
+
+    def test_next_is_an_alias_of_last_before(self):
+        self.assertEqual(self.values('last_before'), self.values('next'))
+
+    def test_native_aggregates_are_asked_for_next(self):
+        for func in ('last_before', 'next'):
+            with self.subTest(func=func):
+                with mock.patch.object(self.database, '_native_cagg_single', return_value=(7,)) as cagg:
+                    self.addon = addon_for(self, self.database)
+                    self.assertEqual([7], self.values(func))
+                self.assertEqual('next', cagg.call_args.args[0])
 
     def test_on_is_the_share_of_time_with_a_value(self):
         self.assertEqual([0.5], self.values('on'))

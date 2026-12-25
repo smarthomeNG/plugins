@@ -1868,7 +1868,7 @@ class DatabaseAddOn(SmartPlugin):
 
         # get value for start and check it
         # ToDo: Check if right start and end is used
-        query_params.update({'func': 'next', 'start': _start, 'end': _start})
+        query_params.update({'func': 'last_before', 'start': _start, 'end': _start})
         value_start = self._query_item(**query_params)[0][1]
         if self.debug_log.prepare:
             self.logger.debug(f'{value_start=}')
@@ -1920,7 +1920,7 @@ class DatabaseAddOn(SmartPlugin):
             - Abfrage des letzten Eintrages vor dem Beginn des Zeitraums
         """
         # change db query function
-        query_params.update({'func': 'next'})
+        query_params.update({'func': 'last_before'})
 
         # log final query_params
         if self.debug_log.prepare:
@@ -2817,6 +2817,9 @@ class DatabaseAddOn(SmartPlugin):
                 f'  called with {func=}, item={database_item.property.path}, {timeframe=}, {start=}, {end=}, {group=}, {group2=}, {ignore_value_list=}, {use_oldest_entry=}'
             )
 
+        if func == 'next':
+            func = 'last_before'
+
         # set default result
         error_result = [[None, None]]
         nodata_result = [[0, 0]]
@@ -2900,8 +2903,13 @@ class DatabaseAddOn(SmartPlugin):
         query_result = None
         # the aggregates hold no rows to apply ignore_value_list to
         if not group and not group2 and not ignore_value_list:
+            # the database plugin knows 'last_before' by its old name
             native_result = self._db_plugin._native_cagg_single(
-                func, ts_start, ts_end, database_item.property.path, executor=self._fetchall
+                'next' if func == 'last_before' else func,
+                ts_start,
+                ts_end,
+                database_item.property.path,
+                executor=self._fetchall,
             )
             if native_result is not None:
                 query_result = [(ts_end, native_result[0])]
@@ -3122,7 +3130,7 @@ class DatabaseAddOn(SmartPlugin):
             'sum_avg': 'MIN(time) AS time, SUM(value) as value FROM (SELECT MIN(time) AS time, ROUND(CAST(AVG(val_num * duration) / NULLIF(AVG(duration), 0) AS DECIMAL(30,10)), 1) as value ',
             'sum_min_neg': 'MIN(time) AS time, SUM(value) as value FROM (SELECT MIN(time) AS time, CASE WHEN min(val_num) < 0 THEN ROUND(CAST(MIN(val_num) AS DECIMAL(30,10)), 1) ELSE 0 END as value ',
             'diff_max': 'time, value1 - LAG(value1) OVER (ORDER BY time) AS value FROM (SELECT MIN(time) AS time, ROUND(CAST(MAX(val_num) AS DECIMAL(30,10)), 1) as value1 ',
-            'next': 'time, val_num as value ',
+            'last_before': 'time, val_num as value ',
             'raw': 'time, val_num as value ',
             'first': 'time, val_num as value ',
             'last': 'time, val_num as value ',
@@ -3144,17 +3152,17 @@ class DatabaseAddOn(SmartPlugin):
             'sum_max': 'ORDER BY time ASC ',
             'sum_min_neg': 'ORDER BY time ASC ',
             'diff_max': 'ORDER BY time ASC ',
-            'next': 'ORDER BY time DESC ',
+            'last_before': 'ORDER BY time DESC ',
             'raw': 'ORDER BY time ASC ',
             'first': 'ORDER BY time ASC ',
             'last': 'ORDER BY time DESC ',
         }
 
-        _limit = {'next': 'LIMIT 1 ', 'first': 'LIMIT 1 ', 'last': 'LIMIT 1 '}
+        _limit = {'last_before': 'LIMIT 1 ', 'first': 'LIMIT 1 ', 'last': 'LIMIT 1 '}
 
         _where = (
             'item_id = :item_id AND time <= :ts_end '
-            if func == 'next'
+            if func == 'last_before'
             else 'item_id = :item_id AND time BETWEEN :ts_start AND :ts_end '
         )
 
@@ -3225,7 +3233,7 @@ class DatabaseAddOn(SmartPlugin):
 
         # set params
         params = {'item_id': item_id, 'ts_start': ts_start, 'ts_end': ts_end}
-        if func == 'next':
+        if func == 'last_before':
             params.pop('ts_start', None)
 
         # assemble query
@@ -3599,7 +3607,8 @@ ALLOWED_QUERY_FUNCS = [
     'sum_avg',
     'sum_min_neg',
     'diff_max',
-    'next',
+    'last_before',
+    'next',  # alias of 'last_before'
     'raw',
     'first',
     'last',
