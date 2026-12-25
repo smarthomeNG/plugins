@@ -242,6 +242,20 @@ class TestPeriodChange(TestDatabaseBase):
 
         self.assertEqual(15, added())
 
+    def test_items_of_the_oldest_entry_are_recalculated_daily_and_leave_changes_alone(self):
+        maximum = self.item('main.maxage', 'minmax_heute_max')
+        oldest = [
+            self.item('main.maxage_sum', 'general_oldest_value'),
+            self.item('main.maxage_avg', 'general_oldest_log'),
+        ]
+
+        self.log(0.2, 80)
+        self.change(80)  # an item without a timeframe among those updated on change raised a KeyError
+
+        self.assertEqual(80, maximum())
+        for item in oldest:
+            self.assertIn(item, self.addon._ondemand_daily_items())
+
     def test_changes_leave_a_suspended_item_alone(self):
         maximum = self.item('main.maxage', 'minmax_heute_max', 9)
         consumption = self.item('main.maxage_sum', 'verbrauch_heute', 30)
