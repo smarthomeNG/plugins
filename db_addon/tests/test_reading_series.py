@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""db_addon's consumption and meter reading series, on sqlite, with ``SHNG_TEST_MARIADB_PORT`` set on MariaDB
+and with ``SHNG_TEST_TIMESCALE_DSN`` set on PostgreSQL.
+
+The value of each period is compared with the query for that period alone.
+"""
+
+import datetime
+import os
+import unittest
+from unittest import mock
+
+from plugins.database.tests.base import TestDatabaseBase
+from plugins.database.tests.test_timescale_native_live import TimescaleLiveTestBase
+from plugins.db_addon.tests.base import addon_for
+
+DAY_MS = 86_400_000
+
+
+class ReadingSeriesCases:
+    """A meter read at noon, rising by day, with days without reading, a NULL reading and a zero."""
+
+    #: days ago -> reading; the first one is 20 days ago
+    READINGS = {20: 3, 19: 5, 18: 8, 15: 20, 14: 21, 12: None, 11: 40, 10: 0, 9: 4, 5: 30.257, 4: 31, 1: 50, 0: 52}
+
+    def fill(self, database):
+        self.item = self.sh.items.return_item('main.num')
+        item_id = self.create_item(database, 'main.num')
+        today = database.shtime.now().replace(hour=12, minute=0, second=0, microsecond=0)
+        for days_ago, value in self.READINGS.items():
+            time = int((today - datetime.timedelta(days=days_ago)).timestamp() * 1000)
+            database.insertLog(item_id, time=time, duration=DAY_MS, val=value, it='num')
+        self.addon = addon_for(self, database)
+
+    def single_verbrauch(self, timeframe, i, ignore):
+        params = {'database_item': self.item, 'timeframe': timeframe, 'start': i + 1, 'end': i}
+        value = self.addon._handle_verbrauch({**params, 'ignore_value_list': ignore})
+        return [self.addon._get_start_end_as_timestamp(timeframe, i + 1, i)[1], value]
+
+    def single_zaehlerstand(self, timeframe, i, ignore):
+        params = {'database_item': self.item, 'timeframe': timeframe, 'start': i, 'end': i}
+        value = self.addon._handle_zaehlerstand({**params, 'ignore_value_list': ignore})
+        return [self.addon._get_start_end_as_timestamp(timeframe, i, i)[0], value]
+
+    def assert_series_match_single_queries(self):
+        for timeframe, count in (('day', 25), ('week', 5), ('month', 3)):
+            for ignore in (None, ['!= 0']):
+                params = {
+                    'database_item': self.item,
+                    'timeframe': timeframe,
+                    'start': count,
+                    'ignore_value_list': ignore,
+                }
+                periods = range(count, 0, -1)
+                with self.subTest(series='verbrauch', timeframe=timeframe, ignore=ignore):
+                    expected = [self.single_verbrauch(timeframe, i, ignore) for i in periods]
+                    self.assertEqual(expected, self.addon._handle_verbrauch_serie(dict(params)))
+                with self.subTest(series='zaehlerstand', timeframe=timeframe, ignore=ignore):
+                    expected = [self.single_zaehlerstand(timeframe, i, ignore) for i in periods]
+                    self.assertEqual(expected, self.addon._handle_zaehlerstand_serie(dict(params)))
+
+    def test_values_are_those_of_the_single_queries(self):
+        self.assert_series_match_single_queries()
+
+    def test_values_are_those_of_the_single_queries_with_use_oldest_entry(self):
+        self.addon.use_oldest_entry = True
+        self.assert_series_match_single_queries()
+
+    def test_series_ends_with_the_last_completed_period(self):
+        params = {'database_item': self.item, 'timeframe': 'day', 'start': 5}
+        series = self.addon._handle_verbrauch_serie(dict(params))
+        midnight = self.addon._get_start_end_as_timestamp('day', 0, 0)[0]
+        self.assertEqual(5, len(series))
+        self.assertEqual([midnight, 19], series[-1])
+
+    def test_a_series_takes_one_data_query(self):
+        for handler in (self.addon._handle_verbrauch_serie, self.addon._handle_zaehlerstand_serie):
+            with self.subTest(handler=handler.__name__):
+                params = {'database_item': self.item, 'timeframe': 'day', 'start': 30}
+                handler(dict(params))  # fills the caches for item id and oldest entry
+                with mock.patch.object(self.addon._db, 'fetchall', wraps=self.addon._db.fetchall) as fetchall:
+                    handler(dict(params))
+                self.assertEqual(1, fetchall.call_count)
+
+    def test_series_is_not_set_on_query_error(self):
+        params = {'database_item': self.item, 'timeframe': 'day', 'start': 5}
+        self.addon._handle_verbrauch_serie(dict(params))
+        with mock.patch.object(self.addon, '_fetchall', return_value=None):
+            self.assertIsNone(self.addon._handle_verbrauch_serie(dict(params)))
+            self.assertIsNone(self.addon._handle_zaehlerstand_serie(dict(params)))
+
+    def test_item_with_continuous_aggregate_is_queried_period_by_period(self):
+        params = {'database_item': self.item, 'timeframe': 'day', 'start': 5}
+        expected = self.addon._handle_verbrauch_serie(dict(params))
+        with (
+            mock.patch.object(self.addon._db_plugin, '_native_cagg_view', return_value='log_cagg'),
+            mock.patch.object(self.addon, '_handle_verbrauch', wraps=self.addon._handle_verbrauch) as single,
+        ):
+            self.assertEqual(expected, self.addon._handle_verbrauch_serie(dict(params)))
+        self.assertEqual(5, single.call_count)
+
+
+class TestReadingSeriesSqlite(ReadingSeriesCases, TestDatabaseBase):
+    def setUp(self):
+        self.fill(self.plugin())
+
+
+class TestReadingSeriesPostgres(ReadingSeriesCases, TimescaleLiveTestBase):
+    def setUp(self):
+        super().setUp()
+        self.fill(self.native_plugin())
+
+
+@unittest.skipUnless(os.environ.get('SHNG_TEST_MARIADB_PORT'), 'SHNG_TEST_MARIADB_PORT not set')
+class TestReadingSeriesMariaDB(ReadingSeriesCases, TestDatabaseBase):
+    """Against a server on localhost with user root without password, in the database db_addon_test (dropped!)."""
+
+    def setUp(self):
+        import pymysql
+
+        connect = {'host': '127.0.0.1', 'port': int(os.environ['SHNG_TEST_MARIADB_PORT']), 'user': 'root'}
+        with pymysql.connect(**connect) as server, server.cursor() as cursor:
+            cursor.execute('DROP DATABASE IF EXISTS db_addon_test')
+            cursor.execute('CREATE DATABASE db_addon_test')
+        self.fill(self.plugin(driver='pymysql', connect={**connect, 'database': 'db_addon_test'}))

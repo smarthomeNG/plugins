@@ -1892,23 +1892,51 @@ class DatabaseAddOn(SmartPlugin):
 
         return consumption
 
-    def _handle_verbrauch_serie(self, query_params: dict) -> list:
-        """Ermittlung einer Serie von Verbräuchen in einem Zeitraum für x Zeiträume"""
+    def _handle_verbrauch_serie(self, query_params: dict) -> Union[list, None]:
+        """Ermittlung einer Serie von Verbräuchen der letzten x abgeschlossenen Zeiträume, None bei Fehlern"""
 
-        series = []
         database_item = query_params['database_item']
         timeframe = query_params['timeframe']
         start = query_params['start']
+        ignore_value_list = query_params.get('ignore_value_list')
+        periods = range(start, 0, -1)
 
-        for i in range(start, 1, -1):
-            value = self._handle_verbrauch(
-                {'database_item': database_item, 'timeframe': timeframe, 'start': i + 1, 'end': i}
-            )
-            # ToDo: check ts_start, ts_end
-            ts_start, ts_end = self._get_start_end_as_timestamp(timeframe=timeframe, start=(i + 1), end=i)
-            if self.debug_log.prepare:
-                self.logger.debug(f'{ts_start=}, {ts_end=}')
-            series.append([ts_end, value])
+        # periods whose raw data native retention dropped come from the continuous aggregate, one by one
+        if self._db_plugin._native_cagg_view(database_item) is not None:
+            series = []
+            for i in periods:
+                value = self._handle_verbrauch(
+                    {
+                        'database_item': database_item,
+                        'timeframe': timeframe,
+                        'start': i + 1,
+                        'end': i,
+                        'ignore_value_list': ignore_value_list,
+                    }
+                )
+                series.append([self._get_start_end_as_timestamp(timeframe, i + 1, i)[1], value])
+            return series
+
+        begin = {k: self._get_start_end_as_timestamp(timeframe, k, k)[0] for k in range(start + 2)}
+        readings = self._query_readings(database_item, [begin[k] for k in range(start + 1)], ignore_value_list)
+        if readings is None:
+            return None
+        oldest = self._get_oldest_data(database_item)
+
+        series = []
+        for i in periods:
+            value = None
+            if self._is_covered(oldest, begin[i], begin[i - 1]):
+                logged, reading = readings.get(begin[i - 1], (None, None))
+                # without a reading within the period nothing was consumed
+                value_end = reading if reading is not None and logged >= begin[i] else 0
+                value = value_end
+                if value_end:
+                    value_start = 0
+                    if self._is_covered(oldest, begin[i + 1], begin[i]):
+                        value_start = readings.get(begin[i], (None, None))[1] or 0
+                    value = self._round_reading(value_end - value_start)
+            series.append([begin[i - 1], value])
 
         return series
 
@@ -1944,22 +1972,96 @@ class DatabaseAddOn(SmartPlugin):
 
         return last_value
 
-    def _handle_zaehlerstand_serie(self, query_params: dict) -> list:
-        """Ermittlung einer Serie von Zählerständen zum Ende eines Zeitraumes für x Zeiträume"""
+    def _handle_zaehlerstand_serie(self, query_params: dict) -> Union[list, None]:
+        """Ermittlung der Zählerstände zum Ende der letzten x abgeschlossenen Zeiträume, None bei Fehlern"""
 
-        series = []
         database_item = query_params['database_item']
         timeframe = query_params['timeframe']
         start = query_params['start']
+        ignore_value_list = query_params.get('ignore_value_list')
+        periods = range(start, 0, -1)
 
-        for i in range(start, 1, -1):
-            value = self._handle_zaehlerstand(
-                {'database_item': database_item, 'timeframe': timeframe, 'start': i, 'end': i}
-            )
-            ts_start = self._get_start_end_as_timestamp(timeframe, i, i)[0]
-            series.append([ts_start, value])
+        # periods whose raw data native retention dropped come from the continuous aggregate, one by one
+        if self._db_plugin._native_cagg_view(database_item) is not None:
+            series = []
+            for i in periods:
+                value = self._handle_zaehlerstand(
+                    {
+                        'database_item': database_item,
+                        'timeframe': timeframe,
+                        'start': i,
+                        'end': i,
+                        'ignore_value_list': ignore_value_list,
+                    }
+                )
+                series.append([self._get_start_end_as_timestamp(timeframe, i, i)[0], value])
+            return series
+
+        begin = {k: self._get_start_end_as_timestamp(timeframe, k, k)[0] for k in range(start + 1)}
+        readings = self._query_readings(database_item, [begin[k] for k in range(start)], ignore_value_list)
+        if readings is None:
+            return None
+        oldest = self._get_oldest_data(database_item)
+
+        series = []
+        for i in periods:
+            value = 0
+            if self._is_covered(oldest, begin[i], begin[i - 1]):
+                value = self._round_reading(readings.get(begin[i - 1], (None, None))[1] or 0)
+            series.append([begin[i], value])
 
         return series
+
+    def _query_readings(
+        self, database_item: Item, boundaries: list, ignore_value_list: list = None
+    ) -> Union[dict, None]:
+        """
+        Read the latest log entry up to each of *boundaries* with a single query
+
+        :param database_item: item whose log is read
+        :param boundaries: timestamps in milliseconds
+        :param ignore_value_list: list of comparison operators for val_num, which will be applied during query
+        :return: {boundary: (time, value)} for the boundaries which have an entry, None on errors
+        """
+        item_id = self._get_itemid(database_item)
+        if not item_id:
+            self.logger.error(f'DB ItemId for item={database_item.property.path} not found. Query cancelled.')
+            return None
+        if self._db_plugin._buffer_mgr.pending_count(database_item):
+            self._db_plugin._dump(items=[database_item])
+
+        where = 'item_id = :item_id'
+        for entry in ignore_value_list or []:
+            where = f'{where} AND val_num {entry.strip()}'
+
+        # each branch is one descending seek in the index on (item_id, time); sqlite allows ORDER BY and
+        # LIMIT within a UNION only inside a subquery
+        branch = (
+            '(SELECT {n} AS n, time, val_num FROM log WHERE {where} AND time <= :ts_{n} ORDER BY time DESC LIMIT 1)'
+        )
+        if self.db_driver.lower() == 'sqlite3':
+            branch = f'SELECT * FROM {branch} AS reading_{{n}}'
+        query = ' UNION ALL '.join(branch.format(n=n, where=where) for n in range(len(boundaries)))
+        params = {'item_id': item_id, **{f'ts_{n}': ts for n, ts in enumerate(boundaries)}}
+
+        rows = self._fetchall(query, params)
+        if rows is None:
+            return None
+        readings = {}
+        for n, logged, value in rows:
+            if value is not None:
+                value = round(float(value), 2)
+            readings[boundaries[int(n)]] = (logged, value)
+        return readings
+
+    def _is_covered(self, oldest: Union[int, None], ts_start: int, ts_end: int) -> bool:
+        """True if a query from *ts_start* to *ts_end* is answered for an item with data since *oldest*"""
+        return oldest is not None and ts_end >= oldest and (ts_start >= oldest or self.use_oldest_entry)
+
+    @staticmethod
+    def _round_reading(value: Union[int, float]) -> Union[int, float]:
+        """*value* with two decimals, as int if it is a whole number"""
+        return int(value) if float(value).is_integer() else round(value, 2)
 
     def _handle_temp_sums(
         self,
@@ -3411,7 +3513,7 @@ class DatabaseAddOn(SmartPlugin):
             # holding it would deadlock against itself.
             cur = self._db.cursor()
 
-        query_readable = re.sub(r':([a-z_]+)', r'{\1}', query).format(**params)
+        query_readable = re.sub(r':([a-z_][a-z0-9_]*)', r'{\1}', query).format(**params)
 
         # do commit to get latest data during fetch
         self._db.commit()
