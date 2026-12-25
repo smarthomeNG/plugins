@@ -6,6 +6,7 @@ plugin_translations:
     'weekly':    {'de': 'wöchentlich', 'en': '='}
     'monthly':   {'de': 'monatlich', 'en': '='}
     'yearly':    {'de': 'jährlich', 'en': '='}
+    'onchange':  {'de': 'bei Änderung', 'en': 'on change'}
 
     # Alternative format for translations of longer texts:
     'Hier kommt der Inhalt des Webinterfaces hin.':

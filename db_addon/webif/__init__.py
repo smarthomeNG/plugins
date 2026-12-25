@@ -90,8 +90,17 @@ class WebInterface(SmartPluginWebIf):
             plugin_version=self.plugin.get_version(),
             plugin_info=self.plugin.get_info(),
             maintenance=True if self.plugin.log_level < 20 else False,
-            paused=not (self.plugin.alive),
         )
+
+    @staticmethod
+    def _display_value(value) -> str:
+        """*value* as the item table shows it: numbers with up to two decimals, a long text cut off"""
+        if isinstance(value, float):
+            value = round(value, 2)
+            if value.is_integer():
+                value = int(value)
+        text = json.dumps(value, default=str) if isinstance(value, (list, dict)) else str(value)
+        return text if len(text) <= 40 else f'{text[:37]} ...'
 
     @cherrypy.expose
     def get_data_html(self, dataSet=None):
@@ -110,7 +119,7 @@ class WebInterface(SmartPluginWebIf):
             data['items'] = {}
             for item in self.plugin.get_item_list('db_addon', 'function'):
                 data['items'][item.property.path] = {}
-                data['items'][item.property.path]['value'] = item.property.value
+                data['items'][item.property.path]['value'] = self._display_value(item.property.value)
                 data['items'][item.property.path]['last_update'] = item.property.last_update.strftime(
                     '%d.%m.%Y %H:%M:%S'
                 )

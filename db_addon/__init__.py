@@ -3301,6 +3301,9 @@ class DatabaseAddOn(SmartPlugin):
         database_item = self.get_item_config(item).get('database_item')
 
         if database_item is not None:
+            # also the oldest entries, the log may have been cleaned up
+            self.item_cache.pop(database_item, None)
+
             for timeframe in self.previous_values:
                 for cached_item in self.previous_values[timeframe]:
                     if cached_item == database_item:
