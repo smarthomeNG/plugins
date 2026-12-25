@@ -848,7 +848,7 @@ class DatabaseAddOn(SmartPlugin):
                     f'update_item was called with item {item.property.path} from caller {caller}, source {source} and dest {dest}'
                 )
                 if self.get_iattr_value(item.conf, 'db_addon_admin') == 'recalc_all':
-                    self.execute_all_items()
+                    self.execute_items(option='all')
                     item(False, self.get_fullname())
                 elif self.get_iattr_value(item.conf, 'db_addon_admin') == 'clean_cache_values':
                     self._init_cache_dicts()
