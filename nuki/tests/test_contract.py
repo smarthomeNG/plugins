@@ -153,6 +153,64 @@ class TestNukiContract(base.BasePluginContractTest, with_yaml.YamlPluginContract
         self.assertNotIn('nuki/1/state', self.plugin._subscribed_topics)
         self.assertTrue(any('MQTT' in message and 'nuki/1/state' in message for message in logs.output))
 
+    def test_mqtt_battery_logs_include_plugin_name_and_payload(self):
+        self.plugin.logger = logging.getLogger('test.nuki.logs')
+        critical = self._make_item('nuki.critical', {'nuki_id': '1', 'nuki_trigger': 'mqtt_battery_critical'})
+        charge = self._make_item('nuki.charge', {'nuki_id': '1', 'nuki_trigger': 'mqtt_battery_charge_state'})
+        self.plugin.parse_item(critical)
+        self.plugin.parse_item(charge)
+
+        with self.assertLogs('test.nuki.logs', level='DEBUG') as logs:
+            self.plugin.on_change('nuki/1/batteryCritical', True)
+            self.plugin.on_change('nuki/1/batteryChargeState', 85)
+
+        messages = [record.getMessage() for record in logs.records]
+        self.assertTrue(all(message.startswith("Plugin 'nuki': ") for message in messages))
+        self.assertIn("Plugin 'nuki': Setting battery critical via mqtt True", messages)
+        self.assertIn("Plugin 'nuki': Setting battery charge state via mqtt 85", messages)
+        self.assertTrue(critical())
+        self.assertEqual(charge(), 85)
+
+    def test_paired_nuki_debug_logs_include_plugin_name(self):
+        self.plugin.logger = logging.getLogger('test.nuki.logs')
+        response = [{'nukiId': 1, 'name': 'Front door'}]
+        with (
+            patch.object(nuki, 'paired_nukis', []),
+            patch.object(self.plugin, '_api_call', return_value=response),
+            self.assertLogs('test.nuki.logs', level='DEBUG') as logs,
+        ):
+            self.plugin._get_paired_nukis()
+            self.assertEqual(self.plugin.get_paired_nukis(), [1])
+
+        self.assertTrue(all(record.getMessage().startswith("Plugin 'nuki': ") for record in logs.records))
+
+    def test_web_interface_missing_parameters_log_plugin_name(self):
+        self.plugin.logger = logging.getLogger('test.nuki.logs')
+        webif = object.__new__(nuki.WebInterface)
+        webif.plugin = self.plugin
+
+        with self.assertLogs('test.nuki.logs', level='ERROR') as logs:
+            webif.triggerAction(None, '1')
+            webif.triggerAction('nuki.action', None)
+
+        self.assertTrue(all(record.getMessage().startswith("Plugin 'nuki': ") for record in logs.records))
+        self.assertIn('Path parameter is missing', logs.records[0].getMessage())
+        self.assertIn('Value parameter is missing', logs.records[1].getMessage())
+
+    def test_web_service_logs_include_plugin_name(self):
+        self.plugin.logger = logging.getLogger('test.nuki.logs')
+        webservice = nuki.NukiWebServiceInterface('', self.plugin)
+        request = Mock(json={'nukiId': 1, 'stateName': 'locked'})
+
+        with patch.object(nuki.cherrypy, 'request', request), self.assertLogs('test.nuki.logs', level='DEBUG') as logs:
+            webservice.index()
+            request.json = {}
+            webservice.index()
+
+        self.assertEqual(len(logs.records), 4)
+        self.assertTrue(all(record.getMessage().startswith("Plugin 'nuki': ") for record in logs.records))
+        self.assertIn('Error parsing nuki response', logs.records[-1].getMessage())
+
     def test_start_survives_callback_registration_timeout(self):
         self.plugin._mode = 2
         self.plugin._nuki_lock = nuki.threading.Lock()
@@ -174,6 +232,7 @@ class TestNukiContract(base.BasePluginContractTest, with_yaml.YamlPluginContract
         self.assertFalse(self.plugin._nuki_lock.locked())
         self.assertTrue(any('timeout' in message for message in logs.output))
         self.assertTrue(any('callback' in message.lower() for message in logs.output))
+        self.assertTrue(all(record.getMessage().startswith("Plugin 'nuki': ") for record in logs.records))
 
     def test_clear_callbacks_survives_removal_timeout(self):
         self.plugin._mode = 2

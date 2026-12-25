@@ -216,7 +216,11 @@ class Nuki(MqttPlugin):
                     continue
                 if self._subscriptions_started:
                     if self.mod_mqtt is None:
-                        self.logger.error("Cannot unsubscribe from MQTT topic '%s': MQTT module is unavailable", topic)
+                        self.logger.error(
+                            "Plugin '%s': Cannot unsubscribe from MQTT topic '%s': MQTT module is unavailable",
+                            self.get_shortname(),
+                            topic,
+                        )
                     else:
                         self.mod_mqtt.unsubscribe_topic(
                             self.get_shortname() + '-' + str(subscription['current']), topic
@@ -273,7 +277,9 @@ class Nuki(MqttPlugin):
         :param topic: MQTT topic taken from item, e.g. 'mower/status'
         :param payload: Payload received via MQTT
         """
-        self.logger.debug('on_change: called with topic "%s" and payload "%s"' % (topic, payload))
+        self.logger.debug(
+            'Plugin \'%s\': on_change: called with topic "%s" and payload "%s"', self.get_shortname(), topic, payload
+        )
         if payload is not None:
             for item, nuki_id in self.get_door_items().items():
                 if self.get_iattr_value(item.conf, 'nuki_trigger') == 'mqtt_mode' and topic == 'nuki/%s/mode' % nuki_id:
@@ -290,7 +296,7 @@ class Nuki(MqttPlugin):
                     and topic == 'nuki/%s/batteryCritical' % nuki_id
                 ):
                     self.logger.debug(
-                        "Plugin '%s': Setting battery critical via mqtt %s" % (payload, self.get_shortname())
+                        "Plugin '%s': Setting battery critical via mqtt %s", self.get_shortname(), payload
                     )
                     item(payload)
                 elif (
@@ -298,7 +304,7 @@ class Nuki(MqttPlugin):
                     and topic == 'nuki/%s/batteryChargeState' % nuki_id
                 ):
                     self.logger.debug(
-                        "Plugin '%s': Setting battery charge state via mqtt %s" % (payload, self.get_shortname())
+                        "Plugin '%s': Setting battery charge state via mqtt %s", self.get_shortname(), payload
                     )
                     item(payload)
 
@@ -376,7 +382,7 @@ class Nuki(MqttPlugin):
                     pluginname=self.get_shortname(), name=nuki['name'], id=nuki['nukiId']
                 )
             )
-            self.logger.debug(paired_nukis)
+            self.logger.debug("Plugin '%s': %s", self.get_shortname(), paired_nukis)
 
     def _clear_callbacks(self):
         callbacks = self._api_call(self._base_url, endpoint='callback/list', token=self._token)
@@ -507,7 +513,7 @@ class Nuki(MqttPlugin):
                 )
                 return json.loads(response.text)
             except Exception as ex:
-                self.logger.error(ex)
+                self.logger.error("Plugin '%s': %s", self.get_shortname(), ex)
             finally:
                 self._nuki_lock.release()
                 self.logger.debug("Plugin '{}': Lock removed.".format(self.get_shortname()))
