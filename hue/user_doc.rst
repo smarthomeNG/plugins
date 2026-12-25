@@ -292,13 +292,13 @@ Verwendung
 Das Plugin stellt zwei Funktionen bereit, die interaktiv über die Shell oder aus einer Logik heraus
 aufgerufen werden:
 
-**authorizeuser(hue_bridge_id='0')**
+**authorizeuser(hueBridgeId='0')**
     Autorisiert den in **hue_user** konfigurierten Benutzer an der angegebenen Bridge. Der
     Link-Button auf der Bridge muss vorher gedrückt werden::
 
         sh.plugins.hue.authorizeuser('0')
 
-**get_config(hue_bridge_id='0')**
+**get_config(hueBridgeId='0')**
     Schreibt die auf der Bridge gespeicherten Szenen und Gruppen in den Log (Level warning) und
     gibt die Gruppen der angegebenen Bridge zurück::
 

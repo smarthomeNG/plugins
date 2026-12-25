@@ -56,11 +56,12 @@ XY = namedtuple('XY', ['x', 'y'])
 
 
 class HUE(SmartPlugin):
-    PLUGIN_VERSION = '2.0.0'
+    PLUGIN_VERSION = '2.1.0'
+    ALLOW_MULTIINSTANCE = False
 
     def __init__(
         self,
-        smarthome,
+        sh,
         hue_ip='',
         hue_user='',
         hue_port='80',
@@ -945,7 +946,7 @@ class HUE(SmartPlugin):
                                                 self._listenGroupItems[returnItem](value, 'HUE')
                                     else:
                                         # bei allen anderen kann zurückgeschrieben werden
-                                        self._listenLampItems[returnItem](value, 'HUE')
+                                        self._listenGroupItems[returnItem](value, 'HUE')
             self._hueLock.release()
             numberBridgeId = numberBridgeId + 1
 
@@ -989,9 +990,9 @@ class HUE(SmartPlugin):
         # hier eine interaktive routing für di ecli, um den user herauszubekommen,
         # mit dem die szenen gesetzt worden sind, um ihn dann als user für das plugin einzusetzen
         # und jetzt alle szenen
-        returnValues = self._get_webcontent(hueBridgeId, '/scenes')
+        returnValues = self._get_web_content(hueBridgeId, '/scenes')
         self.logger.warning('get_config: Scenes {0}'.format(returnValues))
-        returnValues = self._get_webcontent(hueBridgeId, '/groups')
+        returnValues = self._get_web_content(hueBridgeId, '/groups')
         self.logger.warning('get_config: Groups {0}'.format(returnValues))
         return returnValues
 
@@ -1000,11 +1001,12 @@ class HUE(SmartPlugin):
         con = http.client.HTTPConnection(self._hue_ip[int(hueBridgeId)])
         con.request('POST', '/api', data)
         resp = con.getresponse()
+        body = resp.read()
         con.close()
         if resp.status != 200:
             self.logger.error('authorize: Authenticate request failed')
             return 'Authenticate request failed'
-        resp = resp.read().decode('utf-8')
+        resp = body.decode('utf-8')
         self.logger.debug(resp)
         resp = json.loads(resp)
         self.logger.debug(resp)

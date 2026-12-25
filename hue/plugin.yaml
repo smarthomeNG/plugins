@@ -12,10 +12,11 @@ plugin:
 #    documentation: https://github.com/smarthomeNG/plugins/blob/develop/mqtt/README.md        # url of documentation (wiki) page
     support: https://knx-user-forum.de/forum/supportforen/smarthome-py/41379-philips-hue-plugin-neu-v1-0-released
 
-    version: 2.0.0                 # Plugin version
+    version: 2.1.0                 # Plugin version
     sh_minversion: '1.4'             # minimum shNG version to use this plugin
 #    sh_maxversion:                 # maximum shNG version to use this plugin (leave empty if latest)
     multi_instance: False
+    restartable: False
     classname: HUE                  # class containing the plugin
 
 parameters:
@@ -30,7 +31,7 @@ parameters:
 
     hue_port:
         type: list(int)
-        default: 80
+        default: [80]
         valid_min: 0
         description:
             de: 'Port für die the Philips HUE Bridge'
@@ -63,48 +64,113 @@ parameters:
         default: 0.4
         valid_min: 0
         description:
-            de: 'Zeitraum zwischen den den Checks der Leuchten durch die HUE Bridge selbst'
-            en: 'Time in seconds how fast check states of the lamps are changed through the bridge itself'
+            de: 'Zeit in Sekunden, die eine Lampe für den Übergang zu einem neu gesetzten Wert benötigt, wenn am Item kein hue_transitionTime gesetzt ist'
+            en: 'Time in seconds a lamp takes to transition to a newly set value if hue_transitionTime is not set on the item'
 
 item_attributes:
 # Definition of item attributes defined by this plugin
 
     hue_listen:
         type: str
+        description:
+            de: 'Name des Statuswerts, der von der Lampe oder der Bridge gelesen und in das Item geschrieben wird, z.B. on, bri, hue, sat, ct, reachable oder errorstatus'
+            en: 'Name of the status value that is read from the lamp or the bridge and written to the item, e.g. on, bri, hue, sat, ct, reachable or errorstatus'
 
     hue_send:
         type: str
+        description:
+            de: 'Name des Werts, der bei Änderung des Items an die Lampe gesendet wird, z.B. on, bri, hue, sat, ct, col_r, col_g oder col_b. Mit scene wird die Szene der Bridge aktiviert, deren Name im Item steht'
+            en: 'Name of the value that is sent to the lamp when the item changes, e.g. on, bri, hue, sat, ct, col_r, col_g or col_b. With scene, the scene of the bridge named in the item is activated'
 
     hue_lamp_id:
         type: num
+        description:
+            de: 'Nummer der Lampe auf der Bridge (beginnend bei 1). Kann auch an einem übergeordneten Item gesetzt werden. Für Lampen-Items erforderlich'
+            en: 'Number of the lamp on the bridge (starting at 1). Can also be set on a parent item. Required for lamp items'
 
     hue_lamp_type:
         type: num
+        description:
+            de: 'Lampentyp für die Farbraumberechnung von col_r, col_g und col_b: 0 = Hue Bulb, 1 = LivingColors Bloom, Aura und Iris. Kann auch an einem übergeordneten Item gesetzt werden. Ohne Angabe gilt 0'
+            en: 'Lamp type for the color space calculation of col_r, col_g and col_b: 0 = Hue bulb, 1 = LivingColors Bloom, Aura and Iris. Can also be set on a parent item. If not set, 0 applies'
 
     hue_bridge_id:
         type: num
+        description:
+            de: 'Nummer der Bridge (beginnend bei 0) entsprechend der Position in den Listen hue_ip, hue_port und hue_user. Kann auch an einem übergeordneten Item gesetzt werden. Ohne Angabe gilt 0'
+            en: 'Number of the bridge (starting at 0), matching the position in the lists hue_ip, hue_port and hue_user. Can also be set on a parent item. If not set, 0 applies'
 
     hue_listen_group:
         type: str
+        description:
+            de: 'Name des Statuswerts, der von der Gruppe gelesen und in das Item geschrieben wird, z.B. on, bri, hue, sat oder ct'
+            en: 'Name of the status value that is read from the group and written to the item, e.g. on, bri, hue, sat or ct'
 
     hue_send_group:
         type: str
+        description:
+            de: 'Name des Werts, der bei Änderung des Items an die Gruppe gesendet wird, z.B. on, bri, hue, sat oder ct'
+            en: 'Name of the value that is sent to the group when the item changes, e.g. on, bri, hue, sat or ct'
 
     hue_group_id:
         type: num
+        description:
+            de: 'Nummer der Gruppe auf der Bridge (beginnend bei 1). Kann auch an einem übergeordneten Item gesetzt werden. Ohne Angabe gilt 1'
+            en: 'Number of the group on the bridge (starting at 1). Can also be set on a parent item. If not set, 1 applies'
 
     hue_transitionTime:
         type: num
         description:
-            de: 'Zeit in Zehntelsekunden, die die Lampe für den Übergang zu einem neu gesetzten Wert benötigt (Interpolation durch die Bridge selbst). Nur schreibbar. Ohne dieses Attribut gilt der Plugin-Parameter default_transitionTime.'
-            en: 'Time in tenths of a second the lamp takes to transition to a newly set value (interpolated by the bridge itself). Write-only. If not set, the default_transitionTime plugin parameter applies.'
+            de: 'Zeit in Sekunden, die die Lampe für den Übergang zu einem neu gesetzten Wert benötigt (Interpolation durch die Bridge selbst). Nur schreibbar. Ohne dieses Attribut gilt der Plugin-Parameter default_transitionTime.'
+            en: 'Time in seconds the lamp takes to transition to a newly set value (interpolated by the bridge itself). Write-only. If not set, the default_transitionTime plugin parameter applies.'
 
     hue_dim_max:
         type: num
+        description:
+            de: 'Maximalwert beim Dimmen des übergeordneten Items über KNX DPT3. Ohne dieses Attribut ist das DPT3-Dimmen nicht aktiv'
+            en: 'Maximum value when dimming the parent item via KNX DPT3. Without this attribute, DPT3 dimming is not active'
 
     hue_dim_step:
         type: num
+        description:
+            de: 'Schrittweite je Dimmschritt beim DPT3-Dimmen. Fehlt das Attribut bei gesetztem hue_dim_max, wird 25 verwendet und eine Warnung geloggt'
+            en: 'Step size per dimming step for DPT3 dimming. If missing while hue_dim_max is set, 25 is used and a warning is logged'
 
     hue_dim_time:
         type: num
+        description:
+            de: 'Zeit je Dimmschritt in Sekunden beim DPT3-Dimmen. Fehlt das Attribut bei gesetztem hue_dim_max, wird 1 verwendet und eine Warnung geloggt'
+            en: 'Time per dimming step in seconds for DPT3 dimming. If missing while hue_dim_max is set, 1 is used and a warning is logged'
 
+item_structs: NONE
+
+logic_parameters: NONE
+
+plugin_functions:
+# Definition of function interface of the plugin
+
+    authorizeuser:
+        type: foo
+        description:
+            de: 'Autorisiert den in hue_user konfigurierten Benutzer an der angegebenen Bridge. Der Link-Button auf der Bridge muss vorher gedrückt werden. Liefert die Antwort der Bridge oder bei einem Fehler einen Text'
+            en: 'Authorizes the user configured in hue_user on the given bridge. The link button on the bridge has to be pressed before. Returns the answer of the bridge, or a text in case of an error'
+        parameters:
+            hueBridgeId:
+                type: str
+                default: '0'
+                description:
+                    de: 'Nummer der Bridge (beginnend bei 0)'
+                    en: 'Number of the bridge (starting at 0)'
+
+    get_config:
+        type: dict
+        description:
+            de: 'Schreibt die auf der Bridge gespeicherten Szenen und Gruppen in den Log (Level warning) und gibt die Gruppen zurück'
+            en: 'Writes the scenes and groups stored on the bridge to the log (level warning) and returns the groups'
+        parameters:
+            hueBridgeId:
+                type: str
+                default: '0'
+                description:
+                    de: 'Nummer der Bridge (beginnend bei 0)'
+                    en: 'Number of the bridge (starting at 0)'
