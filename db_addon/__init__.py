@@ -855,12 +855,14 @@ class DatabaseAddOn(SmartPlugin):
                 self.logger.debug(
                     f'update_item was called with item {item.property.path} from caller {caller}, source {source} and dest {dest}'
                 )
-                if self.get_iattr_value(item.conf, 'db_addon_admin') == 'suspend':
+                function = self.get_iattr_value(item.conf, 'db_addon_admin')
+                if function == 'suspend':
                     self.suspend(bool(item()))
-                elif self.get_iattr_value(item.conf, 'db_addon_admin') == 'recalc_all':
+                # the others are triggered by True; a button sends False when it is released
+                elif function == 'recalc_all' and item():
                     self.execute_items(option='all')
                     item(False, self.get_fullname())
-                elif self.get_iattr_value(item.conf, 'db_addon_admin') == 'clean_cache_values':
+                elif function == 'clean_cache_values' and item():
                     self._init_cache_dicts()
                     item(False, self.get_fullname())
 

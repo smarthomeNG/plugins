@@ -388,13 +388,26 @@ class TestAdminItem(TestDatabaseBase):
         self.addon.alive = True
 
     def test_recalc_all_queues_all_items_and_resets_the_admin_item(self):
-        item = mock.MagicMock()
+        item = mock.MagicMock(return_value=True)
         item.conf = {'db_addon_admin': 'recalc_all'}
         due = get_item(self, 'main.num')
         with mock.patch.object(self.addon, '_all_items', return_value=[due]):
             self.addon.update_item(item, caller='test')
         self.assertIs(due, self.addon.item_queue.get_nowait())
-        item.assert_called_once_with(False, self.addon.get_fullname())
+        # read once, then set back once
+        self.assertEqual([mock.call(), mock.call(False, self.addon.get_fullname())], item.call_args_list)
+
+    def test_setting_an_admin_item_to_false_does_nothing(self):
+        due = get_item(self, 'main.num')
+        self.addon.current_values['day'] = {due: {'max': 1}}
+        with mock.patch.object(self.addon, '_all_items', return_value=[due]):
+            for function in ('recalc_all', 'clean_cache_values'):
+                item = mock.MagicMock(return_value=False)
+                item.conf = {'db_addon_admin': function}
+                self.addon.update_item(item, caller='test')
+
+        self.assertTrue(self.addon.item_queue.empty())
+        self.assertEqual({due: {'max': 1}}, self.addon.current_values['day'])
 
 
 class TestSuspend(TestDatabaseBase):
