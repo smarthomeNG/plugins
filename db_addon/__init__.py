@@ -3433,8 +3433,8 @@ class DatabaseAddOn(SmartPlugin):
             return
 
         # a value counts in every period it holds in, which GROUP BY cannot tell
-        if func == 'avg' and group and not group2:
-            return self._query_period_means(item_id, ts_start, ts_end, group, ignore_value_list)
+        if func in ('min', 'max', 'avg') and group and not group2:
+            return self._query_periods(func, item_id, ts_start, ts_end, group, ignore_value_list)
 
         # entries without a value, like data gaps, are no readings; 0 is one, unless ignored below
         # a mean would still weigh a gap with its duration
@@ -3515,11 +3515,18 @@ class DatabaseAddOn(SmartPlugin):
         first = self._period_starts(day)[group] + lengths[group]
         return self._datetime_to_timestamp(datetime.datetime.combine(first, datetime.datetime.min.time())) * 1000
 
-    def _query_period_means(
-        self, item_id: int, ts_start: int, ts_end: int, group: str, ignore_value_list: Union[list, None] = None
+    def _query_periods(
+        self,
+        func: str,
+        item_id: int,
+        ts_start: int,
+        ts_end: int,
+        group: str,
+        ignore_value_list: Union[list, None] = None,
     ) -> Union[list, None]:
         """
-        Mean of each period of *group* between *ts_start* and *ts_end*, a query per period joined by UNION ALL
+        *func* (min, max or avg) over each period of *group* between *ts_start* and *ts_end*, a query per period joined
+        by UNION ALL
 
         :return: rows (time, value) by time, value None for periods without a value; None on errors
         """
@@ -3538,9 +3545,12 @@ class DatabaseAddOn(SmartPlugin):
         branches = []
         for start, end in periods:
             start, end = int(start), int(end)
-            select = self._period_select('avg', start, end, ts_now)
-            where = self._period_where(item_id, start, end)
-            branches.append(f'SELECT {select}FROM log WHERE {where}{conditions}')
+            select = self._period_select(func, start, end, ts_now)
+            # a change as the next period begins belongs to that one
+            where = self._period_where(item_id, start, end - 1)
+            # the value held so far must still hold within the period, which also leaves out periods to come
+            holds = f'AND (time >= {start} OR time + COALESCE(duration, {ts_now} - time) > {start}) '
+            branches.append(f'SELECT {select}FROM log WHERE {where}{holds}{conditions}')
 
         rows = []
         # sqlite joins at most 500 queries

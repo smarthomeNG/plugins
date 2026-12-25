@@ -195,6 +195,34 @@ class QueryFunctionCases:
         self.assertEqual({3}, {value for _, value in result})
         self.assertEqual((self.midnight(0) - self.midnight(25)) // HOUR_MS, len(result))
 
+    def grouped(self, func, start, end, group='day'):
+        result = self.addon._query_item(
+            func=func, database_item=self.item, timeframe='day', start=start, end=end, group=group
+        )
+        return [value for _, value in result]
+
+    def test_grouped_minimum_and_maximum_count_a_value_in_every_period_it_holds_in(self):
+        self.database.deleteLog(self.item_id)
+        self.log(self.midnight(3), 60, 8)  # until yesterday noon
+        self.log(self.midnight(1) + 12 * HOUR_MS, 12, 2)
+
+        self.assertEqual([8, 8], self.grouped('max', 2, 1))
+        self.assertEqual([8, 2], self.grouped('min', 2, 1))
+
+    def test_a_change_as_a_period_begins_belongs_to_that_period(self):
+        self.database.deleteLog(self.item_id)
+        self.log(self.midnight(2), 24, 1)
+        self.log(self.midnight(1), 24, 9)
+
+        self.assertEqual([1, 9], self.grouped('max', 2, 1))
+
+    def test_grouped_maximum_has_no_value_for_periods_which_have_not_begun(self):
+        self.database.deleteLog(self.item_id)
+        self.log(self.midnight(1), None, 5)
+        hours_begun = (int(self.database.shtime.now().timestamp() * 1000) - self.midnight(0)) // HOUR_MS + 1
+
+        self.assertEqual([5] * hours_begun, self.grouped('max', 0, 0, 'hour'))
+
     def test_an_unchanged_value_is_minimum_maximum_and_mean(self):
         self.database.deleteLog(self.item_id)
         self.log(self.midnight(3), None, 21)  # no entry within yesterday
