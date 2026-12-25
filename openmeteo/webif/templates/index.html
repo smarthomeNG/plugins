@@ -1,0 +1,305 @@
+{% extends "base_plugin.html" %}
+
+{% set logo_frame = false %}
+
+<!-- set dataSet if you need specific data to be updated automatically. Also see init.py in plugin webif!-->
+{% set dataSet = 'items_info' %}
+
+<!-- set update_params if you need to provide additional parameters for the auto-update function-->
+{% set update_params = item_id %}
+
+<!-- auto-update every 10s -->
+{% set update_interval = 10000 %}
+
+<!-- no extra buttons or reload/close needed -->
+{% set buttons = true %}
+{% set reload_button = false %}
+{% set close_button = false %}
+{% set autorefresh_buttons = true %}
+
+{% set row_count = true %}
+{% set initial_update = true %}
+
+
+{% block pluginstyles %}
+<style>
+  table th.value {
+    width: 140px;
+  }
+  .shng_effect_highlight {
+    background-color: #FFFFE0;
+  }
+</style>
+{% endblock pluginstyles %}
+
+
+{% block pluginscripts %}
+<script>
+	// Tab aus URL-Parameter lesen
+	const urlParams = new URLSearchParams(window.location.search);
+	const activeTab = urlParams.get('tab') || '1';
+
+	// DataSet je nach Tab
+	const tabDataSets = {
+		'1': 'items_info',
+		'2': 'current_',
+		'3': 'forecast_info',
+		};
+
+	const currentDataSet = tabDataSets[activeTab] || 'items_info';
+
+    function handleUpdatedData(response, dataSet=null) {
+		if (dataSet === currentDataSet || dataSet === null) {
+			var objResponse = JSON.parse(response);
+			shngInsertText('data_age', objResponse['_last_fetch']);
+			shngInsertText('status', objResponse['_status']);
+			
+			for (let item in objResponse['items']) {
+				console.log("handleUpdatedData " + item + ": " + objResponse['items'][item]['value']);
+				
+				/*
+				* Parameters for shngInsertText:
+				*  0: mandatory, ID of the HTML element, e.g. the table cell
+				*  1: mandatory, Value to be written - taken from the objResponse dict
+				*  2: optional, If element of parameter 0 is in a (data)table, the ID of the table has to be put here
+				*  3: optional, If you want a visual highlight effect when a value changes, provide the duration in seconds.
+				*/
+				shngInsertText(item + '_value', objResponse['items'][item]['value'], 'itemtable', 5);
+				shngInsertText(item + '_last_update', objResponse['items'][item]['last_update'], 'itemtable', 5);
+				shngInsertText(item + '_last_change', objResponse['items'][item]['last_change'], 'itemtable', 5);
+			}
+			
+			// Redraw datatable after cell updates (wenn DataTables neu gezeichnet werden soll)
+			// $('#itemtable').DataTable().draw(false);
+		}
+    }
+</script>
+
+<script>
+    $(document).ready( function () {
+		$(window).trigger('datatables_defaults');
+		try {
+		    $('#itemtable').DataTable({
+            autoWidth: false,
+            columnDefs: [
+              	{ title: '', targets: [0], className: 'plus' },
+              	{ title: "{{ _('Item') }}", targets: [1], className: 'item', responsivePriority: 1 },
+              	{ title: "{{ _('Typ') }}", targets: [2], className: 'type' },
+              	{ title: "{{ _('Matchstr') }}", targets: [3], className: 'type' },
+              	{ title: "{{ _('Wert') }}", targets: [4], className: 'value' },
+              	{ title: "{{ _('Letztes Update') }}", targets: [5], className: 'last' },
+              	{ title: "{{ _('Letzter Change') }}", targets: [6], className: 'last' },
+          		].concat($.fn.dataTable.defaults.columnDefs)
+        		});
+
+		    $('#currenttable').DataTable({
+            autoWidth: false,
+            columnDefs: [
+              	{ title: '', targets: [0], className: 'plus' },
+              	{ title: "{{ _('Parameter') }}", targets: [1], className: 'item', responsivePriority: 1 },
+              	{ title: "{{ _('Value') }}", targets: [2], className: 'type' },
+          		].concat($.fn.dataTable.defaults.columnDefs)
+        		});
+
+			$('#dailytable').DataTable({
+            autoWidth: false,
+            columnDefs: [
+              	{ title: '', targets: [0], className: 'plus' },
+              	{ title: "{{ _('Datum') }}", targets: [1], className: 'item', responsivePriority: 1 },
+              	{ title: "{{ _('Sonnenaufgang') }}", targets: [2], className: 'type' },
+              	{ title: "{{ _('Sonnenuntergang') }}", targets: [3], className: 'type' },
+              	{ title: "{{ _('T_min') }}", targets: [4], className: 'value' },
+              	{ title: "{{ _('T_max') }}", targets: [5], className: 'last' },
+              	{ title: "{{ _('Niederschlag') }}", targets: [6], className: 'last' },
+				{ title: "{{ _('Wetter') }}", targets: [7], className: 'last' },
+          		].concat($.fn.dataTable.defaults.columnDefs)
+        		});
+
+			$('#maintable').DataTable( {
+			  columnDefs: [{ "targets": [2], "className": "value"}].concat($.fn.dataTable.defaults.columnDefs),
+			  });
+		}
+		catch (e) {
+			console.warn("Datatable JS not loaded, showing standard table without reorder option " + e);
+		}
+    });
+</script>
+{% endblock pluginscripts %}
+
+
+{% block headtable %}
+<!-- add a style="min-width:..px;" if you want to define a minimum width for responsive behaviour -->
+<table class="table table-striped table-hover">
+	<tbody>
+		<tr>
+			<th class="py-1" scope="row"><strong>{{ _('Instance') }}</strong></th>
+			<td class="py-1">{{ p.get_instance_name() }}</td>
+			<td class="py-1"></td>
+			<th class="py-1" scope="row"><strong>{{ _('Cycle') }}</strong></th>
+			<td class="py-1">{{ (p._cycle | round(0) | int) ~ 's' if p._cycle else '-' }}</td>
+			<td class="py-1"></td>
+		</tr>
+		<tr>
+			<th class="py-1" scope="row"><strong>{{ _('Status') }}</strong></th>
+			<td class="py-1" id="status">{{ 'alive' if p.alive else 'stopped' }}</td>
+			<td class="py-1"></td>
+			<th class="py-1" scope="row"><strong>{{ _('Items') }}</strong></th>
+			<td class="py-1">{{ item_count }}</td>
+			<td class="py-1"></td>
+		</tr>
+		<tr>
+			<th class="py-1" scope="row"><strong>{{ _('Last data fetch') }}</strong></th>
+			<td class="py-1" id="data_age">{{ last_fetch }}</td>
+			<td class="py-1"></td>
+			<th class="py-1" scope="row"><strong>{{ _('Coordinates') }}</strong></th>
+			<td class="py-1">{{ '%.4f' % p._lat }}, {{ '%.4f' % p._lon }}</td>
+			<td class="py-1"></td>
+		</tr>
+	</tbody>
+</table>
+{% endblock headtable %}
+
+
+{% block buttons %}
+<div>
+	<button class="btn btn-shng btn-sm" onclick="$('#data_age').text('{{ _('updating...') }}'); $.getJSON('force_update', function() { window.location.reload(); })">
+		<i class="fas fa-sync-alt"></i>&nbsp;{{ _('Jetzt aktualisieren') }}
+	</button>
+</div>
+{% endblock buttons %}
+
+
+{% set tabcount = 4 %}
+
+{% if item_count == 0 %}
+	{% set start_tab = 2 %}
+{% endif %}
+
+
+{% set tab1title = "<strong>Items</strong> (" ~ item_count ~ ")" %}
+{% block bodytab1 %}
+    <table id="itemtable" class="table table-striped table-hover w-100" style="width:100%;">
+        <thead>
+            <tr>
+                <th></th>
+                <th>{{ _('Item') }}</th>
+                <th>{{ _('Typ') }}</th>
+                <th>{{ _('Matchstr') }}</th>
+                <th>{{ _('Wert') }}</th>
+                <th>{{ _('Letztes Update') }}</th>
+                <th>{{ _('Letzter Change') }}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in items %}
+             <tr>
+                <td></td>
+                <td class="py-1">{{ item.property.path }}</td>
+				<td class="py-1">{{ item.property.type }}</td>
+                <td class="py-1">{{ p.get_item_mapping(item) }}</td>
+                <td class="value" id="{{ item.id() }}_value" title="{{ item.property.value }}">{{ item.property.value }}</td>
+          		<td class="update" id="{{ item.id() }}_last_update">{{ item.property.last_update.strftime('%d.%m.%Y %H:%M:%S') if item.property.last_update else '-' }}</td>
+          		<td class="update" id="{{ item.id() }}_last_change">{{ item.property.last_change.strftime('%d.%m.%Y %H:%M:%S') if item.property.last_change else '-' }}</td>
+             </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+{% endblock bodytab1 %}
+
+
+{% set tab2title = "<strong>Aktuelles Wetter</strong>" %}
+{% block bodytab2 %}
+  <div class="m-2">
+    {{ _('Aktuelle Wetterdaten direkt von der Open-Meteo API.') }}
+  </div>
+
+  {% set cur = p._data.get('current', {}) %}
+    <table id="currenttable" class="dataTableAdditional m-2">
+        <thead>
+            <tr>
+                <th></th>
+                <th>{{ _('Parameter') }}</th>
+                <th>{{ _('Value') }}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for key in cur | sort %}
+             <tr>
+                <td></td>
+                <td class="py-1">{{ key }}</td>
+                <td class="py-1">{{ cur[key] }}</td>
+             </tr>
+            {% endfor %}
+            {% if not cur %}
+            <tr>
+                <td></td>
+                <td class="py-1" colspan="2">{{ _('Keine Daten verfügbar') }}</td>
+            </tr>
+            {% endif %}
+        </tbody>
+    </table>
+{% endblock bodytab2 %}
+
+
+{% set tab3title = "<strong>Tagesvorschau</strong>" %}
+{% block bodytab3 %}
+  {% set dly = p._data.get('daily', {}) %}
+  {% set times = dly.get('time', []) %}
+  {% set sunrise = dly.get('sunrise', []) %}
+  {% set sunset = dly.get('sunset', []) %}
+  {% set tmin = dly.get('temperature_2m_min', []) %}
+  {% set tmax = dly.get('temperature_2m_max', []) %}
+  {% set precip = dly.get('precipitation_sum', []) %}
+  {% set wcode = dly.get('weather_code', []) %}
+
+	<table id="dailytable" class="dataTableAdditional m-2">
+        <thead>
+            <tr>
+                <th></th>
+                <th>{{ _('Datum') }}</th>
+                <th>{{ _('Sonnenaufgang') }}</th>
+                <th>{{ _('Sonnenuntergang') }}</th>
+                <th>{{ _('T_min') }}</th>
+                <th>{{ _('T_max') }}</th>
+                <th>{{ _('Niederschlag') }}</th>
+                <th>{{ _('Wetter') }}</th>
+            </tr>
+        </thead>
+		<tbody>
+			{% for i in range(times | length) %}
+			{% set sr = sunrise[i] if i < sunrise | length else '-' %}
+			{% set ss = sunset[i] if i < sunset | length else '-' %}
+			{% set tn = tmin[i] if i < tmin | length else '-' %}
+			{% set tx = tmax[i] if i < tmax | length else '-' %}
+			{% set pr = precip[i] if i < precip | length else '-' %}
+			{% set wc_val = wcode[i] if i < wcode | length and wcode[i] is not none else -1 %}
+            {% set wc_text = p._get_wmo_text(wc_val, p._wmo_default or 'de') if wc_val != -1 else '-' %}
+			<tr>
+			   <td></td>
+			   <td class="py-1">{{ times[i] }}</td>
+			   <td class="py-1">{{ sr }}</td>
+			   <td class="py-1">{{ ss }}</td>
+			   <td class="py-1">{{ tn }}</td>
+			   <td class="py-1">{{ tx }}</td>
+			   <td class="py-1">{{ pr }}</td>
+			   <td class="py-1">{{ wc_text }}</td>
+			 </tr>
+			{% endfor %}
+			{% if not times %}
+			<tr>
+				<td></td>
+				<td class="py-1" colspan="8">{{ _('Keine Daten verfügbar') }}</td>
+			</tr>
+			{% endif %}
+		</tbody>
+	</table>
+{% endblock bodytab3 %}
+
+
+{% set tab4title = "<strong>API Rohdaten</strong>" %}
+{% block bodytab4 %}
+  <div class="m-2">
+    {{ _('Rohdaten der letzten API-Antwort.') }}
+  </div>
+  <pre class="m-2" style="max-height: 800px; overflow: auto; font-size: 0.8em;">{{ p._data | tojson(indent=2) }}</pre>
+{% endblock bodytab4 %}
