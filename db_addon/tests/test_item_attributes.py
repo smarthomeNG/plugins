@@ -2,12 +2,16 @@
 """The values plugin.yaml allows for db_addon's item attributes against those the plugin knows."""
 
 import os
+import shutil
+import tempfile
 import unittest
+from unittest import mock
 
 from lib import shyaml
-from plugins.db_addon import ITEM_ATTRIBUTES
+from plugins.db_addon import ITEM_ATTRIBUTES, item_attributes_master
 
-PLUGIN_YAML = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'plugin.yaml')
+PLUGIN_DIR = os.path.dirname(os.path.dirname(__file__))
+PLUGIN_YAML = os.path.join(PLUGIN_DIR, 'plugin.yaml')
 
 
 class TestValidLists(unittest.TestCase):
@@ -27,3 +31,13 @@ class TestValidLists(unittest.TestCase):
                 with self.subTest(attribute=attribute, name=name):
                     declared = self.declared[attribute]
                     self.assertEqual(len(declared['valid_list']), len(declared[name]))
+
+
+class TestUserDoc(unittest.TestCase):
+    def test_the_attribute_chapter_is_the_one_item_attributes_master_writes(self):
+        user_doc = os.path.join(PLUGIN_DIR, 'user_doc.rst')
+        with tempfile.TemporaryDirectory() as directory, mock.patch('builtins.print'):
+            copy = shutil.copy(user_doc, directory)
+            item_attributes_master.update_user_doc(copy)
+            with open(user_doc, encoding='utf-8') as expected, open(copy, encoding='utf-8') as written:
+                self.assertEqual(expected.read().splitlines(), written.read().splitlines())

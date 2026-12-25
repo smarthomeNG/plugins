@@ -214,6 +214,8 @@ db_addon_fct
 
 - verbrauch_jahr_minus2: Verbrauch aktuelles Jahr -2 Jahre | Berechnung: yearly | Item-Type: num
 
+- verbrauch_jahr_minus3: Verbrauch aktuelles Jahr -3 Jahre | Berechnung: yearly | Item-Type: num
+
 - verbrauch_rolling_12m_heute_minus1: Verbrauch der letzten 12 Monate ausgehend im Ende des letzten Tages | Berechnung: daily | Item-Type: num
 
 - verbrauch_rolling_12m_tag_minus1: Verbrauch der letzten 12 Monate ausgehend im Ende des letzten Tages | Berechnung: daily | Item-Type: num
@@ -276,7 +278,7 @@ db_addon_fct
 
 - minmax_heute_max: Maximalwert seit Tagesbeginn | Berechnung: onchange | Item-Type: num
 
-- minmax_heute_avg: Durschnittswert seit Tagesbeginn | Berechnung: onchange | Item-Type: num
+- minmax_heute_avg: Durchschnittswert seit Tagesbeginn | Berechnung: onchange | Item-Type: num
 
 - minmax_heute_minus1_min: Minimalwert gestern (heute -1 Tag) | Berechnung: daily | Item-Type: num
 
@@ -300,7 +302,7 @@ db_addon_fct
 
 - minmax_tag_max: Maximalwert seit Tagesbeginn | Berechnung: onchange | Item-Type: num
 
-- minmax_tag_avg: Durschnittswert seit Tagesbeginn | Berechnung: onchange | Item-Type: num
+- minmax_tag_avg: Durchschnittswert seit Tagesbeginn | Berechnung: onchange | Item-Type: num
 
 - minmax_tag_minus1_min: Minimalwert gestern (heute -1 Tag) | Berechnung: daily | Item-Type: num
 
@@ -432,13 +434,13 @@ db_addon_fct
 
 - general_oldest_log: Ausgabe des Timestamp des ältesten Eintrages des entsprechenden "Parent-Items" mit database Attribut | Berechnung: daily | Item-Type: list
 
-- kaeltesumme: Berechnet die Kältesumme für einen Zeitraum, db_addon_params: (year=optional, month=optional) | Berechnung: daily | Item-Type: num
+- kaeltesumme: Berechnet die Kältesumme für einen Zeitraum, db_addon_params: (year=optional, month=optional, ignore_value_list=optional, result=optional) | Berechnung: daily | Item-Type: num
 
-- waermesumme: Berechnet die Wärmesumme für einen Zeitraum, db_addon_params: (year=optional, month=optional) | Berechnung: daily | Item-Type: num
+- waermesumme: Berechnet die Wärmesumme für einen Zeitraum, db_addon_params: (year=optional, month=optional, ignore_value_list=optional, threshold=optional, result=optional) | Berechnung: daily | Item-Type: num
 
-- gruenlandtempsumme: Berechnet die Grünlandtemperatursumme für einen Zeitraum, db_addon_params: (year=optional) | Berechnung: daily | Item-Type: num
+- gruenlandtempsumme: Berechnet die Grünlandtemperatursumme für einen Zeitraum, db_addon_params: (year=optional, ignore_value_list=optional, result=optional) | Berechnung: daily | Item-Type: num
 
-- wachstumsgradtage: Berechnet die Wachstumsgradtage auf Basis der stündlichen Durchschnittswerte eines Tages für das laufende Jahr mit an Angabe des Temperaturschwellenwertes (threshold=Schwellentemperatur) | Berechnung: daily | Item-Type: num
+- wachstumsgradtage: Berechnet die Wachstumsgradtage auf Basis der stündlichen Durchschnittswerte eines Tages für das laufende Jahr mit an Angabe des Temperaturschwellenwertes, db_addon_params: (year=optional, ignore_value_list=optional, variant=optional, threshold=optional, result=optional) | Berechnung: daily | Item-Type: num
 
 - wuestentage: Berechnet die Anzahl der Wüstentage des Jahres, db_addon_params: (year=optional) | Berechnung: daily | Item-Type: num
 
@@ -468,7 +470,7 @@ db_addon_fct
 
 - verbrauch: Berechnet einen Verbrauchswert für einen bestimmen Zeitraum:  db_addon_params: (timeframe=mandatory, start=mandatory end=mandatory) | Berechnung: timeframe | Item-Type: num
 
-- zaehlerstand: Berechnet einen Zählerstand für einen bestimmen Zeitpunkt:  db_addon_params: (timeframe=mandatory, start=mandatory) | Berechnung: timeframe | Item-Type: num
+- zaehlerstand: Ermittelt einen Zählerstand für einen bestimmen Zeitpunkt:  db_addon_params: (timeframe=mandatory, start=mandatory) | Berechnung: timeframe | Item-Type: num
 
 
 db_addon_info
