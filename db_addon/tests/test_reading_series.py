@@ -22,6 +22,7 @@ class ReadingSeriesCases:
     """A meter read at noon, rising by day, with days without reading, a NULL reading and a zero."""
 
     assertEqual: Callable[..., None]  # of the TestCase each subclass mixes in
+    assertIsNone: Callable[..., None]
 
     #: days ago -> reading; the first one is 20 days ago
     READINGS = {20: 3, 19: 5, 18: 8, 15: 20, 14: 21, 12: None, 11: 40, 10: 0, 9: 4, 5: 30.257, 4: 31, 1: 50, 0: 52}
@@ -142,6 +143,28 @@ class ReadingSeriesCases:
         # without use_oldest_entry there is no start value here, the reading itself must not count
         self.meter((self.noon - datetime.timedelta(days=1), 100))
         self.assertEqual(0, self.consumption('day', 1, 0))
+
+    def test_consumption_of_a_log_beginning_in_the_start_period(self):
+        self.meter((self.noon - datetime.timedelta(days=1), 1000), (self.noon, 1005))
+        self.assertEqual(5, self.consumption('day', 1, 0))
+
+    def test_the_reading_before_a_log_begins_is_0(self):
+        self.meter((self.noon, 1005))
+        params = {'database_item': self.item, 'timeframe': 'day', 'start': 1, 'end': 1}
+        self.assertEqual(0, self.addon._handle_zaehlerstand(params))
+
+    def test_a_failed_query_gives_no_value(self):
+        self.meter((self.noon - datetime.timedelta(days=2), 1000), (self.noon, 1005))
+        query = self.addon._query_log_timestamp
+        midnight = self.addon._get_start_end_as_timestamp('day', 0, 0)[0]
+
+        def fail_before_today(**params):
+            return None if params['ts_end'] <= midnight else query(**params)
+
+        with mock.patch.object(self.addon, '_query_log_timestamp', side_effect=fail_before_today):
+            self.assertIsNone(self.consumption('day', 1, 0))
+            params = {'database_item': self.item, 'timeframe': 'day', 'start': 1, 'end': 1}
+            self.assertIsNone(self.addon._handle_zaehlerstand(params))
 
 
 class TestReadingSeriesSqlite(ReadingSeriesCases, TestDatabaseBase):

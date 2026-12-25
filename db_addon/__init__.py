@@ -1870,7 +1870,8 @@ class DatabaseAddOn(SmartPlugin):
                 - Stammt er nicht aus dem Abfragezeitraum, wurde nichts verbraucht -> Rückgabe von 0
             - Startwert / Anfangszählerstand: Abfrage des letzten Eintrages (Zählerstandes) vor dem Abfragezeitraum
                 - Ergibt diese Abfrage einen Wert, entspricht dieser dem Anfangszählerstand
-                - Ergibt diese Abfrage keinen Wert, Anfangszählerstand = 0
+                - Beginnt die Aufzeichnung erst im oder nach dem Abfragezeitraum, Anfangszählerstand = 0
+                - Scheitert diese Abfrage, gibt es kein Ergebnis
         """
 
         # define start, end for verbrauch_jahreszeitraum_timedelta like 'verbrauch_jahreszeitraum_minus1'
@@ -1908,15 +1909,13 @@ class DatabaseAddOn(SmartPlugin):
 
         # get value for start and check it
         # ToDo: Check if right start and end is used
-        query_params.update({'func': 'last_before', 'start': _start, 'end': _start})
-        value_start = self._query_item(**query_params)[0][1]
+        value_start = self._handle_zaehlerstand({**query_params, 'start': _start, 'end': _start})
         if self.debug_log.prepare:
             self.logger.debug(f'{value_start=}')
 
-        if not value_start:
-            value_start = 0
-            if self.debug_log.prepare:
-                self.logger.debug('No start value available. Will be set to 0 as default')
+        # without the start value there is no consumption to tell
+        if value_start is None:
+            return None
 
         # calculate consumption
         consumption = value_end - value_start
@@ -1972,9 +1971,7 @@ class DatabaseAddOn(SmartPlugin):
                 value_end = reading if reading is not None and logged >= begin[i] else 0
                 value = value_end
                 if value_end:
-                    value_start = 0
-                    if self._is_covered(oldest, begin[i + 1], begin[i]):
-                        value_start = readings.get(begin[i], (None, None))[1] or 0
+                    value_start = readings.get(begin[i], (None, None))[1] or 0
                     value = self._round_reading(value_end - value_start)
             series.append([begin[i - 1], value])
 
@@ -1986,6 +1983,8 @@ class DatabaseAddOn(SmartPlugin):
 
         Die Vorgehensweise ist:
             - Abfrage des letzten Eintrages vor dem Beginn des Zeitraums
+            - Beginnt die Aufzeichnung erst danach, ist der Zählerstand 0
+            - Scheitert die Abfrage, ist das Ergebnis None
         """
         # change db query function
         query_params.update({'func': 'last_before'})
@@ -1994,15 +1993,23 @@ class DatabaseAddOn(SmartPlugin):
         if self.debug_log.prepare:
             self.logger.debug(f'called with {query_params=}')
 
-        # get last value of timeframe
-        last_value = self._query_item(**query_params)[0][1]
+        # a log which begins after the period has no reading for it, which is no failed query
+        oldest = self._get_oldest_data(query_params['database_item'])
+        ts_end = self._get_start_end_as_timestamp(
+            query_params['timeframe'], query_params.get('start'), query_params.get('end', 0)
+        )[1]
+        if oldest is not None and ts_end is not None and ts_end < oldest:
+            return 0
+
+        # get last value of timeframe; 'last_before' has no start the log would have to reach back to
+        last_value = self._query_item(**{**query_params, 'use_oldest_entry': True})[0][1]
 
         if self.debug_log.prepare:
             self.logger.debug(f'{last_value=}')
 
         if last_value is None:
-            self.logger.info('No entry in database found. Maybe item was just created. Setting last_value to 0.')
-            last_value = 0
+            self.logger.info(f'No meter reading of item={query_params["database_item"].property.path}, query failed.')
+            return None
 
         if isinstance(last_value, float):
             if last_value.is_integer():
@@ -2034,6 +2041,8 @@ class DatabaseAddOn(SmartPlugin):
                         'ignore_value_list': ignore_value_list,
                     }
                 )
+                if value is None:
+                    return None
                 series.append([self._get_start_end_as_timestamp(timeframe, i, i)[0], value])
             return series
 
@@ -2041,13 +2050,10 @@ class DatabaseAddOn(SmartPlugin):
         readings = self._query_readings(database_item, [begin[k] for k in range(start)], ignore_value_list)
         if readings is None:
             return None
-        oldest = self._get_oldest_data(database_item)
 
         series = []
         for i in periods:
-            value = 0
-            if self._is_covered(oldest, begin[i], begin[i - 1]):
-                value = self._round_reading(readings.get(begin[i - 1], (None, None))[1] or 0)
+            value = self._round_reading(readings.get(begin[i - 1], (None, None))[1] or 0)
             series.append([begin[i], value])
 
         return series

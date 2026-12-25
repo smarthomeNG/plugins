@@ -107,6 +107,17 @@ class TestPeriodChange(TestDatabaseBase):
 
         self.assertEqual(1, consumption())
 
+    def test_a_failed_query_for_the_start_value_is_not_kept(self):
+        consumption = self.item('main.maxage', 'verbrauch_heute', 2)
+        self.log(1, 1000)
+
+        with mock.patch.object(self.addon, '_query_log_timestamp', return_value=None):
+            self.change(1005)
+        self.assertEqual(2, consumption())
+        self.change(1007)
+
+        self.assertEqual(7, consumption())
+
     def test_a_longer_period_keeps_its_values(self):
         maximum = self.item('main.maxage', 'minmax_woche_max', 50)
         self.addon.current_values['week'] = {self.source: {'max': 50}}
