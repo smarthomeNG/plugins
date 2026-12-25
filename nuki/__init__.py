@@ -195,7 +195,8 @@ class Nuki(MqttPlugin):
                         bool_values=bool_values,
                         callback=callback,
                     )
-                self.add_item(item)
+                if hasattr(self, 'add_item'):
+                    self.add_item(item)
             else:
                 self.logger.warning(
                     "Plugin '{pluginname}': Item {item} defines a Nuki ID but no Nuki trigger! "
