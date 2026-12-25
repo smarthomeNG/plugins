@@ -1871,7 +1871,8 @@ class DatabaseAddOn(SmartPlugin):
             today = self.shtime.today(offset=0)
             start_date = self.shtime.beginning_of_year(offset=-timedelta)
             end_date = today - relativedelta(years=timedelta)
-            start = (today - start_date).days
+            # the consumption is counted from the reading at the end of period `start`, the day before January 1st
+            start = (today - start_date).days + 1
             end = (today - end_date).days
             query_params.update({'start': start, 'end': end})
 

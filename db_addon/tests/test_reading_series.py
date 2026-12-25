@@ -128,6 +128,16 @@ class ReadingSeriesCases:
         self.assertEqual(0, self.consumption('hour', 24, 0))
         self.assertEqual(0, self.consumption('day', 1, 0))
 
+    def test_consumption_since_new_year_includes_january_1st(self):
+        year = self.noon.year
+        self.meter(
+            (self.noon.replace(year=year - 2, month=12, day=30), 95),
+            (self.noon.replace(year=year - 2, month=12, day=31), 100),
+            (self.noon.replace(year=year - 1, month=1, day=1), 110),
+        )
+        params = {'database_item': self.item, 'timeframe': 'day', 'timedelta': 1}
+        self.assertEqual(10, self.addon._handle_verbrauch(params))
+
     def test_no_consumption_for_a_log_beginning_in_the_start_period(self):
         # without use_oldest_entry there is no start value here, the reading itself must not count
         self.meter((self.noon - datetime.timedelta(days=1), 100))
