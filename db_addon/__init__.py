@@ -1079,6 +1079,9 @@ class DatabaseAddOn(SmartPlugin):
                 item = self.items.return_item(item)
             if isinstance(item, Item):
                 todo_items = [item]
+        else:
+            self.logger.warning(f'Unknown {option=} for execute_items, nothing will be calculated.')
+            return False
 
         # remove suspended items
         if option != 'item':
