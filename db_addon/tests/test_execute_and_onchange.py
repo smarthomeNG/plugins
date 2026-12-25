@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """db_addon's handle_onchange, execute_items, admin items and the pickle it writes."""
 
+import datetime
 import os
+import queue
 import tempfile
+import time
 from unittest import mock
 
 from plugins.database.tests.base import TestDatabaseBase
@@ -38,6 +41,150 @@ class TestHandleOnchange(TestDatabaseBase):
     def test_item_is_left_alone_without_a_new_maximum(self):
         item = self.onchange(8.0, 10.0)
         item.assert_not_called()
+
+
+class TestPeriodChange(TestDatabaseBase):
+    """Onchange items at the end of a period; a period is ended by moving its first day back by one day."""
+
+    def setUp(self):
+        self.database = self.plugin()
+        self.addon = addon_for(self, self.database)
+        self.source = get_item(self, 'main.num')
+        self.source_id = self.create_item(self.database, 'main.num')
+        self.noon = self.addon.shtime.now().replace(hour=12, minute=0, second=0, microsecond=0)
+
+    def item(self, path, fct, value=0):
+        """The item at *path* as *fct* of main.num, holding *value*."""
+        item = get_item(self, path)
+        item.conf.update({'db_addon_fct': fct, 'db_addon_database_item': 'main.num'})
+        self.addon.parse_item(item)
+        self.addon._update_database_items()
+        item(value, 'test')
+        return item
+
+    def log(self, days_ago, value):
+        time = int((self.noon - datetime.timedelta(days=days_ago)).timestamp() * 1000)
+        self.database.insertLog(self.source_id, time=time, val=value, it='num')
+
+    def end(self, timeframe):
+        self.addon.periods[timeframe] -= datetime.timedelta(days=1)
+
+    def change(self, value, changed=None):
+        self.source(value, 'test')
+        self.addon.handle_onchange(self.source, value, changed)
+
+    def test_items_get_the_value_at_the_start_of_a_new_day(self):
+        consumption = self.item('main.maxage', 'verbrauch_heute', 30)
+        minimum = self.item('main.maxage_empty', 'minmax_heute_min', -3)
+        maximum = self.item('main.maxage_sum', 'minmax_heute_max', 40)
+        average = self.item('main.maxage_avg', 'minmax_heute_avg', 7)
+        self.source(12, 'test')
+
+        self.end('day')
+        self.addon._start_new_periods()
+
+        self.assertEqual([0, 12, 12, 12], [consumption(), minimum(), maximum(), average()])
+
+    def test_minimum_and_maximum_include_the_value_held_at_the_start_of_the_day(self):
+        minimum = self.item('main.maxage', 'minmax_heute_min')
+        maximum = self.item('main.maxage_sum', 'minmax_heute_max')
+        self.source(12, 'test')
+        self.end('day')
+        self.addon._start_new_periods()
+
+        self.log(0, 15)
+        self.change(15)
+
+        self.assertEqual([12, 15], [minimum(), maximum()])
+
+    def test_consumption_of_a_new_day_counts_from_its_own_start_value(self):
+        consumption = self.item('main.maxage', 'verbrauch_heute')
+        self.addon.previous_values['day'] = {self.source: 100}
+        self.log(1, 150)
+        self.end('day')
+
+        self.change(151)
+
+        self.assertEqual(1, consumption())
+
+    def test_a_longer_period_keeps_its_values(self):
+        maximum = self.item('main.maxage', 'minmax_woche_max', 50)
+        self.addon.current_values['week'] = {self.source: {'max': 50}}
+
+        self.end('day')
+        self.change(20)
+
+        self.assertEqual(50, maximum())
+        self.assertEqual({'max': 50}, self.addon.current_values['week'][self.source])
+
+    def test_a_change_of_the_ended_day_counts_for_the_week_only(self):
+        of_day = self.item('main.maxage', 'minmax_heute_min', 10)
+        of_week = self.item('main.maxage_sum', 'minmax_woche_min', 10)
+        for timeframe in ('day', 'week'):
+            self.addon.current_values[timeframe] = {self.source: {'min': 10}}
+        yesterday = int((self.noon - datetime.timedelta(days=1)).timestamp())
+
+        self.change(3, changed=yesterday)
+
+        self.assertEqual([10, 3], [of_day(), of_week()])
+
+    def test_a_suspended_item_is_left_alone(self):
+        consumption = self.item('main.maxage', 'verbrauch_heute', 30)
+        self.addon._suspend_item_calculation(consumption, True)
+
+        self.end('day')
+        self.addon._start_new_periods()
+
+        self.assertEqual(30, consumption())
+
+    def test_an_item_with_an_unresolved_database_item_is_left_alone(self):
+        # parsed at runtime: db_addon_database_item is only resolved by run()
+        item = get_item(self, 'main.maxage')
+        item.conf.update({'db_addon_fct': 'minmax_heute_min', 'db_addon_database_item': 'main.num'})
+        self.addon.parse_item(item)
+        item(3, 'test')
+
+        self.end('day')
+        self.addon._start_new_periods()
+
+        self.assertEqual(3, item())
+
+    def test_work_loop_starts_a_new_period_without_a_change(self):
+        consumption = self.item('main.maxage', 'verbrauch_heute', 30)
+        self.end('day')
+        self.addon.alive = True
+
+        def stop(*_args):
+            self.addon.alive = False
+            raise queue.Empty
+
+        with mock.patch.object(self.addon.item_queue, 'get', side_effect=stop):
+            self.addon.work_item_queue()
+
+        self.assertEqual(0, consumption())
+
+    def test_a_queued_change_keeps_its_time(self):
+        self.addon.alive = True
+        self.addon.database_item_list = [self.source]
+        self.addon.onchange_delay_time = 0
+        before = int(time.time())
+
+        self.addon.update_item(self.source, caller='test')
+        self.addon.work_update_item_delay_deque()
+
+        _item, _value, changed = self.addon.item_queue.get_nowait()
+        self.assertTrue(before <= changed <= time.time())
+
+    def test_restored_values_belong_to_the_day_they_were_saved(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.addon.data_storage_path = os.path.join(directory.name, 'data.pkl')
+        yesterday = self.noon - datetime.timedelta(days=1)
+        self.addon._save_pickle({'stop_time': int(yesterday.timestamp())})
+
+        self.addon.init_cache_data()
+
+        self.assertEqual(yesterday.date(), self.addon.periods['day'])
 
 
 class TestExecuteItems(TestDatabaseBase):

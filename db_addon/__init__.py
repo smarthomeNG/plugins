@@ -85,6 +85,7 @@ class DatabaseAddOn(SmartPlugin):
         self.previous_values = {}  # Dict to hold value of end of last day / week / month / year for items
         self.item_cache = {}  # Dict to hold item_id, oldest_log_ts and oldest_entry for items
         self.value_list_raw_data = {}  # Dict to hold value list raw data
+        self.periods = {}  # first day of the period per timeframe the cached values belong to
 
         # define variables for database, database connection, working queue and status
         self.item_queue = queue.Queue()  # Queue containing all to be executed items
@@ -908,6 +909,7 @@ class DatabaseAddOn(SmartPlugin):
 
         # init cache dicts
         self._init_cache_dicts()
+        self.periods = self._period_starts(self._timestamp_to_datetime(time.time()).date())
 
         # read pickle and set data
         raw_data = self._read_pickle()
@@ -920,6 +922,10 @@ class DatabaseAddOn(SmartPlugin):
         previous_values = raw_data.get('previous_values')
         item_cache = raw_data.get('item_cache')
         stop_time = raw_data.get('stop_time')
+
+        # onchange items of the periods which ended while stopped get a new value, even if the data are too old
+        if stop_time:
+            self.periods = self._period_starts(self._timestamp_to_datetime(stop_time).date())
 
         if not stop_time or (int(time.time()) - stop_time) > self.pickle_data_validity_time:
             self.logger.info('Data for db_addon read from pickle are expired. Start with empty cache.')
@@ -991,9 +997,8 @@ class DatabaseAddOn(SmartPlugin):
         def _create_due_items() -> list:
             """Create list of items which are due and reset cache dicts"""
 
-            # set für zu berechnende Items erstellen
+            # set für zu berechnende Items erstellen; die Caches und Items für onchange behandelt _start_new_periods
             _todo_items = set()
-            _reset_items = set()
 
             # stündlich zu berechnende Items hinzufügen
             _todo_items.update(set(self._ondemand_hourly_items()))
@@ -1005,45 +1010,22 @@ class DatabaseAddOn(SmartPlugin):
             if self.shtime.now().hour == 0:
                 # item zur Aufgabeliste hinzufügen
                 _todo_items.update(set(self._ondemand_daily_items()))
-                # cache dict leeren
-                self.current_values[DAY] = {}
-                self.previous_values[DAY] = {}
                 self.value_list_raw_data = {}
-                # reset Item-Wert alle onchange
-                _reset_items.update(set(self._onchange_daily_items()))
 
                 # wenn zusätzlich der Wochentag == Montag, werden auch die wöchentlichen Items berechnet
                 if self.shtime.weekday(self.shtime.today()) == 1:
                     # item zur Aufgabeliste hinzufügen
                     _todo_items.update(set(self._ondemand_weekly_items()))
-                    # cache dict leeren
-                    self.current_values[WEEK] = {}
-                    self.previous_values[WEEK] = {}
-                    # reset Item-Wert alle onchange
-                    _reset_items.update(set(self._onchange_weekly_items()))
 
                 # wenn zusätzlich der erste Tage eines Monates ist, werden auch die monatlichen Items berechnet
                 if self.shtime.now().day == 1:
                     # item zur Aufgabeliste hinzufügen
                     _todo_items.update(set(self._ondemand_monthly_items()))
-                    # cache dict leeren
-                    self.current_values[MONTH] = {}
-                    self.previous_values[MONTH] = {}
-                    # reset Item-Wert alle onchange
-                    _reset_items.update(set(self._onchange_monthly_items()))
 
                     # wenn zusätzlich der erste Monat ist, werden auch die jährlichen Items berechnet
                     if self.shtime.now().month == 1:
                         # item zur Aufgabeliste hinzufügen
                         _todo_items.update(set(self._ondemand_yearly_items()))
-                        # cache dict leeren
-                        self.current_values[YEAR] = {}
-                        self.previous_values[YEAR] = {}
-                        # reset Item-Wert alle onchange
-                        _reset_items.update(set(self._onchange_yearly_items()))
-
-            # reset der onchange items
-            [_item(0, self.get_fullname()) for _item in _reset_items]
 
             return list(_todo_items)
 
@@ -1093,6 +1075,8 @@ class DatabaseAddOn(SmartPlugin):
         """Handles item queue were all to be executed items were be placed in."""
 
         while self.alive:
+            # within 10 s of a period change, whether or not anything is queued
+            self._start_new_periods()
             try:
                 queue_entry = self.item_queue.get(True, 10)
                 self.logger.debug(f'{queue_entry=}')
@@ -1101,12 +1085,12 @@ class DatabaseAddOn(SmartPlugin):
                 pass
             else:
                 if isinstance(queue_entry, tuple):
-                    item, value = queue_entry
+                    item, value, changed = queue_entry
                     self.logger.info(
                         f"# {self.item_queue.qsize() + 1} item(s) to do. || 'onchange' item={item.property.path} with {value=} will be processed."
                     )
                     self.active_queue_item = str(item.property.path)
-                    self.handle_onchange(item, value)
+                    self.handle_onchange(item, value, changed)
                 else:
                     self.logger.info(
                         f"# {self.item_queue.qsize() + 1} item(s) to do. || 'on-demand' item={queue_entry.property.path} will be processed."
@@ -1120,11 +1104,11 @@ class DatabaseAddOn(SmartPlugin):
         while self.update_item_delay_deque:
             update_time = self.update_item_delay_deque[0][2]
             if update_time <= int(time.time()):
-                [item, value, *_] = self.update_item_delay_deque.popleft()
+                item, value, due = self.update_item_delay_deque.popleft()
                 self.logger.info(
                     f"+ Updated item '{item.property.path}' with value {item()} is now due to be put to queue for processing. {self.item_queue.qsize() + 1} items to do."
                 )
-                self.item_queue.put((item, value))
+                self.item_queue.put((item, value, due - self.onchange_delay_time))
             else:
                 self.logger.debug(f'Remaining {len(self.update_item_delay_deque)} items in deque are not due, yet.')
                 break
@@ -1252,12 +1236,64 @@ class DatabaseAddOn(SmartPlugin):
         item_config.update({'value': result})
         item(result, self.get_fullname())
 
-    def handle_onchange(self, updated_item: Item, value: float) -> None:
+    @staticmethod
+    def _period_starts(day: datetime.date) -> dict:
+        """First day of the periods *day* belongs to, per timeframe."""
+        return {
+            DAY: day,
+            WEEK: day - datetime.timedelta(days=day.weekday()),
+            MONTH: day.replace(day=1),
+            YEAR: day.replace(month=1, day=1),
+        }
+
+    def _start_new_periods(self) -> None:
+        """
+        Drop the cached values of the periods which have ended and set their onchange items to the value at
+        the start of the new period: no consumption yet, and the value the database item holds for the others
+        """
+        periods = self._period_starts(self._timestamp_to_datetime(time.time()).date())
+        ended = [timeframe for timeframe in periods if periods[timeframe] != self.periods[timeframe]]
+        if not ended:
+            return
+
+        self.periods = periods
+        for timeframe in ended:
+            self.current_values[timeframe] = {}
+            self.previous_values[timeframe] = {}
+        if DAY in ended:
+            self.value_list_raw_data = {}
+
+        for item in self._onchange_items():
+            item_config = self.get_item_config(item)
+            if item_config['sub_cat'] != 'onchange' or item_config['suspended']:
+                continue
+            timeframe = item_config['query_params']['timeframe']
+            # parsed at runtime, the database item may still be the path given; nothing updates such an item
+            if timeframe not in ended or not isinstance(item_config['database_item'], Item):
+                continue
+
+            if item_config['cat'] == 'verbrauch':
+                value = 0
+            else:
+                database_item = item_config['database_item']
+                if database_item.property.last_update_by.startswith('Init:'):
+                    continue  # it has had no value of its own since the start
+                value = database_item()
+                func = item_config['query_params'].get('func')
+                # the query for the first change only sees the log entries made in the new period
+                if func in ('min', 'max'):
+                    self.current_values[timeframe].setdefault(database_item, {})[func] = value
+
+            item_config.update({'value': value})
+            item(value, self.get_fullname())
+
+    def handle_onchange(self, updated_item: Item, value: float, changed: Union[int, None] = None) -> None:
         """
         Get item and item value for which an update has been detected, fill cache dicts and set item value.
 
         :param updated_item: Item which has been updated
         :param value: Value of updated item
+        :param changed: timestamp of the change in seconds, None for now
         """
 
         def handle_minmax():
@@ -1392,6 +1428,8 @@ class DatabaseAddOn(SmartPlugin):
         if self.debug_log.onchange:
             self.logger.debug(f'called with updated_item={updated_item.property.path} and value={value}.')
 
+        self._start_new_periods()
+
         relevant_item_list = set(self.get_item_list('database_item', updated_item)) & set(
             self.get_item_list('on', 'change')
         )
@@ -1415,6 +1453,10 @@ class DatabaseAddOn(SmartPlugin):
             if db_addon_fct_sub_cat != 'onchange':
                 if self.debug_log.onchange:
                     self.logger.debug('on demand function detected. Skip update.')
+                continue
+
+            # a change which waited across the end of a period does not belong to the running one
+            if changed is not None and self._timestamp_to_datetime(changed).date() < self.periods[timeframe]:
                 continue
 
             # handle onchange tagesmittel items like tagesmitteltemperatur_heute
@@ -1495,21 +1537,6 @@ class DatabaseAddOn(SmartPlugin):
 
     def _onchange_items(self) -> list:
         return self.get_item_list('on', 'change')
-
-    def _onchange_hourly_items(self) -> list:
-        return list(set(self._onchange_items()) & set(self._hourly_items()))
-
-    def _onchange_daily_items(self) -> list:
-        return list(set(self._onchange_items()) & set(self._daily_items()))
-
-    def _onchange_weekly_items(self) -> list:
-        return list(set(self._onchange_items()) & set(self._weekly_items()))
-
-    def _onchange_monthly_items(self) -> list:
-        return list(set(self._onchange_items()) & set(self._monthly_items()))
-
-    def _onchange_yearly_items(self) -> list:
-        return list(set(self._onchange_items()) & set(self._yearly_items()))
 
     def _ondemand_items(self) -> list:
         return self.get_item_list('on', 'demand')
@@ -3159,7 +3186,7 @@ class DatabaseAddOn(SmartPlugin):
 
         return int(dt.replace(tzinfo=self.shtime.tzinfo()).timestamp())
 
-    def _timestamp_to_datetime(self, timestamp: float) -> datetime:
+    def _timestamp_to_datetime(self, timestamp: float) -> datetime.datetime:
         """Parse timestamp from db query to datetime"""
 
         return datetime.datetime.fromtimestamp(timestamp, tz=self.shtime.tzinfo())

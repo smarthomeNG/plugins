@@ -20,6 +20,9 @@ und Maximalwerten gefahren werden.
 Diese Auswertungen werden zyklisch zum Tageswechsel, Wochenwechsel, Monatswechsel oder Jahreswechsel, in Abhängigkeit
 der Funktion erzeugt.
 Um die Zugriffe auf die Datenbank zu minimieren, werden diverse Daten zwischengespeichert.
+Funktionen mit der Berechnung "onchange" (z.B. ``verbrauch_heute`` oder ``minmax_heute_max``) werden beim Wechsel
+ihrer Periode neu gesetzt: der Verbrauch auf 0, Minimal-, Maximal- und Mittelwerte auf den aktuellen Wert des
+Database-Items.
 
 Sind Items mit einem DatabaseAddon-Attribut im gleichen Pfad, wie das Item, für das das Database Attribut
 konfiguriert ist, wird dieses Item automatisch ermittelt. Bedeutet: Sind die Items mit dem DatabaseAddon-Attribute Kinder
