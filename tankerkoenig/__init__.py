@@ -175,7 +175,12 @@ class TankerKoenig(SmartPlugin):
     ###################################################
 
     def get_petrol_stations(
-        self, lat: Optional[float] = None, lon: Optional[float] = None, price: str = 'diesel', sort: str = 'price', rad: float = 4
+        self,
+        lat: Optional[float] = None,
+        lon: Optional[float] = None,
+        price: str = 'diesel',
+        sort: str = 'price',
+        rad: float = 4,
     ) -> list:
         """
         Returns a list of information for petrol stations around a specific location and radius
@@ -268,7 +273,7 @@ class TankerKoenig(SmartPlugin):
             'lat',
             'isOpen',
             'openingTimes',
-            'wholeDay'
+            'wholeDay',
         ]
         result_station = {}
 
@@ -315,7 +320,7 @@ class TankerKoenig(SmartPlugin):
         @param station_ids: Array of tankerkoenig internal petrol station ids to retrieve the prices for
         """
         _station_id_prices = self._request_station_prices(station_ids)
-        
+
         if _station_id_prices is None:
             self.logger.info(
                 'get_petrol_station_prices: self._request_station_prices(station_ids) returned invalid result'
@@ -598,7 +603,7 @@ class TankerKoenig(SmartPlugin):
         @param station_ids: Array of tankerkoenig internal petrol station ids to retrieve the prices for
         """
 
-        station_ids_string = ",".join(station_ids)
+        station_ids_string = ','.join(station_ids)
         url = self._build_url(f'{self._prices_url_suffix}?ids={station_ids_string}&apikey={self._apikey}')
 
         try:

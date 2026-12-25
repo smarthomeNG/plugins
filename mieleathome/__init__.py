@@ -111,7 +111,7 @@ class mieleathome(SmartPlugin):
 
         # if plugin should start even without web interface
         self.init_webinterface(WebInterface)
-        
+
         return
 
     def run(self):
@@ -205,7 +205,9 @@ class mieleathome(SmartPlugin):
             'grant_type': 'refresh_token',
         }
         try:
-            myResult = requests.post(self.Url + '/thirdparty/token/', data=payload, headers=myHeaders, timeout=self.req_timeout)
+            myResult = requests.post(
+                self.Url + '/thirdparty/token/', data=payload, headers=myHeaders, timeout=self.req_timeout
+            )
         except Exception as e:
             self.logger.warning(f'Error during refresh Token request: {e}')
         try:
@@ -284,7 +286,7 @@ class mieleathome(SmartPlugin):
             else:
                 return False
                 pass
-              
+
         except Exception:
             self.all_devices = {}
             self.logger.warning('Error while getting devices from {}'.format(myUrl))
@@ -361,7 +363,7 @@ class mieleathome(SmartPlugin):
             myActions = json.loads(myResult.content.decode())
             self.logger.debug('Got all actions from Miele-Cloud for {} - start parsing to Items'.format(deviceId))
             return myActions
-        
+
     def putCommand2Device(self, deviceID, myPayload):
         try:
             myHeaders = {'Authorization': 'Bearer {}'.format(self.AccessToken)}
@@ -461,7 +463,7 @@ class mieleathome(SmartPlugin):
             if self.has_iattr(item.conf, 'miele_command') and item():
                 deviceId = self.miele_device_by_action[item.property.path]
                 myPayload = json.loads(item.conf['miele_command'])
-                
+
                 if self.putCommand2Device(deviceId, myPayload):
                     myPayload = self._getActions4Device(deviceId)
                     if myPayload is not None:
@@ -540,8 +542,8 @@ class mieleathome(SmartPlugin):
                     if myPayload:
                         self.logger.debug(f'Parsing valid payload {myPayload}')
                         self._parseAction4Device(myPayload, device)
-            
-            if self.last_ping_timestamp < self.shtime.add_seconds( self.shtime.now(), -5 * 60).replace(tzinfo=None):
+
+            if self.last_ping_timestamp < self.shtime.add_seconds(self.shtime.now(), -5 * 60).replace(tzinfo=None):
                 self.logger.debug('mieleathome - no ping since 5 minutes - retry to get new Event-Connection')
                 try:
                     self.event_server.reconnect()

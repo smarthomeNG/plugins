@@ -38,7 +38,7 @@ from .webif import WebInterface
 
 
 class SmartTV(SmartPlugin):
-    PLUGIN_VERSION = '2.0.0'
+    PLUGIN_VERSION = '2.0.1'
     ALLOW_MULTIINSTANCE = True
 
     def __init__(self, sh, **kwargs):

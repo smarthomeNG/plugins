@@ -497,18 +497,23 @@ class SmartVisuGenerator:
         self.write_navigation_and_pages('category', 'category_menu.html')
         self.write_navigation_and_pages('room_lite', 'roomlite_nav.html')
 
-        # copy templates from working directory to pages folder 
+        # copy templates from working directory to pages folder
         self.copy_tpl('rooms.html')
         self.copy_tpl('rooms_lite.html')
         self.copy_tpl('category.html')
         self.copy_tpl('index.html')
         self.copy_tpl('infoblock.html')
-        
+
         # copy stylesheet to ./dropins folder
         try:
-            shutil.copy(os.path.join(self.gen_tpldir, 'shstyles.css'), os.path.join(self.smartvisu_dir, 'dropins', 'shstyles.css'))
+            shutil.copy(
+                os.path.join(self.gen_tpldir, 'shstyles.css'),
+                os.path.join(self.smartvisu_dir, 'dropins', 'shstyles.css'),
+            )
         except Exception:
-            self.logger.error(f"Could not copy shstyles.css from {self.gen_tpldir} to {os.path.join(self.smartvisu_dir, 'dropins', 'shstyles.css')}")
+            self.logger.error(
+                f'Could not copy shstyles.css from {self.gen_tpldir} to {os.path.join(self.smartvisu_dir, "dropins", "shstyles.css")}'
+            )
 
     #########################################################################
 
@@ -775,15 +780,17 @@ class SmartVisuGenerator:
         if self.smartvisu_version >= '2.9':
             for fn in os.listdir(self.shng_tpldir):
                 # move existing templates from old to new working directory
-                if (os.path.isfile(os.path.join(self.smartvisu_dir, 'dropins', fn)) and not fn == 'shstyles.css'):
+                if os.path.isfile(os.path.join(self.smartvisu_dir, 'dropins', fn)) and not fn == 'shstyles.css':
                     self.logger.debug(
                         f"copy_templates: Moving template '{fn}' from old to new working directory: smartVISU v{self.smartvisu_version} ({self.gen_tpldir})"
                     )
                     try:
                         shutil.move(os.path.join(self.smartvisu_dir, 'dropins', fn), self.gen_tpldir)
-                    except Exception:                 
-                        self.logger.error(f'Could not move {fn} from {self.smartvisu_dir}/dropins to {self.gen_tpldir}. Please check manually.')
- 
+                    except Exception:
+                        self.logger.error(
+                            f'Could not move {fn} from {self.smartvisu_dir}/dropins to {self.gen_tpldir}. Please check manually.'
+                        )
+
                 if (self.overwrite_templates) or (not os.path.isfile(os.path.join(self.gen_tpldir, fn))):
                     self.logger.debug(
                         f"copy_templates: Copying template '{fn}' from plugin to smartVISU v{self.smartvisu_version} ({self.gen_tpldir})"
@@ -796,7 +803,7 @@ class SmartVisuGenerator:
             if self.smartvisu_version >= '3.2':
                 shutil.copy2(os.path.join(self.sv_tpldir, 'infoblock.html'), self.gen_tpldir)
             # issue a warning if there is still a 'visu.css' in the  ./dropins folder
-            if (os.path.isfile(os.path.join(self.smartvisu_dir, 'dropins', 'visu.css'))):
+            if os.path.isfile(os.path.join(self.smartvisu_dir, 'dropins', 'visu.css')):
                 self.logger.warning(
                     f"copy_templates: probably old 'visu.css' found in {self.smartvisu_dir}/dropins. Please check / delete manually."
                 )

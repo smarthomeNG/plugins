@@ -78,15 +78,13 @@ class WebInterface(SmartPluginWebIf):
             item_count=0,
         )
 
-
     @cherrypy.expose
     def send_key(self, key=None):
         if isinstance(key, str) and key.startswith('KEY_'):
-            if  self.plugin._tv_version == 'classic':
+            if self.plugin._tv_version == 'classic':
                 self.plugin.push_classic(key)
             elif self.plugin._tv_version == 'samsung_m_series':
                 self.plugin.push_samsung_m_series(key)
-
 
     @cherrypy.expose
     def get_data_html(self, dataSet=None):

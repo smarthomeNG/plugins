@@ -39,7 +39,7 @@ class fronius(SmartPlugin):
     Main class of the Plugin. Does all plugin specific stuff and provides the update functions for the items
     """
 
-    PLUGIN_VERSION = '0.1.0'
+    PLUGIN_VERSION = '0.1.1'
     ALLOW_MULTIINSTANCE = False  # set to True if the plugin can run as multiple instances simultaneously
 
     def __init__(self, sh=None, **kwargs):
@@ -58,7 +58,7 @@ class fronius(SmartPlugin):
         self.itemsApi = Items.get_instance()
         self.init_webinterface(WebInterface)
 
-#---------------------- run ---------------------------------------------------
+    # ---------------------- run ---------------------------------------------------
     def run(self):
         self.logger.debug(self.translate("Methode '{method}' aufgerufen", {'method': 'run()'}))
 
@@ -67,7 +67,7 @@ class fronius(SmartPlugin):
         self.scheduler_add('midnight', self._midnight, cron='55 23 * *', prio=3)
         self.alive = True
 
-#---------------------- stop --------------------------------------------------
+    # ---------------------- stop --------------------------------------------------
     def stop(self):
         self.logger.debug(self.translate("Methode '{method}' aufgerufen", {'method': 'stop()'}))
         self.alive = False
@@ -75,34 +75,34 @@ class fronius(SmartPlugin):
         # this stops all schedulers the plugin has started.
         self.scheduler_remove_all()
 
-#---------------------- parse_item --------------------------------------------
-# Default plugin parse_item method. Is called when the plugin is initialized.
-# The plugin can, corresponding to its attribute keywords, decide what to do with
-# the item in the future, like adding it to an internal array for future reference
-# :param item:    The item to process.
-# :return:        If the plugin needs to be informed of an items change you should return a call back function
-#                 like the function update_item down below. An example when this is needed is the knx plugin
-#                 where parse_item returns the update_item function when the attribute knx_send is found.
-#                 This means that when the items value is about to be updated, the call back function is called
-#                 with the item, caller, source and dest as arguments and in case of the knx plugin the value
-#                 can be sent to the knx with a knx write function within the knx plugin.
-#------------------------------------------------------------------------------
+    # ---------------------- parse_item --------------------------------------------
+    # Default plugin parse_item method. Is called when the plugin is initialized.
+    # The plugin can, corresponding to its attribute keywords, decide what to do with
+    # the item in the future, like adding it to an internal array for future reference
+    # :param item:    The item to process.
+    # :return:        If the plugin needs to be informed of an items change you should return a call back function
+    #                 like the function update_item down below. An example when this is needed is the knx plugin
+    #                 where parse_item returns the update_item function when the attribute knx_send is found.
+    #                 This means that when the items value is about to be updated, the call back function is called
+    #                 with the item, caller, source and dest as arguments and in case of the knx plugin the value
+    #                 can be sent to the knx with a knx write function within the knx plugin.
+    # ------------------------------------------------------------------------------
     def parse_item(self, item):
         if self.has_iattr(item.conf, 'fronius_data'):
             self.logger.debug(f'parse item: {item}')
             self.add_item(item, updating=True)
         return self.update_item
 
-# --------------------- update_item -------------------------------------------
-#
-#        Item has been updated
-#
-#        This method is called, if the value of an item has been updated by SmartHomeNG.
-#        :param item: item to be updated towards the plugin
-#        :param caller: if given it represents the callers name
-#        :param source: if given it represents the source
-#        :param dest: if given it represents the dest
-# -----------------------------------------------------------------------------
+    # --------------------- update_item -------------------------------------------
+    #
+    #        Item has been updated
+    #
+    #        This method is called, if the value of an item has been updated by SmartHomeNG.
+    #        :param item: item to be updated towards the plugin
+    #        :param caller: if given it represents the callers name
+    #        :param source: if given it represents the source
+    #        :param dest: if given it represents the dest
+    # -----------------------------------------------------------------------------
     def update_item(self, item, caller=None, source=None, dest=None):
 
         # execute if the plugin is not stopped and only, if the item has not been changed by this plugin:
@@ -112,14 +112,16 @@ class fronius(SmartPlugin):
                 #                f"by caller '{self.callerinfo(caller, source)}'"
             )
 
-# --------------------------- poll_device -------------------------------------
-# poll the inverter and change the corrosponding items
-# -----------------------------------------------------------------------------
+    # --------------------------- poll_device -------------------------------------
+    # poll the inverter and change the corrosponding items
+    # -----------------------------------------------------------------------------
     def poll_device(self):
 
         # check if another cyclic cmd run is still active
         if self._cyclic_update_active:
-            self.logger.warning('Triggered cyclic poll_device, but previous cyclic run is still active. Therefore request will be skipped.')
+            self.logger.warning(
+                'Triggered cyclic poll_device, but previous cyclic run is still active. Therefore request will be skipped.'
+            )
             return
         else:
             self.logger.debug('Triggering cyclic poll_device')
@@ -168,7 +170,7 @@ class fronius(SmartPlugin):
                     # Calculate the day engery using db plugin. Check if p_pv item is in database.
                     last_midnight = int(datetime.combine(datetime.today(), time.min).timestamp() * 1000)
                     try:
-                        self._p_pv_day = item['item'].db('integrate',last_midnight) / 3600000
+                        self._p_pv_day = item['item'].db('integrate', last_midnight) / 3600000
                     except Exception:
                         self.logger.error(f'Item {item} is not in database. Please add database: yes to the item file.')
                 if self.get_iattr_value(item['item'].conf, 'fronius_data') == 'p_pv_day':
@@ -178,15 +180,13 @@ class fronius(SmartPlugin):
         finally:
             self._cyclic_update_active = False
 
-
-# ------------------------------ _midnight --------------------------------
-# Called by the scheduler at midnight. Store the daily engergy sum
-# into the database item if it exists.
-# -----------------------------------------------------------------------------
+    # ------------------------------ _midnight --------------------------------
+    # Called by the scheduler at midnight. Store the daily engergy sum
+    # into the database item if it exists.
+    # -----------------------------------------------------------------------------
     def _midnight(self):
         self.logger.debug('Midnight')
         self.logger.debug(self._p_pv_day)
         for key, item in self._plg_item_dict.items():
             if self.get_iattr_value(item['item'].conf, 'fronius_data') == 'p_pv_day_database':
                 item['item'](self._p_pv_day, self.get_fullname())
-

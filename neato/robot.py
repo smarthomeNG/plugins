@@ -92,13 +92,12 @@ class Robot:
 
     def setClientIDHash(self, hash):
         self._clientIDHash = hash
-    
+
     def getSecretKeyValid(self):
         if self.__secretKey == '':
             return 'invalid'
         else:
             return 'valid'
-
 
     # Send command to robot. Return None if not successful
     def robot_command(self, command, arg1=None, arg2=None):
@@ -594,8 +593,8 @@ class Robot:
     def get_secretKey_viaOauth(self):
         secretKey = ''
         url = self.__urlBeehive + '/users/me/robots'
-        self.logger.debug(f"Start function get secretKey via Oauth2 from url {url}")
-      
+        self.logger.debug(f'Start function get secretKey via Oauth2 from url {url}')
+
         try:
             request_robots_response = self._session.get(
                 url,
@@ -615,7 +614,6 @@ class Robot:
 
         statusCode = request_robots_response.status_code
         if statusCode != 200:
-            
             self.logger.warning(
                 'Error during secret token request: {0} | WWW-Authenticate: {1} | Body: {2}'.format(
                     statusCode,
@@ -624,7 +622,7 @@ class Robot:
                 )
             )
 
-            #self.logger.debug(
+            # self.logger.debug(
             #    'Error during secret token request:\n'
             #    'URL: %s\n'
             #    'HTTP Status: %s\n'
@@ -643,11 +641,11 @@ class Robot:
             #        key: ('<redacted>' if key.lower() == 'authorization' else value)
             #        for key, value in request_robots_response.request.headers.items()
             #    }
-            #)
+            # )
             return ''
 
         self._numberRobots = len(request_robots_response.json())
-        self.logger.debug(f"{self._numberRobots} robot(s) found")        
+        self.logger.debug(f'{self._numberRobots} robot(s) found')
 
         # Pick first robot in the list for use. Plugin not ready to handle multiple robots
         responseJson = request_robots_response.json()[0]
@@ -667,7 +665,7 @@ class Robot:
 
         if 'model' in responseJson:
             self.modelname = responseJson['model']
-                # self.logger.debug("Model via oauth2 is {0}".format(self.modelname))
+            # self.logger.debug("Model via oauth2 is {0}".format(self.modelname))
 
         if 'firmware' in responseJson:
             self.firmware = responseJson['firmware']
@@ -679,7 +677,7 @@ class Robot:
             self.__secretKey = secretKey
             return secretKey
         else:
-            self.logger.warning("No section robot found when requesting secret key.")
-            self.logger.debug(f"Secret key request answer is {request_robots_response}")
+            self.logger.warning('No section robot found when requesting secret key.')
+            self.logger.debug(f'Secret key request answer is {request_robots_response}')
 
         return ''

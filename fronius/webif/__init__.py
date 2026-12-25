@@ -65,7 +65,7 @@ class WebInterface(SmartPluginWebIf):
         :return: contents of the template after being rendered
         """
         if action is not None:
-            if action == "midnight":
+            if action == 'midnight':
                 self.plugin._midnight()
 
         pagelength = self.plugin.get_parameter_value('webif_pagelength')

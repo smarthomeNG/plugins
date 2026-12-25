@@ -49,7 +49,7 @@ SV_NAME_KEYS = ('sv_hostname', 'driver_address2')  # entries in smartVISU's conf
 
 
 class SmartVisu(SmartPlugin):
-    PLUGIN_VERSION = '2.1.0'
+    PLUGIN_VERSION = '2.1.1'
     ALLOW_MULTIINSTANCE = True
 
     visu_definition = None
