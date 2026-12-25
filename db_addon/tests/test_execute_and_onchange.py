@@ -187,6 +187,55 @@ class TestPeriodChange(TestDatabaseBase):
         self.assertEqual(yesterday.date(), self.addon.periods['day'])
 
 
+class TestWorkLoop(TestDatabaseBase):
+    def setUp(self):
+        self.addon = addon_for(self, self.plugin())
+        self.addon.alive = True
+
+    def work(self, *entries):
+        """Run the work loop over *entries*; it is stopped once the queue is empty."""
+        for entry in entries:
+            self.addon.item_queue.put(entry)
+        queued_get = self.addon.item_queue.get
+
+        def get(*_args):
+            if self.addon.item_queue.empty():
+                self.addon.alive = False
+                raise queue.Empty
+            return queued_get()
+
+        with (
+            mock.patch.object(self.addon.item_queue, 'get', side_effect=get),
+            mock.patch.object(self.addon.logger, 'exception') as logged,
+        ):
+            self.addon.work_item_queue()
+        return logged
+
+    def test_a_failing_item_does_not_end_the_loop(self):
+        first, second = get_item(self, 'main.num'), get_item(self, 'main.str')
+        for handler, entries in (
+            ('handle_ondemand', (first, second)),
+            ('handle_onchange', ((first, 1, None), (second, 2, None))),
+        ):
+            with self.subTest(handler=handler):
+                self.addon.alive = True
+                with mock.patch.object(self.addon, handler, side_effect=[IndexError('no data'), None]) as handle:
+                    logged = self.work(*entries)
+                self.assertEqual(2, handle.call_count)
+                logged.assert_called_once()
+                self.assertIn('main.num', logged.call_args.args[0])
+
+    def test_a_failing_period_change_does_not_end_the_loop(self):
+        item = get_item(self, 'main.num')
+        with (
+            mock.patch.object(self.addon, '_start_new_periods', side_effect=[ValueError('broken'), None, None]),
+            mock.patch.object(self.addon, 'handle_ondemand') as handle,
+        ):
+            logged = self.work(item)
+        handle.assert_called_once_with(item)
+        logged.assert_called_once()
+
+
 class TestExecuteItems(TestDatabaseBase):
     def setUp(self):
         self.addon = addon_for(self, self.plugin())

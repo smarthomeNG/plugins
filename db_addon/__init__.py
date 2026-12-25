@@ -1074,16 +1074,22 @@ class DatabaseAddOn(SmartPlugin):
     def work_item_queue(self) -> None:
         """Handles item queue were all to be executed items were be placed in."""
 
+        # an error must not end the loop, run() is not started again
         while self.alive:
             # within 10 s of a period change, whether or not anything is queued
-            self._start_new_periods()
+            try:
+                self._start_new_periods()
+            except Exception:
+                self.logger.exception('Error while setting the onchange items of a new period.')
+
             try:
                 queue_entry = self.item_queue.get(True, 10)
                 self.logger.debug(f'{queue_entry=}')
             except queue.Empty:
                 self.active_queue_item = '-'
-                pass
-            else:
+                continue
+
+            try:
                 if isinstance(queue_entry, tuple):
                     item, value, changed = queue_entry
                     self.logger.info(
@@ -1097,6 +1103,8 @@ class DatabaseAddOn(SmartPlugin):
                     )
                     self.active_queue_item = str(queue_entry.property.path)
                     self.handle_ondemand(queue_entry)
+            except Exception:
+                self.logger.exception(f'Error while working on item {self.active_queue_item}, it is skipped.')
 
     def work_update_item_delay_deque(self):
         """check if entries in update_item_delay_deque are due, if so put it to working queue"""
