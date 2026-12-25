@@ -135,8 +135,9 @@ class DatabaseAddOn(SmartPlugin):
         # get debug log options
         self.debug_log = DebugLogOptions(self.log_level)
 
-        # init cache data
-        self.init_cache_data()
+        # init cache dicts; run() restores the saved data, which needs the items
+        self._init_cache_dicts()
+        self.periods = self._period_starts(self._timestamp_to_datetime(time.time()).date())
 
         # init webinterface
         self.init_webinterface(WebInterface)
@@ -148,8 +149,11 @@ class DatabaseAddOn(SmartPlugin):
 
         self.logger.dbghigh(self.translate("Methode '{method}' aufgerufen", {'method': 'run()'}))
 
-        # resumed after stop(): the cached values miss what changed meanwhile
-        if self.alive is False:
+        # at the start the saved data is restored, the items are loaded by now. After stop() the cached values
+        # miss what changed meanwhile
+        if self.alive is None:
+            self.init_cache_data()
+        else:
             self._init_cache_dicts()
 
         # check existence of db-plugin, get parameters, and init connection to db
@@ -928,17 +932,14 @@ class DatabaseAddOn(SmartPlugin):
         return None
 
     def init_cache_data(self):
-        """init cache dicts by reading pickle"""
+        """
+        Empty the cache dicts and restore the start values of the periods, which save_cache_data() saved
 
-        def create_items_1(d):
-            n_d = {}
-            for item_str in d:
-                item = self.items.return_item(item_str)
-                if item is not None:
-                    n_d[item] = d[item_str]
-            return n_d
+        Only those hold until their period ends. A saved minimum or maximum would miss the changes made before
+        run() is done, and a saved item id may belong to another item in a database which was changed meanwhile.
+        """
 
-        def create_items_2(d):
+        def create_items(d):
             n_d = {}
             for timeframe in d:
                 n_d[timeframe] = {}
@@ -959,9 +960,7 @@ class DatabaseAddOn(SmartPlugin):
             self.logger.info('Unable to extract db_addon data from pickle file. Start with empty cache.')
             return
 
-        current_values = raw_data.get('current_values')
         previous_values = raw_data.get('previous_values')
-        item_cache = raw_data.get('item_cache')
         stop_time = raw_data.get('stop_time')
 
         # onchange items of the periods which ended while stopped get a new value, even if the data are too old
@@ -972,23 +971,13 @@ class DatabaseAddOn(SmartPlugin):
             self.logger.info('Data for db_addon read from pickle are expired. Start with empty cache.')
             return
 
-        if isinstance(current_values, dict):
-            self.current_values = create_items_2(current_values)
         if isinstance(previous_values, dict):
-            self.previous_values = create_items_2(previous_values)
-        if isinstance(item_cache, dict):
-            self.item_cache = create_items_1(item_cache)
+            self.previous_values.update(create_items(previous_values))
 
     def save_cache_data(self):
-        """save all relevant data to survive restart, transform items in item_str"""
+        """save the data which is still valid after a restart, transform items in item_str"""
 
-        def clean_items_1(d):
-            n_d = {}
-            for item in d:
-                n_d[item.property.path] = d[item]
-            return n_d
-
-        def clean_items_2(d):
+        def clean_items(d):
             n_d = {}
             for timeframe in d:
                 n_d[timeframe] = {}
@@ -996,14 +985,7 @@ class DatabaseAddOn(SmartPlugin):
                     n_d[timeframe][item.property.path] = d[timeframe][item]
             return n_d
 
-        self._save_pickle(
-            {
-                'current_values': clean_items_2(self.current_values),
-                'previous_values': clean_items_2(self.previous_values),
-                'item_cache': clean_items_1(self.item_cache),
-                'stop_time': int(time.time()),
-            }
-        )
+        self._save_pickle({'previous_values': clean_items(self.previous_values), 'stop_time': int(time.time())})
 
     #########################################
     #           Item Handling

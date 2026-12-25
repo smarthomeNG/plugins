@@ -579,15 +579,20 @@ class TestRunAndStop(TestDatabaseBase):
         self.addon.stop()
         self.assertEqual([], self.work_loops())
 
-    def test_a_resumed_plugin_drops_the_cached_values(self):
-        self.addon.current_values['day'] = {'item': {'max': 1}}
+    def test_a_start_restores_the_saved_values_and_a_resume_drops_them(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.addon.data_storage_path = os.path.join(directory.name, 'data.pkl')
+        saved = {'previous_values': {'day': {'main.num': {'': 100}}}, 'stop_time': int(time.time())}
+        self.addon._save_pickle(saved)  # read by run(), the items are not loaded yet when the plugin is initialized
+
         self.run_plugin()
-        self.assertEqual({'item': {'max': 1}}, self.addon.current_values['day'])  # restored at the start
+        self.assertEqual({get_item(self, 'main.num'): {'': 100}}, self.addon.previous_values['day'])
 
         self.addon.stop()
         self.run_plugin()
 
-        self.assertEqual({}, self.addon.current_values['day'])
+        self.assertEqual({}, self.addon.previous_values['day'])
         self.addon.stop()
 
 
@@ -641,6 +646,20 @@ class TestSavePickle(TestDatabaseBase):
         self.addon.data_storage_path = os.path.join(self.directory, 'sub', 'data.pkl')
         self.addon._save_pickle({'a': 1})
         self.assertEqual({'a': 1}, self.addon._read_pickle())
+
+    def test_only_the_start_values_survive_a_restart(self):
+        self.addon.data_storage_path = os.path.join(self.directory, 'data.pkl')
+        source = get_item(self, 'main.num')
+        self.addon.previous_values['day'] = {source: {'': 1}}
+        self.addon.current_values['day'] = {source: {'max': 9}}  # misses what changes until run() is done
+        self.addon.item_cache = {source: {'id': 7}}  # another item in a database which was changed meanwhile
+
+        self.addon.save_cache_data()
+        self.addon.init_cache_data()
+
+        self.assertEqual({source: {'': 1}}, self.addon.previous_values['day'])
+        self.assertEqual({}, self.addon.current_values['day'])
+        self.assertEqual({}, self.addon.item_cache)
 
     def test_directory_which_cannot_be_created_is_not_an_error(self):
         blocker = os.path.join(self.directory, 'file')
