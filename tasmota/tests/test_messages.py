@@ -1,0 +1,212 @@
+"""
+Messages from tasmota devices, as the plugin turns them into device data and item values.
+"""
+
+import os
+from unittest import mock
+
+from .base import TasmotaTestBase
+
+
+class MessageTestBase(TasmotaTestBase):
+    ITEMS_FILE = os.path.join(os.path.dirname(__file__), 'test_items_messages.yaml')
+
+    def setUp(self):
+        self.tasmota = self.plugin()
+
+    def state(self, payload: dict, topic: str = 'dev1') -> None:
+        """Pass ``payload`` as tele/<topic>/STATE message."""
+        self.tasmota.on_mqtt_message(f'tele/{topic}/STATE', payload, 0, False)
+
+    def status0(self, payload: dict, topic: str = 'dev1') -> None:
+        """Pass ``payload`` as stat/<topic>/STATUS0 message."""
+        self.tasmota.on_mqtt_status0_message(f'stat/{topic}/STATUS0', payload, 0, False)
+
+    def result(self, payload: dict, topic: str = 'dev1') -> None:
+        """Pass ``payload`` as tele/<topic>/RESULT message."""
+        self.tasmota.on_mqtt_message(f'tele/{topic}/RESULT', payload, 0, False)
+
+    def value(self, path: str):
+        return self.item_at(path)()
+
+
+class TestWifi(MessageTestBase):
+    def test_device_of_the_items_is_known(self):
+        self.assertIn('dev1', self.tasmota.tasmota_devices)
+        self.assertTrue(self.tasmota.tasmota_devices['dev1']['connected_to_item'])
+
+    def test_negative_signal_is_stored(self):
+        self.state({'Wifi': {'RSSI': 50, 'Signal': -75}})
+
+        self.assertEqual(-75, self.tasmota.tasmota_devices['dev1']['wifi_signal'])
+
+    def test_signal_as_string_is_stored(self):
+        self.state({'Wifi': {'Signal': '-61'}})
+
+        self.assertEqual(-61, self.tasmota.tasmota_devices['dev1']['wifi_signal'])
+
+    def test_message_without_signal_is_ignored(self):
+        self.state({'Wifi': {'RSSI': 50}})
+
+        self.assertNotIn('wifi_signal', self.tasmota.tasmota_devices['dev1'])
+
+
+class TestRf(MessageTestBase):
+    def test_received_rf_key_sets_its_item(self):
+        self.result({'RfReceived': {'Sync': 10120, 'Low': 330, 'High': 980, 'Data': '3602B8', 'RfKey': 16}})
+
+        self.assertIs(True, self.value('dev1.rf16'))
+
+    def test_rf_key_with_false_resets_its_item(self):
+        item = self.item_at('dev1.rf15')
+        item(True, 'test')
+
+        self.result({'RfReceived': {'Sync': 10120, 'Low': 330, 'High': 980, 'Data': '3602B9', 'RfKey': 15}})
+
+        self.assertIs(False, self.value('dev1.rf15'))
+
+
+STATUS0 = {
+    'Status': {'Module': 75, 'DeviceName': 'Plug', 'FriendlyName': ['Plug 1'], 'Topic': 'dev1'},
+    'StatusFWR': {'Version': '14.4.1(tasmota)'},
+    'StatusLOG': {'TelePeriod': 300},
+    'StatusNET': {'Hostname': 'plug-1', 'IPAddress': '192.168.2.33', 'Mac': '84:CC:A8:AA:1B:0E'},
+    'StatusSTS': {'Uptime': '0T23:18:30', 'UptimeSec': 83910},
+}
+
+
+class TestStatus0(MessageTestBase):
+    def test_device_data_is_taken_from_the_interview(self):
+        self.status0(STATUS0)
+
+        device = self.tasmota.tasmota_devices['dev1']
+        self.assertEqual(
+            ('Plug 1', '192.168.2.33', '14.4.1', '84:CC:A8:AA:1B:0E', 75),
+            (
+                device.get('friendly_name'),
+                device.get('ip'),
+                device.get('fw_ver'),
+                device.get('mac'),
+                device.get('template'),
+            ),
+        )
+        self.assertEqual('interviewed', device['status'])
+
+    def test_matching_teleperiod_is_kept(self):
+        with mock.patch.object(self.tasmota, 'publish_topic') as publish:
+            self.status0(STATUS0)
+
+        self.assertEqual(300, self.tasmota.tasmota_devices['dev1']['teleperiod'])
+        self.assertEqual([], [call.args[:2] for call in publish.call_args_list])
+
+    def test_other_teleperiod_is_set_to_the_telemetry_period(self):
+        with mock.patch.object(self.tasmota, 'publish_topic') as publish:
+            self.status0({**STATUS0, 'StatusLOG': {'TelePeriod': 60}})
+
+        self.assertEqual([('cmnd/dev1/teleperiod', 300)], [call.args[:2] for call in publish.call_args_list])
+
+    def test_rf_key_item_with_unknown_parameter_leaves_the_others_set(self):
+        self.result({'RfReceived': {'Sync': 10120, 'Low': 330, 'High': 980, 'Data': '3602BA', 'RfKey': 14}})
+
+        self.assertEqual((False, True), (self.value('dev1.rf14_unknown'), self.value('dev1.rf14')))
+
+    def test_rf_key_parameter_applies_to_its_own_item_only(self):
+        item = self.item_at('dev1.rf12_false')
+        item(True, 'test')
+
+        self.result({'RfReceived': {'Sync': 10120, 'Low': 330, 'High': 980, 'Data': '3602BB', 'RfKey': 12}})
+
+        self.assertEqual((False, True), (self.value('dev1.rf12_false'), self.value('dev1.rf12')))
+
+
+class TestLights(MessageTestBase):
+    def test_dimmer_and_white_0_are_set(self):
+        for path in ('dev1.dimmer', 'dev1.white'):
+            item = self.item_at(path)
+            item(50, 'test')
+
+        self.result({'Dimmer': 0, 'White': 0})
+
+        self.assertEqual((0, 0), (self.value('dev1.dimmer'), self.value('dev1.white')))
+
+
+class TestZigbee(MessageTestBase):
+    def test_message_with_the_coordinator_sets_the_devices(self):
+        self.tasmota.on_mqtt_message(
+            'tele/dev1/SENSOR',
+            {'ZbReceived': {'0x0000': {'Device': '0x0000', 'LinkQuality': 80}, 'Fenster_01': {'Contact': 1}}},
+            0,
+            False,
+        )
+
+        self.assertEqual(1, self.value('dev1.window'))
+        self.assertNotIn('0x0000', self.tasmota.tasmota_zigbee_devices)
+
+
+class TestStatus0OfUnknownDevice(MessageTestBase):
+    def test_unknown_device_is_learned(self):
+        self.status0({**STATUS0, 'Status': {**STATUS0['Status'], 'Topic': 'dev9'}}, topic='dev9')
+
+        device = self.tasmota.tasmota_devices['dev9']
+        self.assertEqual(('interviewed', '192.168.2.33'), (device['status'], device.get('ip')))
+
+    def test_device_first_seen_by_its_lwt_takes_the_interview_data(self):
+        self.tasmota.on_mqtt_lwt_message('tele/dev9/LWT', True, 0, False)
+        self.status0({**STATUS0, 'Status': {**STATUS0['Status'], 'Topic': 'dev9'}}, topic='dev9')
+
+        device = self.tasmota.tasmota_devices['dev9']
+        self.assertEqual(('192.168.2.33', '14.4.1'), (device.get('ip'), device.get('fw_ver')))
+
+
+class TestCapabilities(MessageTestBase):
+    def test_capability_of_a_device_is_its_own(self):
+        self.result({'Dimmer': 40}, topic='dev1')
+        self.tasmota.on_mqtt_message(
+            'tele/dev2/SENSOR', {'Time': '2026-12-18T08:00:00', 'SML': {'Total': 1.5}}, 0, False
+        )
+
+        self.assertEqual(
+            (True, False, True),
+            (self.tasmota.has_lights(), self.tasmota.has_lights('dev2'), self.tasmota.has_lights('dev1')),
+        )
+        self.assertEqual((True, False), (self.tasmota.has_other_sensor('dev2'), self.tasmota.has_other_sensor('dev1')))
+
+
+class TestStatus0WithoutLog(MessageTestBase):
+    def test_status_without_log_part_is_handled(self):
+        self.status0({k: v for k, v in STATUS0.items() if k != 'StatusLOG'})
+
+        device = self.tasmota.tasmota_devices['dev1']
+        self.assertEqual(('192.168.2.33', '0T23:18:30'), (device.get('ip'), device.get('uptime')))
+
+    def test_status_with_other_sts_part_is_ignored(self):
+        self.status0({**STATUS0, 'StatusSTS': 'unexpected'})
+
+        self.assertEqual('-', self.tasmota.tasmota_devices['dev1']['uptime'])
+
+
+class TestInfoMessages(MessageTestBase):
+    def test_info_messages_are_subscribed(self):
+        with mock.patch.object(self.tasmota, 'add_subscription') as subscribe:
+            self.tasmota.add_tasmota_subscriptions()
+
+        topics = {call.args[0] for call in subscribe.call_args_list}
+        self.assertLessEqual({'tele/+/INFO1', 'tele/+/INFO2', 'tele/+/INFO3'}, topics)
+
+    def test_info2_sets_the_ip_address(self):
+        self.tasmota.on_mqtt_info_message(
+            'tele/dev1/INFO2', {'Info2': {'WebServerMode': 'Admin', 'IPAddress': '192.168.2.25'}}, 0, False
+        )
+
+        self.assertEqual('192.168.2.25', self.tasmota.tasmota_devices['dev1']['ip'])
+
+
+class TestDeviceOffline(MessageTestBase):
+    def test_offline_zigbee_bridge_stays_the_zigbee_bridge(self):
+        self.tasmota.tasmota_devices['dev1']['zigbee']['status'] = 'discovered'
+        self.result({'Dimmer': 40})
+
+        self.tasmota._set_device_offline('dev1')
+
+        self.assertEqual('dev1', self.tasmota.get_tasmota_device_w_zigbee())
+        self.assertEqual({}, self.tasmota.tasmota_devices['dev1']['lights'])

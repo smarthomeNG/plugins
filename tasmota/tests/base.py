@@ -73,3 +73,11 @@ class TasmotaTestBase(unittest.TestCase):
         for item in self.sh.items.return_items():
             plugin.parse_item(item)
         return plugin
+
+    def item_at(self, path: str) -> lib.item.item.Item:
+        """The item at ``path`` of the test's MockSmartHome."""
+        items = self.sh.items
+        assert items is not None
+        item = items.return_item(path)
+        assert item is not None, path
+        return item

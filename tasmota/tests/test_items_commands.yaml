@@ -1,0 +1,39 @@
+dev1:
+    rf_send:
+        type: dict
+        tasmota_topic: dev1
+        tasmota_attr: rf_send
+    zb_forget:
+        type: str
+        tasmota_topic: dev1
+        tasmota_attr: zb_forget
+    zb_ping:
+        type: str
+        tasmota_topic: dev1
+        tasmota_attr: zb_ping
+    ct:
+        type: num
+        tasmota_topic: dev1
+        tasmota_attr: ct
+    rf_key_send:
+        type: num
+        tasmota_topic: dev1
+        tasmota_attr: rf_key_send
+    white:
+        type: num
+        tasmota_topic: dev1
+        tasmota_attr: white
+    lamp_dimmer:
+        type: num
+        tasmota_topic: dev1
+        tasmota_zb_device: Lamp
+        tasmota_zb_attr: dimmer
+    power:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_attr: Relay
+    button2:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_attr: button
+        tasmota_button: 2
