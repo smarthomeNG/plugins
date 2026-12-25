@@ -92,12 +92,12 @@ class Vicare(SmartPlugin):
         temp = self.get_parameter_value('accessToken')
         if not temp == '':
             self.accessToken = temp
-            self.logger.info(f'Successfully loaded accessToken from plugin.yaml: {self.accessToken}')
+            self.logger.info('Successfully loaded accessToken from plugin.yaml')
 
         temp = self.get_parameter_value('refreshToken')
         if not temp == '':
             self.refreshToken = temp
-            self.logger.info(f'Successfully loaded refresh token from plugin.yaml: {self.refreshToken}')
+            self.logger.info('Successfully loaded refresh token from plugin.yaml')
 
         self.init_webinterface(WebInterface)
         self.logger.debug('Init completed.')
@@ -276,7 +276,7 @@ class Vicare(SmartPlugin):
         responseJson = response.json()
         if 'access_token' in responseJson:
             accessToken = responseJson['access_token']
-            self.logger.info(f'SUCCESS: accessToken is {accessToken}')
+            self.logger.info('SUCCESS: accessToken refreshed')
             self.accessToken = accessToken
             param_dict = {'accessToken': str(self.accessToken)}
             self.update_config_section(param_dict)
@@ -317,12 +317,9 @@ class Vicare(SmartPlugin):
 
         self.logger.info('Request for token request was successfull')
         responseGetTokenJson = responseGetToken.json()
-        self.logger.debug(f'Debug Access token to find expiration date. Json: {responseGetTokenJson}')
-        self.logger.debug(f'Request for token request as json: {responseGetTokenJson}')
         if 'access_token' in responseGetTokenJson:
             accessToken = responseGetTokenJson['access_token']
-            self.logger.info(f'SUCCESS: Request token is {accessToken}')
-            self.logger.warning(f'Debug: SUCCESS: Request token is {accessToken}')
+            self.logger.info('SUCCESS: accessToken received')
             self.accessToken = accessToken
             param_dict = {'accessToken': str(self.accessToken)}
             self.update_config_section(param_dict)
@@ -334,7 +331,7 @@ class Vicare(SmartPlugin):
 
         if 'refresh_token' in responseGetTokenJson:
             refreshToken = responseGetTokenJson['refresh_token']
-            self.logger.info(f'SUCCESS: Refresh token is {refreshToken}')
+            self.logger.info('SUCCESS: Refresh token received')
             self.refreshToken = refreshToken
             param_dict = {'refreshToken': str(self.refreshToken)}
             self.update_config_section(param_dict)
@@ -871,17 +868,15 @@ class Vicare(SmartPlugin):
             self.logger.warning(f'SUCCESS: Location in response header: {response.headers}')
 
         self.logger.warning('Debug: Fetching token...')
-        token = oauth_session.fetch_token(
+        oauth_session.fetch_token(
             TOKEN_URL, authorization_response=response.headers['Location'], code_verifier=codeVerifier
         )
-
-        self.logger.warning(f'Debug: token reponse: {token}')
 
         if oauth_session.token is None:
             self.logger.error('PyViCareInvalidCredentialsError')
             return 'error'
         else:
-            self.logger.warning(f'SUCCESS: Valid token received: {oauth_session.token}')
+            self.logger.warning('SUCCESS: Valid token received')
             self.accessToken = oauth_session.token
             param_dict = {'testaccessToken': str(self.accessToken)}
             self.update_config_section(param_dict)
