@@ -39,14 +39,23 @@ class TestHandleOndemand(TestDatabaseBase):
                 value = self.ondemand(fct, 'serie', sub_cat, _query_item=mock.Mock(return_value=SERIES))
                 self.assertEqual(SERIES, value)
 
-    def test_value_list_series_items_get_the_value_list(self):
-        for fct, sub_cat in (
-            ('serie_tagesmittelwert_stunde_30_0d', 'mittel_h1'),
-            ('serie_tagesmittelwert_tag_stunde_30d', 'mittel_d_h'),
+    def test_value_list_items_get_their_timestamps_in_milliseconds(self):
+        value_list = [[timestamp // 1000, value] for timestamp, value in SERIES]  # calculated in seconds
+        for fct, cat, sub_cat in (
+            ('serie_tagesmittelwert_stunde_30_0d', 'serie', 'mittel_h1'),
+            ('serie_tagesmittelwert_tag_stunde_30d', 'serie', 'mittel_d_h'),
+            ('tagesmittelwert', 'tagesmittel', 'complex'),
+            ('tagesmitteltemperatur', 'tagesmittel', 'complex'),
         ):
-            with self.subTest(sub_cat=sub_cat):
-                value = self.ondemand(fct, 'serie', sub_cat, _prepare_value_list=mock.Mock(return_value=SERIES))
+            with self.subTest(fct=fct):
+                value = self.ondemand(fct, cat, sub_cat, _prepare_value_list=mock.Mock(return_value=value_list))
                 self.assertEqual(SERIES, value)
+
+    def test_value_list_item_keeps_its_value_without_data(self):
+        for cat, sub_cat in (('serie', 'mittel_h1'), ('tagesmittel', 'complex')):
+            with self.subTest(sub_cat=sub_cat):
+                value = self.ondemand('', cat, sub_cat, _prepare_value_list=mock.Mock(return_value=None))
+                self.assertIsNone(value)
 
     def test_query_series_item_without_data_gets_an_empty_series(self):
         value = self.ondemand(

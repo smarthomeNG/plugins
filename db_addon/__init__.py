@@ -1204,7 +1204,7 @@ class DatabaseAddOn(SmartPlugin):
 
             # handle items of sub_category 'mittel_h1' and 'mittel_d_h' like 'serie_tagesmittelwert_stunde_30_0d' and 'serie_tagesmittelwert_tag_stunde_30d'
             elif db_addon_fct_sub_cat in ['mittel_h1', 'mittel_d_h']:
-                result = self._prepare_value_list(**params)
+                result = self._value_list_series(params)
 
             # handle items of sub_category 'minmax', 'mittel_d' and 'mittel_h' like 'serie_minmax_monat_min_15m',
             # 'serie_tagesmittelwert_0d' and 'serie_tagesmittelwert_stunde_0d'
@@ -1225,7 +1225,7 @@ class DatabaseAddOn(SmartPlugin):
                     result = _result[0][1]
 
             elif db_addon_fct_sub_cat == 'complex':
-                result = self._prepare_value_list(**params)
+                result = self._value_list_series(params)
 
         # handle all items of category 'summe'
         elif db_addon_fct_cat == 'summe':
@@ -2212,6 +2212,17 @@ class DatabaseAddOn(SmartPlugin):
             first_day=self._timestamp_to_datetime(ts_start / 1000).date(),
         )
         return None if months is None else [[int(timestamp * 1000), value] for timestamp, value in months]
+
+    def _value_list_series(self, params: dict) -> Union[list, None]:
+        """
+        _prepare_value_list as item value, with timestamps in ms like the series queried from the database
+
+        The calculations based on _prepare_value_list use its timestamps in seconds.
+
+        :return: [timestamp in ms, value, ...] per hour or day, None without data
+        """
+        values = self._prepare_value_list(**params)
+        return None if values is None else [[timestamp * 1000, *rest] for timestamp, *rest in values]
 
     def _handle_temp_sums(
         self,
