@@ -368,6 +368,11 @@ class Nuki(MqttPlugin):
         if callbacks is not None:
             for c in callbacks['callbacks']:
                 response = self._api_call(self._base_url, endpoint='callback/remove', token=self._token, id=c['id'])
+                if response is None:
+                    self.logger.warning(
+                        "Plugin '%s': No response while removing callback %s", self.get_shortname(), c['id']
+                    )
+                    return
                 if response['success']:
                     self.logger.debug(
                         "Plugin '{pluginname}': Callback with id {id} removed.".format(
@@ -395,6 +400,13 @@ class Nuki(MqttPlugin):
                         response = self._api_call(
                             self._base_url, endpoint='callback/add', token=self._token, callback_url=self._callback_url
                         )
+                        if response is None:
+                            self.logger.warning(
+                                "Plugin '%s': No response while registering callback; "
+                                'automatic status updates may be unavailable.',
+                                self.get_shortname(),
+                            )
+                            return
                         if not response['success']:
                             self.logger.warning(
                                 "Plugin '{pluginname}': Error establishing the callback url: {message}".format(

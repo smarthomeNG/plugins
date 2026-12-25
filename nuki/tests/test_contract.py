@@ -100,6 +100,66 @@ class TestNukiContract(base.BasePluginContractTest, with_yaml.YamlPluginContract
                 if trigger == 'mqtt_state':
                     self.assertNotIn('nuki/1/state', self.plugin._subscribed_topics)
 
+    def test_start_survives_callback_registration_timeout(self):
+        self.plugin._mode = 2
+        self.plugin._nuki_lock = nuki.threading.Lock()
+        self.plugin._callback_ip = '127.0.0.1'
+        self.plugin._callback_url = 'http://127.0.0.1/nuki_callback/'
+        self.plugin.logger = logging.getLogger('test.nuki.callback')
+        response = nuki.requests.Response()
+        response.status_code = 200
+        response._content = b'{"callbacks": []}'
+        with (
+            patch.object(nuki.requests, 'get', side_effect=[response, response, nuki.requests.ReadTimeout('timeout')]),
+            patch.object(self.plugin, 'scheduler_add') as scheduler_add,
+            self.assertLogs('test.nuki.callback', level='WARNING') as logs,
+        ):
+            self.plugin.run()
+
+        self.assertTrue(self.plugin.alive)
+        scheduler_add.assert_called_once()
+        self.assertFalse(self.plugin._nuki_lock.locked())
+        self.assertTrue(any('timeout' in message for message in logs.output))
+        self.assertTrue(any('callback' in message.lower() for message in logs.output))
+
+    def test_clear_callbacks_survives_removal_timeout(self):
+        self.plugin._mode = 2
+        self.plugin._nuki_lock = nuki.threading.Lock()
+        self.plugin.logger = logging.getLogger('test.nuki.callback')
+        response = nuki.requests.Response()
+        response.status_code = 200
+        response._content = b'{"callbacks": [{"id": 42}]}'
+        with (
+            patch.object(nuki.requests, 'get', side_effect=[response, nuki.requests.ReadTimeout('timeout')]),
+            self.assertLogs('test.nuki.callback', level='WARNING') as logs,
+        ):
+            self.plugin._clear_callbacks()
+
+        self.assertFalse(self.plugin._nuki_lock.locked())
+        self.assertTrue(any('timeout' in message for message in logs.output))
+        self.assertTrue(any('callback' in message.lower() for message in logs.output))
+
+    def test_callback_registration_succeeds(self):
+        self.plugin._mode = 2
+        self.plugin._nuki_lock = nuki.threading.Lock()
+        self.plugin._callback_ip = '127.0.0.1'
+        self.plugin._callback_url = 'http://127.0.0.1/nuki_callback/'
+        self.plugin.logger = logging.getLogger('test.nuki.callback')
+        responses = []
+        for content in (b'{"callbacks": []}', b'{"success": true}'):
+            response = nuki.requests.Response()
+            response.status_code = 200
+            response._content = content
+            responses.append(response)
+        with (
+            patch.object(nuki.requests, 'get', side_effect=responses) as get,
+            self.assertLogs('test.nuki.callback', level='INFO') as logs,
+        ):
+            self.plugin._register_callback()
+
+        self.assertEqual(get.call_count, 2)
+        self.assertTrue(any('Callback URL registered' in message for message in logs.output))
+
 
 @pytest.mark.parametrize('registry_available', [False, True])
 def test_missing_http_stops_initialization(registry_available):
