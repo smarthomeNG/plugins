@@ -175,6 +175,18 @@ class TestPeriodChange(TestDatabaseBase):
 
         self.assertEqual(6, minimum())
 
+    def test_the_mean_follows_every_change(self):
+        average = self.item('main.maxage_avg', 'minmax_heute_avg')
+        midnight = int(self.noon.replace(hour=0).timestamp() * 1000)
+        hour = 3_600_000
+        means = []
+        for n, value in enumerate((10, 20, 60)):
+            self.database.insertLog(self.source_id, time=midnight + n * hour, duration=hour, val=value, it='num')
+            self.change(value)
+            means.append(average())
+
+        self.assertEqual([10, 15, 30], means)
+
     def test_a_suspended_item_is_left_alone(self):
         consumption = self.item('main.maxage', 'verbrauch_heute', 30)
         self.addon._suspend_item_calculation(consumption, True)

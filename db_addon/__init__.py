@@ -1322,7 +1322,8 @@ class DatabaseAddOn(SmartPlugin):
                 cache_dict[database_item] = {}
 
             # get _recent_value; if not already cached, create cache
-            cached_value = cache_dict[database_item].get(func)
+            # a mean can't be carried on from one value to the next, it is queried at every change
+            cached_value = None if func == 'avg' else cache_dict[database_item].get(func)
             if cached_value is None:
                 if self.debug_log.onchange:
                     self.logger.debug(
