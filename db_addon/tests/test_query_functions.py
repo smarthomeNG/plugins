@@ -69,20 +69,22 @@ class QueryFunctionCases:
     def test_on_is_the_share_of_time_with_a_value(self):
         self.assertEqual([0.5], self.values('on'))
 
+    # by hour each value counts in every hour it holds in: 2 in one, 4 in three, -3 in two and 0 in six of them
+
     def test_avg1_averages_the_group_averages(self):
-        self.assertEqual([0.75], self.values('avg1', 'hour', 'day'))
+        self.assertEqual([0.67], self.values('avg1', 'hour', 'day'))
 
     def test_max1_is_the_largest_group_maximum(self):
         self.assertEqual([4], self.values('max1', 'hour', 'day'))
 
     def test_sum_max_adds_the_group_maxima(self):
-        self.assertEqual([3], self.values('sum_max', 'hour', 'day'))
+        self.assertEqual([8], self.values('sum_max', 'hour', 'day'))
 
     def test_sum_avg_adds_the_group_averages(self):
-        self.assertEqual([3], self.values('sum_avg', 'hour', 'day'))
+        self.assertEqual([8], self.values('sum_avg', 'hour', 'day'))
 
     def test_sum_min_neg_adds_the_negative_group_minima(self):
-        self.assertEqual([-3], self.values('sum_min_neg', 'hour', 'day'))
+        self.assertEqual([-6], self.values('sum_min_neg', 'hour', 'day'))
 
     def test_diff_max_is_the_change_between_group_maxima(self):
         self.assertEqual([2, -7, 3], self.values('diff_max', 'hour'))
@@ -250,6 +252,33 @@ class QueryFunctionCases:
 
         # days from 10 °C on add up to the heat sum, the frost days to the cold sum
         self.assertEqual({'waermesumme': 15, 'kaeltesumme': -4}, sums)
+
+    def test_sums_of_periods_count_the_value_held_in_periods_without_a_change(self):
+        self.database.deleteLog(self.item_id)
+        hours = (self.midnight(0) - self.midnight(1)) // HOUR_MS
+        self.log(self.midnight(1), 2, 10)
+        self.log(self.midnight(1) + 2 * HOUR_MS, hours - 2, 20)
+        total = 2 * 10 + (hours - 2) * 20
+
+        for func in ('sum_max', 'sum_avg'):
+            with self.subTest(func=func):
+                self.assertEqual([total], self.values(func, 'hour'))
+                self.assertEqual([total], self.values(func, 'hour', 'day'))
+        self.assertEqual([round(total / hours, 2)], self.values('avg1', 'hour', 'day'))
+
+    def test_groups_are_days_of_local_time(self):
+        self.database.deleteLog(self.item_id)
+        # midnight as the database takes it: in the time zone of the machine
+        day = datetime.date.today() - datetime.timedelta(days=3)
+        midnight = int(datetime.datetime.combine(day, datetime.time()).timestamp() * 1000)
+        self.log(midnight - HOUR_MS // 2, None, 1)
+        self.log(midnight + HOUR_MS // 2, None, 2)
+
+        result = self.addon._query_item(
+            func='sum', database_item=self.item, timeframe='day', start=5, end=1, group='day', use_oldest_entry=True
+        )
+
+        self.assertEqual([1, 2], [value for _, value in result])
 
     def series_of_today(self, fct):
         """Values handle_ondemand sets for a serie item *fct*, today being 2 for 1 h from 0:00, then 6 for 1 h."""

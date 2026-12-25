@@ -3447,11 +3447,11 @@ class DatabaseAddOn(SmartPlugin):
         }
 
         _group_by_sqlite = {
-            'year': "GROUP BY strftime('%Y', date((time/1000),'unixepoch')) ",
-            'month': "GROUP BY strftime('%Y%m', date((time/1000),'unixepoch')) ",
-            'week': "GROUP BY strftime('%Y%W', date((time/1000),'unixepoch')) ",
-            'day': "GROUP BY date((time/1000),'unixepoch') ",
-            'hour': "GROUP BY strftime('%Y%m%d%H', datetime((time/1000),'unixepoch')) ",
+            'year': "GROUP BY strftime('%Y', (time/1000),'unixepoch','localtime') ",
+            'month': "GROUP BY strftime('%Y%m', (time/1000),'unixepoch','localtime') ",
+            'week': "GROUP BY strftime('%Y%W', (time/1000),'unixepoch','localtime') ",
+            'day': "GROUP BY date((time/1000),'unixepoch','localtime') ",
+            'hour': "GROUP BY strftime('%Y%m%d%H', (time/1000),'unixepoch','localtime') ",
         }
 
         _group_by_postgres = {
@@ -3489,6 +3489,8 @@ class DatabaseAddOn(SmartPlugin):
         # a value counts in every period it holds in, which GROUP BY cannot tell
         if func in ('min', 'max', 'avg') and group and not group2:
             return self._query_periods(func, item_id, ts_start, ts_end, group, ignore_value_list)
+        if func in NESTED_QUERY_FUNCS and group:
+            return self._query_nested(func, item_id, ts_start, ts_end, group, group2, ignore_value_list)
 
         # entries without a value, like data gaps, are no readings; 0 is one, unless ignored below
         # a mean would still weigh a gap with its duration
@@ -3618,6 +3620,43 @@ class DatabaseAddOn(SmartPlugin):
             rows.extend(result)
 
         return sorted(rows, key=lambda row: row[0])
+
+    def _query_nested(
+        self,
+        func: str,
+        item_id: int,
+        ts_start: int,
+        ts_end: int,
+        group: str,
+        group2: Union[str, None] = None,
+        ignore_value_list: Union[list, None] = None,
+    ) -> Union[list, None]:
+        """
+        Nested aggregation like 'sum_max': the inner function over each period of *group*, then combined over all
+        of them, or over those in each period of *group2*. Unlike with GROUP BY, a value counts in every period it
+        holds in.
+
+        :return: rows (time, value) by time; None on errors
+        """
+        rows = self._query_periods(NESTED_QUERY_FUNCS[func], item_id, ts_start, ts_end, group, ignore_value_list)
+        if rows is None:
+            return None
+
+        groups = {}
+        for timestamp, value in rows:
+            if value is None:
+                continue
+            value = round(float(value), 1)
+            if func == 'sum_min_neg':
+                value = min(value, 0)
+            key = self._next_period_start(group2, int(timestamp)) if group2 else None
+            groups.setdefault(key, (timestamp, []))[1].append(value)
+
+        if func == 'max1':
+            return [(timestamp, max(values)) for timestamp, values in groups.values()]
+        if func == 'avg1':
+            return [(timestamp, sum(values) / len(values)) for timestamp, values in groups.values()]
+        return [(timestamp, sum(values)) for timestamp, values in groups.values()]
 
     def _read_log_oldest(self, item_id: int) -> int:
         """
@@ -4004,3 +4043,5 @@ ALLOWED_QUERY_FUNCS = [
 ]
 ALLOWED_RESULT_TYPES = ['total', 'month', 'day']
 QUERY_FUNCS_WITH_GROUP2 = ['avg1', 'max1', 'sum_max', 'sum_avg', 'sum_min_neg', 'diff_max']
+# nested aggregations per period of group, with the function taken over each period
+NESTED_QUERY_FUNCS = {'avg1': 'avg', 'max1': 'max', 'sum_max': 'max', 'sum_avg': 'avg', 'sum_min_neg': 'min'}
