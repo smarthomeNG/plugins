@@ -75,6 +75,10 @@ class FakeKnxd:
         """Socket of the first client connection, which the plugin uses for group traffic"""
         return self.connections[0].sock if self.connections else None
 
+    def group_connection_is_open(self):
+        """Whether the first client connection exists and is open for group traffic"""
+        return bool(self.connections) and self.connections[0].group_open
+
     def _read_exactly(self, sock, size):
         data = b''
         while len(data) < size:
@@ -226,7 +230,7 @@ class TestKnxCacheRetry(unittest.TestCase):
         self.start_plugin()
         self.assertTrue(wait_for(lambda: self.knxd.cache_reads == 1))
         self.assertTrue(wait_for(lambda: self.plugin.get_unsatisfied_cache_read_ga() == ['1/1/1']))
-        self.assertTrue(wait_for(lambda: self.knxd.connections[0].group_open))
+        self.assertTrue(wait_for(self.knxd.group_connection_is_open))
 
         self.plugin._cacheread_retry()
         self.assertTrue(wait_for(lambda: self.knxd.cache_reads == 2))
@@ -238,7 +242,7 @@ class TestKnxCacheRetry(unittest.TestCase):
     def test_retry_reads_use_a_connection_of_their_own_that_is_closed_afterwards(self):
         self.start_plugin()
         self.assertTrue(wait_for(lambda: self.plugin.get_unsatisfied_cache_read_ga() == ['1/1/1']))
-        self.assertTrue(wait_for(lambda: self.knxd.connections[0].group_open))
+        self.assertTrue(wait_for(self.knxd.group_connection_is_open))
 
         self.plugin._cacheread_retry()
 

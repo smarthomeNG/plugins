@@ -51,7 +51,7 @@ Request = Callable[..., Response]
 
 
 def send(port: int, path: str, method: str = 'GET', body: bytes | None = None, headers: dict | None = None) -> Response:
-    connection = http.client.HTTPConnection('127.0.0.1', port, timeout=10)
+    connection = http.client.HTTPConnection('127.0.0.1', port, timeout=60)
     try:
         connection.request(method, path, body, headers or {})
         return Response(connection.getresponse())
@@ -76,8 +76,14 @@ def root(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def server(root: Path, php_path: str) -> Iterator[SmartVisuServer]:
-    server = SmartVisuServer(SmartVisuApp(root, php_path, php_timeout=1), '127.0.0.1', 0)
+def php_timeout() -> float:
+    """Seconds a script may run without sending anything; the timeout tests in ``TestPhp`` rely on 1 second."""
+    return 1
+
+
+@pytest.fixture
+def server(root: Path, php_path: str, php_timeout: float) -> Iterator[SmartVisuServer]:
+    server = SmartVisuServer(SmartVisuApp(root, php_path, php_timeout=php_timeout), '127.0.0.1', 0)
     server.expiration_interval = 0.05  # stop() waits for the end of this interval
     server.start()
     yield server
@@ -370,6 +376,11 @@ class TestRealPhp:
     @pytest.fixture
     def php_path(self) -> str:
         return shutil.which('php-cgi')
+
+    @pytest.fixture
+    def php_timeout(self) -> float:
+        """Starting ``php-cgi`` takes several seconds on a loaded machine."""
+        return 30
 
     def test_script(self, root, request_):
         (root / 'x.php').write_text(
