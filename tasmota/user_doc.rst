@@ -148,6 +148,20 @@ standardmäßig aus und wird über Plugin-Parameter aktiviert:
 
 Nicht markiert werden das ``online``-Item sowie Ereignis-Items (``button``, ``rf_key``).
 
+Mehrere Sensoren an einem Device
+--------------------------------
+
+Die Attribute ``temp``, ``hum`` usw. erhalten je Device nur einen Wert. Liefert ein Device mehrere Sensoren, lässt sich
+jeder einzeln über seinen Namen aus der Tasmota-Meldung und den Schlüssel ansprechen:
+
+.. code-block:: yaml
+
+    zweiter_fuehler:
+        type: num
+        tasmota_topic: ESP_01
+        tasmota_sml_device: DS18B20-2
+        tasmota_sml_attr: temperature
+
 Bekannte tasmota-Attribute
 --------------------------
 
@@ -162,7 +176,7 @@ Die folgenden Attribute (Werte für das Item-Attribut ``tasmota-attr``) sind bis
     * "power_total": Verbrauch (gesamt) in kWh bei Tasmota Devices mit ENERGY Sensor -> num, r/o
     * "power_yesterday": Verbrauch (gestern) in kWh bei Tasmota Devices mit ENERGY Sensor -> num, r/o
     * "power_today": Verbrauch (heute) in kWh bei Tasmota Devices mit ENERGY Sensor -> num, r/o
-    * "temp": Temperatur in °C bei Tasmota Devices mit TEMP Sensor (DS18B20, AM2301) -> num, r/o
+    * "temp": Temperatur in °C bei Tasmota Devices mit TEMP Sensor (DS18B20, AM2301, SHT3X, BMP280, BME280, DHT11) -> num, r/o
     * "hum": Luftfeuchtigkeit in %rH bei Tasmota Devices mit HUM Sensor (AM2301) -> num, r/o
     * "dewpoint": Taupunkt in °C bei Tasmota Devices mit HUM und TEMP Sensor (AM2301) -> num, r/o
     * "hsb": Hue, Saturation, Brightness (HSB) bei RGBW Tasmota Devices (H801) -> list, r/w

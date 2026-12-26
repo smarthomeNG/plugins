@@ -224,3 +224,40 @@ class TestFailingItem(MessageTestBase):
 
         self.assertIs(True, self.value('dev1.power'))
         self.assertIn("Could not set item 'dev1.broken' to 'True': RuntimeError: boom", logs.output[0])
+
+
+class TestSensors(MessageTestBase):
+    def sensor(self, payload: dict) -> None:
+        """Pass ``payload`` as tele/dev1/SENSOR message."""
+        self.tasmota.on_mqtt_message('tele/dev1/SENSOR', {'Time': '2026-12-26T12:00:00', **payload}, 0, False)
+
+    def test_all_sensors_of_a_message_are_read(self):
+        self.sensor(
+            {
+                'ENERGY': {'Power': 5},
+                'DS18B20': {'Temperature': 21.5},
+                'ESP32': {'Temperature': 44.0},
+                'SML': {'Total': 1.5},
+                'TempUnit': 'C',
+            }
+        )
+
+        self.assertEqual(
+            (5, 21.5, 44.0, 1.5),
+            (self.value('dev1.watt'), self.value('dev1.temp'), self.value('dev1.esp_temp'), self.value('dev1.meter')),
+        )
+
+    def test_bme280_is_read(self):
+        self.sensor({'BME280': {'Temperature': 19.0, 'Humidity': 50.0}, 'PressureUnit': 'hPa', 'TempUnit': 'C'})
+
+        self.assertEqual((19.0, 50.0), (self.value('dev1.temp'), self.value('dev1.hum')))
+
+    def test_first_of_two_equal_sensors_sets_the_common_item(self):
+        self.sensor({'DS18B20-2': {'Temperature': 17.0}, 'DS18B20-1': {'Temperature': 18.0}, 'TempUnit': 'C'})
+
+        self.assertEqual((18.0, 17.0), (self.value('dev1.temp'), self.value('dev1.second_temp')))
+
+    def test_later_sensor_type_wins_the_common_item(self):
+        self.sensor({'BMP280': {'Temperature': 20.0}, 'DS18B20': {'Temperature': 18.0}})
+
+        self.assertEqual(20.0, self.value('dev1.temp'))

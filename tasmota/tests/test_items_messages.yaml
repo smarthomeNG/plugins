@@ -46,3 +46,29 @@ dev1:
         tasmota_topic: dev1
         tasmota_attr: rf_key
         tasmota_rf_details: '12'
+    temp:
+        type: num
+        tasmota_topic: dev1
+        tasmota_attr: temp
+    hum:
+        type: num
+        tasmota_topic: dev1
+        tasmota_attr: hum
+    watt:
+        type: num
+        tasmota_topic: dev1
+        tasmota_attr: power
+    esp_temp:
+        type: num
+        tasmota_topic: dev1
+        tasmota_attr: esp32_temp
+    second_temp:
+        type: num
+        tasmota_topic: dev1
+        tasmota_sml_device: DS18B20-2
+        tasmota_sml_attr: Temperature
+    meter:
+        type: num
+        tasmota_topic: dev1
+        tasmota_sml_device: SML
+        tasmota_sml_attr: total

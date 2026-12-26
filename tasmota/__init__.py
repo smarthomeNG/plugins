@@ -62,7 +62,8 @@ class Tasmota(MqttPlugin):
 
     TASMOTA_ZB_ATTR_R_W = frozenset({'power', 'hue', 'sat', 'ct', 'dimmer', 'ct_k'})
 
-    ENV_SENSOR = ['DS18B20', 'AM2301', 'SHT3X', 'BMP280', 'DHT11']
+    # a later type wins the items shared by all environmental sensors (temp, hum, ...)
+    ENV_SENSOR = ['DS18B20', 'AM2301', 'SHT3X', 'BMP280', 'BME280', 'DHT11']
 
     ENERGY_SENSOR_KEYS = {
         'Voltage': 'voltage',
@@ -1098,34 +1099,31 @@ class Tasmota(MqttPlugin):
         if 'ZbReceived' in payload:
             self.logger.debug('Received Message decoded as Zigbee Sensor message.')
             self._handle_sensor_zigbee(device, function, payload['ZbReceived'])
+            return
 
-        # Handling of Energy Sensors
-        elif 'ENERGY' in payload:
-            self.logger.debug('Received Message decoded as Energy Sensor message.')
-            self._handle_sensor_energy(device, function, payload['ENERGY'])
+        env_sensors = []
+        for sensor, data in payload.items():
+            if not isinstance(data, dict):
+                continue
 
-        # Handling of Environmental Sensors
-        elif any([i in payload for i in self.ENV_SENSOR]):
-            self._handle_sensor_env(device, function, payload)
-
-        # Handling of Analog Sensors
-        elif 'ANALOG' in payload:
-            self.logger.debug('Received Message decoded as ANALOG Sensor message.')
-            self._handle_sensor_analog(device, function, payload['ANALOG'])
-
-        # Handling of Sensors of ESP32
-        elif 'ESP32' in payload:
-            self.logger.debug('Received Message decoded as ESP32 Sensor message.')
-            self._handle_sensor_esp32(device, function, payload['ESP32'])
-
-        # Handling of any other Sensor e.g. all SML devices
-        else:
-            if len(payload) == 2 and isinstance(
-                payload[list(payload.keys())[1]], dict
-            ):  # wenn payload 2 Einträge und der zweite Eintrag vom Typ dict
+            if sensor == 'ENERGY':
+                self.logger.debug('Received Message decoded as Energy Sensor message.')
+                self._handle_sensor_energy(device, function, data)
+            elif sensor == 'ANALOG':
+                self.logger.debug('Received Message decoded as ANALOG Sensor message.')
+                self._handle_sensor_analog(device, function, data)
+            elif sensor == 'ESP32':
+                self.logger.debug('Received Message decoded as ESP32 Sensor message.')
+                self._handle_sensor_esp32(device, function, data)
+            elif self._env_sensor_type(sensor) in self.ENV_SENSOR:
+                env_sensors.append(sensor)
+            else:
+                # e.g. all SML devices
                 self.logger.debug('Received Message decoded as other Sensor message (e.g. smartmeter).')
-                sensor = list(payload.keys())[1]
-                self._handle_sensor_other(device, sensor, function, payload[sensor])
+                self._handle_sensor_other(device, sensor, function, data)
+
+        if env_sensors:
+            self._handle_sensor_env(device, function, {sensor: payload[sensor] for sensor in env_sensors})
 
     def _handle_sensor_zigbee(self, device: str, function: str, payload: dict) -> None:
         """
@@ -1204,26 +1202,45 @@ class Tasmota(MqttPlugin):
                 self.tasmota_devices[device]['sensors']['ENERGY'][key.lower()] = energy[key]
                 self._set_item_value(device, self.ENERGY_SENSOR_KEYS[key], energy[key], function)
 
+    @staticmethod
+    def _env_sensor_type(sensor: str) -> str:
+        """
+        Type of a sensor name, which carries a suffix if a device has several of a type (e.g. ``DS18B20-2``).
+
+        :param sensor: sensor name of the payload
+        :return: the name without suffix
+        """
+        return sensor.replace('_', '-').split('-')[0]
+
     def _handle_sensor_env(self, device: str, function: str, payload: dict):
         """
         Handle Environmental Sensor Information
+
+        Each sensor sets the items mapped to its name. The items shared by all sensors get one value: of the
+        sensor type listed last in ``ENV_SENSOR``, and there of the first sensor by name.
+
         :param device:
         :param function:
-        :param payload:
+        :param payload: environmental sensors of the message
         """
 
-        for sensor in self.ENV_SENSOR:
-            data = payload.get(sensor)
-
-            if data and isinstance(data, dict):
+        shared_values = {}
+        for sensor_type in self.ENV_SENSOR:
+            values_of_type = {}
+            for sensor in sorted(name for name in payload if self._env_sensor_type(name) == sensor_type):
+                data = payload[sensor]
                 self.logger.debug(f'Received Message decoded as {sensor} Sensor message.')
-                if sensor not in self.tasmota_devices[device]['sensors']:
-                    self.tasmota_devices[device]['sensors'][sensor] = {}
+                sensor_data = self.tasmota_devices[device]['sensors'].setdefault(sensor, {})
 
                 for key in self.ENV_SENSOR_KEYS:
                     if key in data:
-                        self.tasmota_devices[device]['sensors'][sensor][key.lower()] = data[key]
-                        self._set_item_value(device, self.ENV_SENSOR_KEYS[key], data[key], function)
+                        sensor_data[key.lower()] = data[key]
+                        self._set_item_value(device, f'{sensor}.{key.lower()}', data[key], function)
+                        values_of_type.setdefault(self.ENV_SENSOR_KEYS[key], data[key])
+            shared_values.update(values_of_type)
+
+        for item_type, value in shared_values.items():
+            self._set_item_value(device, item_type, value, function)
 
     def _handle_sensor_analog(self, device: str, function: str, analog: dict):
         """
