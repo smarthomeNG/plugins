@@ -966,6 +966,9 @@ class Tasmota(MqttPlugin):
 
             # handle message
             if info_topic in ['STATE', 'RESULT']:
+                has_light = not self.LIGHT_MSG.isdisjoint(payload)
+                has_power = any(key.startswith('POWER') for key in payload)
+
                 # Handling of TelePeriod
                 if 'TelePeriod' in payload:
                     self.logger.debug('Received Message decoded as teleperiod message.')
@@ -976,15 +979,14 @@ class Tasmota(MqttPlugin):
                     self.logger.debug('Received Message decoded as Module message.')
                     self._handle_module(tasmota_topic, payload['Module'])
 
-                # Handling of Light messages
-                elif not self.LIGHT_MSG.isdisjoint(payload):
-                    self.logger.debug('Received Message decoded as light message.')
-                    self._handle_lights(tasmota_topic, info_topic, payload)
-
-                # Handling of Power messages
-                elif any(item.startswith('POWER') for item in payload.keys()):
-                    self.logger.debug('Received Message decoded as power message.')
-                    self._handle_power(tasmota_topic, info_topic, payload)
+                # Handling of Light and Power messages; a light reports both in one message
+                elif has_light or has_power:
+                    if has_light:
+                        self.logger.debug('Received Message decoded as light message.')
+                        self._handle_lights(tasmota_topic, info_topic, payload)
+                    if has_power:
+                        self.logger.debug('Received Message decoded as power message.')
+                        self._handle_power(tasmota_topic, info_topic, payload)
 
                 # Handling of RF messages payload={'Time': '2022-11-21T11:22:55', 'RfReceived': {'Sync': 10120, 'Low': 330, 'High': 980, 'Data': '3602B8', 'RfKey': 'None'}}
                 elif 'RfReceived' in payload:

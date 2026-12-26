@@ -130,6 +130,15 @@ class TestLights(MessageTestBase):
         self.assertEqual((0, 0), (self.value('dev1.dimmer'), self.value('dev1.white')))
 
 
+class TestLightState(MessageTestBase):
+    def test_state_of_a_light_sets_relay_and_light_items(self):
+        for power, expected in (('ON', True), ('OFF', False)):
+            with self.subTest(power=power):
+                self.state({'POWER': power, 'Dimmer': 50})
+
+                self.assertEqual((expected, 50), (self.value('dev1.power'), self.value('dev1.dimmer')))
+
+
 class TestZigbee(MessageTestBase):
     def test_message_with_the_coordinator_sets_the_devices(self):
         self.tasmota.on_mqtt_message(
