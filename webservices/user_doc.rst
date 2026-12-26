@@ -6,10 +6,8 @@
 webservices
 ===========
 
-Das Webservices Plugin stellt ein REST-basiertes API für SmartHomeNG bereit. Es unterstützt
-GET-, PUT-, POST- und DELETE-Anfragen zum Abfragen und Ändern von Itemwerten und Core-Informationen
-sowie zum Auslösen von Logiken, Ändern des Scheduler-Status, Neustarten des Cores und Löschen
-rotierter Logdateien. Das Webinterface enthält eine REST-API-Referenz mit Methoden, Pfaden und
+Das Webservices Plugin stellt Schnittstellen zum Abfragen und Ändern von Itemwerten bereit.
+Das Webinterface enthält eine REST-API-Referenz mit Methoden, Pfaden und
 Anfrage-/Antwortinformationen. Über **Try it out** können Anfragen direkt im Browser ausgeführt
 werden; schreibende oder anderweitig zustandsändernde Anfragen müssen bestätigt werden. Für jede
 ausgeführte Anfrage werden die Antwort und ein cURL-Beispiel für eine POSIX-Shell angezeigt.
@@ -17,12 +15,12 @@ Das Service-Passwort wird nicht im Beispiel angezeigt; cURL fragt es bei Bedarf 
 das einfache Webservice-Interface haben jeweils einen eigenen Tab mit einklappbaren Testformularen.
 Das einfache Interface kann Itemwerte auch über GET-Anfragen ändern. Im Tab **Item-Sets** sind
 alle konfigurierten Sets mit ihren Items sichtbar. Die Auswahlfelder der Testformulare enthalten
-beim Laden des Webinterfaces verfügbare Items, Sets, Logiken, Scheduler-Einträge und Plugin-Instanzen.
+beim Laden des Webinterfaces verfügbare Items und Sets.
 
 Anforderungen
 -------------
 
-Das Plugin benötigt CherryPy um zu laufen, sowie ein konfiguriertes http Modul in SmartHomeNG.
+Das Plugin benötigt SmartHomeNG 2.0.0 oder neuer, CherryPy sowie ein konfiguriertes http Modul.
 Grundsätzlich ist das http Modul in SmartHomeNG bereits konfiguriert. Die Konfiguration kann über das
 Admin Interface geändert werden oder durch direkte Änderung in der Datei ``etc/module.yaml`` jeweils mit anschließendem
 Neustart von SmartHomeNG.
@@ -212,37 +210,9 @@ Im unteren Teil werden die Items angezeigt, die per REST Interface abgefragt wer
 .. image:: assets/webif1.jpg
    :class: screenshot
 
-Core REST-Endpunkte
+Item-Sets auflisten
 -------------------
 
-Zusatzlich zu den Item-Endpunkten stellt das REST-Interface folgende Core-Informationen und
--Aktionen bereit. Die Authentifizierung richtet sich nach ``use_service_auth``.
-
-.. list-table::
-   :header-rows: 1
-
-   * - Methode und URL
-     - Beschreibung
-   * - ``GET /rest/status``
-     - Liefert Core-Status, Version und Laufzeit.
-   * - ``GET /rest/logics``
-     - Liefert Namen, Aktivierungsstatus und Zeitplan der geladenen Logiken.
-   * - ``GET /rest/plugins``
-     - Liefert die geladenen Plugin-Instanzen mit Name, Version und Laufzeitstatus.
-   * - ``GET /rest/plugins/{config_name}``
-     - Liefert Status und Informationen zu einer geladenen Plugin-Instanz anhand ihres Abschnittsnamens aus ``etc/plugin.yaml``.
-   * - ``GET /rest/itemsets``
-     - Liefert eine alphabetisch sortierte JSON-Liste der konfigurierten Item-Set-Namen.
-   * - ``POST /rest/logic/{name}/trigger``
-     - Loest eine geladene und aktivierte Logik aus.
-   * - ``GET /rest/scheduler``
-     - Liefert aktive Scheduler-Eintraege mit Prioritaet und naechster Ausfuehrung.
-   * - ``GET /rest/scheduler/{name}``
-     - Liefert den Status eines Scheduler-Eintrags.
-   * - ``PUT /rest/scheduler/{name}``
-     - Setzt den Aktivierungsstatus eines Scheduler-Eintrags. JSON-Body: ``{"active": true}`` oder ``{"active": false}``.
-   * - ``POST /rest/restart``
-     - Fordert einen Core-Neustart an, sofern SmartHomeNG laeuft.
-   * - ``DELETE /rest/logs/rotated``
-     - Loescht datierte, rotierte ``.log``-Dateien aus ``var/log``. Aktive Logdateien bleiben erhalten.
+``GET /rest/itemsets`` liefert eine alphabetisch sortierte JSON-Liste der konfigurierten
+Item-Set-Namen. Die Authentifizierung richtet sich nach ``use_service_auth``.
 

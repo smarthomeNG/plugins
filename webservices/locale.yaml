@@ -42,31 +42,7 @@ plugin_translations:
     'Prüfe die Service-Zugangsdaten in der API-Referenz.': {'de': '=', 'en': 'Check the service credentials in the API reference.', 'fr': "Vérifiez les identifiants du service dans la référence de l'API."}
     'Anfrage fehlgeschlagen:': {'de': '=', 'en': 'Request failed:', 'fr': 'Échec de la requête :'}
 
-    'SmartHomeNG-Status, Version und Laufzeit': {'de': '=', 'en': 'SmartHomeNG status, version and uptime', 'fr': 'État, version et durée de fonctionnement de SmartHomeNG'}
     'Keine Parameter.': {'de': '=', 'en': 'No parameters.', 'fr': 'Aucun paramètre.'}
-    'Core-Status, Version und Laufzeit.': {'de': '=', 'en': 'Core status, version and uptime.', 'fr': 'État, version et durée de fonctionnement du cœur.'}
-    'Geladene Plugins und deren Status auflisten': {'de': '=', 'en': 'List loaded plugins and their status', 'fr': 'Lister les plugins chargés et leur état'}
-    'Liste mit Plugin-, Instanz-, Versions- und Laufzeitinformationen.': {'de': '=', 'en': 'List of plugin, instance, version and runtime information.', 'fr': "Liste des informations de plugin, d'instance, de version et d'état."}
-    'Status einer Plugin-Instanz abfragen': {'de': '=', 'en': 'Get a plugin instance status', 'fr': "Consulter l'état d'une instance de plugin"}
-    'config_name: Abschnittsname aus etc/plugin.yaml.': {'de': '=', 'en': 'config_name: section name from etc/plugin.yaml.', 'fr': 'config_name : nom de section dans etc/plugin.yaml.'}
-    'Plugin-, Instanz-, Versions- und Laufzeitinformationen.': {'de': '=', 'en': 'Plugin, instance, version and runtime information.', 'fr': "Informations de plugin, d'instance, de version et d'état."}
-    'Geladene Logiken und deren Status auflisten': {'de': '=', 'en': 'List loaded logics and their status', 'fr': 'Lister les logiques chargées et leur état'}
-    'Liste mit Aktivierungsstatus und Zeitplan.': {'de': '=', 'en': 'List of activation status and schedules.', 'fr': "Liste des états d'activation et des horaires."}
-    'Eine aktivierte Logik auslösen': {'de': '=', 'en': 'Trigger an enabled logic', 'fr': 'Déclencher une logique activée'}
-    'logic_name: Name einer geladenen Logik.': {'de': '=', 'en': 'logic_name: name of a loaded logic.', 'fr': "logic_name : nom d'une logique chargée."}
-    'Annahme der Ausführung (HTTP 202).': {'de': '=', 'en': 'Execution accepted (HTTP 202).', 'fr': 'Exécution acceptée (HTTP 202).'}
-    'Scheduler-Einträge auflisten': {'de': '=', 'en': 'List scheduler entries', 'fr': "Lister les entrées de l'ordonnanceur"}
-    'Liste mit Aktivierungsstatus, Priorität und nächster Ausführung.': {'de': '=', 'en': 'List of activation status, priority and next execution.', 'fr': "Liste des états d'activation, priorités et prochaines exécutions."}
-    'Scheduler-Eintrag abfragen': {'de': '=', 'en': 'Get a scheduler entry', 'fr': "Consulter une entrée de l'ordonnanceur"}
-    'entry_name: Vollständiger Name des Scheduler-Eintrags.': {'de': '=', 'en': 'entry_name: full scheduler entry name.', 'fr': "entry_name : nom complet de l'entrée de l'ordonnanceur."}
-    'Aktivierungsstatus, Priorität und nächste Ausführung.': {'de': '=', 'en': 'Activation status, priority and next execution.', 'fr': "État d'activation, priorité et prochaine exécution."}
-    'Scheduler-Eintrag aktivieren oder pausieren': {'de': '=', 'en': 'Enable or pause a scheduler entry', 'fr': "Activer ou suspendre une entrée de l'ordonnanceur"}
-    'JSON: {"active": true} oder {"active": false}.': {'de': '=', 'en': 'JSON: {"active": true} or {"active": false}.', 'fr': 'JSON : {"active": true} ou {"active": false}.'}
-    'Bestätigter neuer Aktivierungsstatus.': {'de': '=', 'en': 'Confirmed new activation status.', 'fr': "Nouvel état d'activation confirmé."}
-    'SmartHomeNG neu starten': {'de': '=', 'en': 'Restart SmartHomeNG', 'fr': 'Redémarrer SmartHomeNG'}
-    'Annahme des Neustarts (HTTP 202).': {'de': '=', 'en': 'Restart accepted (HTTP 202).', 'fr': 'Redémarrage accepté (HTTP 202).'}
-    'Rotierte Logdateien löschen': {'de': '=', 'en': 'Delete rotated log files', 'fr': 'Supprimer les fichiers journaux archivés'}
-    'Anzahl und Namen der gelöschten Dateien.': {'de': '=', 'en': 'Count and names of deleted files.', 'fr': 'Nombre et noms des fichiers supprimés.'}
     'Alle freigegebenen Items abfragen': {'de': '=', 'en': 'Get all accessible items', 'fr': 'Consulter tous les items accessibles'}
     'Optional: mode=val oder mode=full.': {'de': '=', 'en': 'Optional: mode=val or mode=full.', 'fr': 'Facultatif : mode=val ou mode=full.'}
     'Itemwerte und je nach Modus Metadaten.': {'de': '=', 'en': 'Item values and, depending on mode, metadata.', 'fr': 'Valeurs des items et métadonnées selon le mode.'}
