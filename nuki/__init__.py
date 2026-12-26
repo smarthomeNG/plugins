@@ -22,7 +22,7 @@
 #
 #########################################################################
 
-import urllib.request
+import urllib.parse
 import json
 import requests
 import cherrypy
@@ -41,7 +41,8 @@ paired_nukis = []
 
 
 class Nuki(MqttPlugin):
-    PLUGIN_VERSION = '1.7.1'
+    PLUGIN_VERSION = '1.7.2'
+    ALLOW_MULTIINSTANCE = False
 
     def __init__(self, sh, *args, **kwargs):
         super().__init__()
@@ -66,8 +67,9 @@ class Nuki(MqttPlugin):
         self._noWait = self.get_parameter_value('no_wait')
         self.items = Items.get_instance()
 
-        if not self.init_webinterfaces():
+        if not self.init_webinterfaces() or self.mod_http is None:
             self._init_complete = False
+            return
 
         if self._mode != 1:
             self._nuki_lock = threading.Lock()
@@ -193,6 +195,8 @@ class Nuki(MqttPlugin):
                         bool_values=bool_values,
                         callback=callback,
                     )
+                if hasattr(self, 'add_item'):
+                    self.add_item(item)
             else:
                 self.logger.warning(
                     "Plugin '{pluginname}': Item {item} defines a Nuki ID but no Nuki trigger! "
@@ -200,6 +204,30 @@ class Nuki(MqttPlugin):
                 )
                 return
             return self.update_item
+
+    def unparse_item(self, item):
+        """Remove Nuki bookkeeping for an unregistered item."""
+        for items in (nuki_event_items, nuki_door_items, nuki_battery_items, nuki_action_items):
+            items.pop(item, None)
+        with self._subscribed_topics_lock:
+            for topic, subscriptions in list(self._subscribed_topics.items()):
+                subscription = subscriptions.pop(item.property.path, None)
+                if subscription is None:
+                    continue
+                if self._subscriptions_started:
+                    if self.mod_mqtt is None:
+                        self.logger.error(
+                            "Plugin '%s': Cannot unsubscribe from MQTT topic '%s': MQTT module is unavailable",
+                            self.get_shortname(),
+                            topic,
+                        )
+                    else:
+                        self.mod_mqtt.unsubscribe_topic(
+                            self.get_shortname() + '-' + str(subscription['current']), topic
+                        )
+                if not subscriptions:
+                    del self._subscribed_topics[topic]
+        super().unparse_item(item)
 
     def parse_logic(self, logic):
         pass
@@ -249,7 +277,9 @@ class Nuki(MqttPlugin):
         :param topic: MQTT topic taken from item, e.g. 'mower/status'
         :param payload: Payload received via MQTT
         """
-        self.logger.debug('on_change: called with topic "%s" and payload "%s"' % (topic, payload))
+        self.logger.debug(
+            'Plugin \'%s\': on_change: called with topic "%s" and payload "%s"', self.get_shortname(), topic, payload
+        )
         if payload is not None:
             for item, nuki_id in self.get_door_items().items():
                 if self.get_iattr_value(item.conf, 'nuki_trigger') == 'mqtt_mode' and topic == 'nuki/%s/mode' % nuki_id:
@@ -266,7 +296,7 @@ class Nuki(MqttPlugin):
                     and topic == 'nuki/%s/batteryCritical' % nuki_id
                 ):
                     self.logger.debug(
-                        "Plugin '%s': Setting battery critical via mqtt %s" % (payload, self.get_shortname())
+                        "Plugin '%s': Setting battery critical via mqtt %s", self.get_shortname(), payload
                     )
                     item(payload)
                 elif (
@@ -274,12 +304,16 @@ class Nuki(MqttPlugin):
                     and topic == 'nuki/%s/batteryChargeState' % nuki_id
                 ):
                     self.logger.debug(
-                        "Plugin '%s': Setting battery charge state via mqtt %s" % (payload, self.get_shortname())
+                        "Plugin '%s': Setting battery charge state via mqtt %s", self.get_shortname(), payload
                     )
                     item(payload)
 
     def update_lock_state_via_list(self, nuki_id, nuki_data):
         if self._mode != 1:
+            if 'lastKnownState' not in nuki_data:
+                self.logger.warning("Plugin '%s': No lastKnownState for Nuki ID %s", self.get_shortname(), nuki_id)
+                return
+
             nuki_battery = None
             nuki_state = None
             nuki_doorstate = None
@@ -348,13 +382,18 @@ class Nuki(MqttPlugin):
                     pluginname=self.get_shortname(), name=nuki['name'], id=nuki['nukiId']
                 )
             )
-            self.logger.debug(paired_nukis)
+            self.logger.debug("Plugin '%s': %s", self.get_shortname(), paired_nukis)
 
     def _clear_callbacks(self):
         callbacks = self._api_call(self._base_url, endpoint='callback/list', token=self._token)
         if callbacks is not None:
             for c in callbacks['callbacks']:
                 response = self._api_call(self._base_url, endpoint='callback/remove', token=self._token, id=c['id'])
+                if response is None:
+                    self.logger.warning(
+                        "Plugin '%s': No response while removing callback %s", self.get_shortname(), c['id']
+                    )
+                    return
                 if response['success']:
                     self.logger.debug(
                         "Plugin '{pluginname}': Callback with id {id} removed.".format(
@@ -382,6 +421,13 @@ class Nuki(MqttPlugin):
                         response = self._api_call(
                             self._base_url, endpoint='callback/add', token=self._token, callback_url=self._callback_url
                         )
+                        if response is None:
+                            self.logger.warning(
+                                "Plugin '%s': No response while registering callback; "
+                                'automatic status updates may be unavailable.',
+                                self.get_shortname(),
+                            )
+                            return
                         if not response['success']:
                             self.logger.warning(
                                 "Plugin '{pluginname}': Error establishing the callback url: {message}".format(
@@ -467,7 +513,7 @@ class Nuki(MqttPlugin):
                 )
                 return json.loads(response.text)
             except Exception as ex:
-                self.logger.error(ex)
+                self.logger.error("Plugin '%s': %s", self.get_shortname(), ex)
             finally:
                 self._nuki_lock.release()
                 self.logger.debug("Plugin '{}': Lock removed.".format(self.get_shortname()))
@@ -499,10 +545,8 @@ class Nuki(MqttPlugin):
 
         This method is only needed if the plugin is implementing a web interface
         """
-        try:
-            self.mod_http = Modules.get_instance().get_module('http')  # try/except to handle disabled http module
-        except Exception:
-            self.mod_http = None
+        modules = Modules.get_instance()
+        self.mod_http = modules.get_module('http') if modules is not None else None
         if self.mod_http is None:
             self.logger.error(
                 "Plugin '{}': Not initializing the web interface. If not already done so, please configure "

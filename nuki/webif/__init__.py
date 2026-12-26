@@ -31,19 +31,19 @@ class NukiWebServiceInterface:
         try:
             input_json = cherrypy.request.json
             self.plugin.logger.debug(
-                "Plugin '{}' - NukiWebServiceInterface: Getting JSON String".format(self.plugin.get_shortname())
+                "Plugin '{}': NukiWebServiceInterface: Getting JSON String".format(self.plugin.get_shortname())
             )
             nuki_id = input_json['nukiId']
             state_name = input_json['stateName']
             self.plugin.logger.debug(
-                "Plugin '{pluginname}' - NukiWebServiceInterface: Status Smartlock: ID: {nuki_id} Status: {state_name}".format(
+                "Plugin '{pluginname}': NukiWebServiceInterface: Status Smartlock: ID: {nuki_id} Status: {state_name}".format(
                     pluginname=self.plugin.get_shortname(), nuki_id=nuki_id, state_name=state_name
                 )
             )
             self.plugin.update_lock_state(nuki_id, input_json)
         except Exception as err:
             self.plugin.logger.error(
-                "Plugin '{}' - NukiWebServiceInterface: Error parsing nuki response!\nError: {}".format(
+                "Plugin '{}': NukiWebServiceInterface: Error parsing nuki response!\nError: {}".format(
                     self.plugin.get_shortname(), err
                 )
             )
@@ -94,12 +94,16 @@ class WebInterface(SmartPluginWebIf):
     def triggerAction(self, path, value):
         if path is None:
             self.plugin.logger.error(
-                "Plugin '{}': Path parameter is missing when setting action item value!".format(self.get_shortname())
+                "Plugin '{}': Path parameter is missing when setting action item value!".format(
+                    self.plugin.get_shortname()
+                )
             )
             return
         if value is None:
             self.plugin.logger.error(
-                "Plugin '{}': Value parameter is missing when setting action item value!".format(self.get_shortname())
+                "Plugin '{}': Value parameter is missing when setting action item value!".format(
+                    self.plugin.get_shortname()
+                )
             )
             return
         item = self.plugin.items.return_item(path)
