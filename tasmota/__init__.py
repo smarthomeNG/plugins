@@ -1746,15 +1746,8 @@ class Tasmota(MqttPlugin):
         :param topic:          tasmota Topic
         """
 
-        # self.logger.debug(f"run: publishing 'cmnd/{topic}/Status0'")
         self.publish_tasmota_topic('cmnd', topic, 'Status0', '')
         return True
-
-        # self.logger.debug(f"run: publishing 'cmnd/{topic}/State'")
-        # self.publish_tasmota_topic('cmnd', topic, 'State', '')
-
-        # self.logger.debug(f"run: publishing 'cmnd/{topic}/Module'")
-        # self.publish_tasmota_topic('cmnd', topic, 'Module', '')
 
     def _set_telemetry_period(self, topic: str):
         """
@@ -2001,17 +1994,6 @@ class Tasmota(MqttPlugin):
             f'{key} {value}' for key, value in self.ZIGBEE_BRIDGE_DEFAULT_OPTIONS.items()
         )
         self.publish_tasmota_topic('cmnd', device, 'Backlog', bridge_setting_backlog)
-
-    def _request_zigbee_bridge_config(self, device: str) -> None:
-        """
-        Request Zigbee Bridge configuration
-
-        :param device:          Zigbee bridge to be requested (equal to tasmota_topic)
-        """
-
-        self.logger.info(f'_request_zigbee_bridge_config: Request configuration of Zigbee bridge {device}')
-        # self.logger.debug(f"_discover_zigbee_bridge: publishing 'cmnd/{device}/ZbConfig'")
-        self.publish_tasmota_topic('cmnd', device, 'ZbConfig', '')
 
     def _discover_zigbee_bridge_devices(self, device: str) -> None:
         """
