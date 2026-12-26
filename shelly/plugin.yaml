@@ -67,7 +67,6 @@ item_attributes:
             - shellyht
             - shellydw2
             - shellyflood
-            - shellyplussmoke
         description:
             de: "Nur für Gen1 Devices: Typ des Shelly Devices (z.B. Shellyplug, Shellyplug-s, Shelly1/pm, Shelly2, Shelly2.5, Shelly4Pro)"
             en: "For Gen1 devices only: Type of Shelly device (e.g. Shellyplug, Shellyplug-s. Shelly1/pm, Shelly2, Shelly2.5, Shelly4Pro)"
