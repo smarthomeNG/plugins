@@ -97,6 +97,27 @@ class QueryFunctionCases:
         duration = None if hours is None else hours * HOUR_MS
         self.database.insertLog(self.item_id, time=time, duration=duration, val=value, it='num', **kwargs)
 
+    def test_groups_come_in_order_of_time(self):
+        # enough groups that a database which aggregates them by hash mixes them up
+        self.database.deleteLog(self.item_id)
+        for days_ago in range(1, 13):
+            self.log(self.midnight(days_ago) + 12 * HOUR_MS, 1, days_ago)
+
+        for func in ('sum', 'integrate'):
+            with self.subTest(func=func):
+                result = self.addon._query_item(
+                    func=func,
+                    database_item=self.item,
+                    timeframe='day',
+                    start=20,
+                    end=0,
+                    group='day',
+                    use_oldest_entry=True,
+                )
+                times = [time for time, _ in result]
+                self.assertEqual(12, len(times))
+                self.assertEqual(sorted(times), times)
+
     def test_minimum_and_maximum_include_the_value_held_when_the_period_begins(self):
         for func, held in (('max', 9), ('min', -8)):
             with self.subTest(func=func):

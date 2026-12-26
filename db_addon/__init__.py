@@ -3520,6 +3520,8 @@ class DatabaseAddOn(SmartPlugin):
         }
 
         _order = {
+            'sum': 'ORDER BY time ASC ',
+            'integrate': 'ORDER BY time ASC ',
             'avg1': 'ORDER BY time ASC ',
             'max1': 'ORDER BY time ASC ',
             'on': 'ORDER BY time ASC ',
