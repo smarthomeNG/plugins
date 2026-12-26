@@ -941,6 +941,9 @@ Activate that function if needed, otherwise just remove the line to increase per
 			Of course you can also overwrite defaults by putting the option declarations in {} below.
 			*/
 			$(window).trigger('datatables_defaults');
+			// shngUpdateTable sets cell ids on the row node, which DataTables only creates for rows on
+			// the displayed page unless deferred rendering is off
+			$.fn.dataTable.defaults.deferRender = false;
 
 			try {
 				itemtable = $('#itemtable').DataTable( {
@@ -1138,14 +1141,12 @@ Activate that function if needed, otherwise just remove the line to increase per
 				// Get Active tab and set dataSet resepctivly
 				setDataSetByActiveTab();
 
-				// Handle tab changes (both when data-toggle is present and when it's not):
-				$('#webif-tabs a[data-toggle="tab"]').on('shown.bs.tab', function (e) {
+				// Handle tab changes. Delegated on document to run after the handler of base_plugin,
+				// which sets window.activeTab
+				$(document).on('shown.bs.tab', "#webif-tabs a[data-bs-toggle='tab']", function () {
 					setDataSetByActiveTab();
+					shngGetUpdatedData();
 				});
-				$('#webif-tabs .nav-link:not([data-toggle="tab"])').on('click', function(e){
-					e.preventDefault();
-					setDataSetByActiveTab();
-				})
 
 				// Inital data update with dataSet for active Tab
 				setTimeout(function() { shngGetUpdatedData(); }, 200);
@@ -1159,14 +1160,6 @@ Activate that function if needed, otherwise just remove the line to increase per
 		*/
 		const tooltipList = ['Nach Devices suchen'];
 		createTooltips(tooltipList);
-		/*
-		This part reads cookies for the attribute "sort_order" and activates the resepctive button after page load
-		*/
-		order = getCookie('sort_order');
-		if (order == '')
-		order = 'time-desc';
-		const button = document.getElementById(order);
-		button.click();
 		});
 	</script>
 {% endblock pluginscripts %}
