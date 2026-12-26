@@ -856,6 +856,11 @@ class Tasmota(MqttPlugin):
                 except (TypeError, KeyError):
                     pass
 
+            # sensor values of the interview, so that they need not wait for the next telemetry
+            status_sns = payload.get('StatusSNS')
+            if isinstance(status_sns, dict):
+                self._handle_sensor(tasmota_topic, info_topic, status_sns)
+
             # get detailed status using payload['StatusSTS']
             status_sts = payload.get('StatusSTS')
             # make sure, that dict is not empty

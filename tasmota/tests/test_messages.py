@@ -120,6 +120,27 @@ class TestStatus0(MessageTestBase):
         self.assertEqual((False, True), (self.value('dev1.rf12_false'), self.value('dev1.rf12')))
 
 
+class TestStatus0Sensors(MessageTestBase):
+    def test_sensor_values_of_the_interview_set_their_items(self):
+        sensors = {
+            'Time': '2022-11-20T12:28:45',
+            'AM2301': {'Temperature': 21.5, 'Humidity': 48.0},
+            'ENERGY': {'Power': 12},
+            'TempUnit': 'C',
+        }
+
+        self.status0({**STATUS0, 'StatusSNS': sensors})
+
+        self.assertEqual((21.5, 48.0, 12), (self.value('dev1.temp'), self.value('dev1.hum'), self.value('dev1.watt')))
+
+    def test_sensor_values_are_read_without_sts_part(self):
+        status = {k: v for k, v in STATUS0.items() if k != 'StatusSTS'}
+
+        self.status0({**status, 'StatusSNS': {'AM2301': {'Temperature': 19.0}}})
+
+        self.assertEqual(19.0, self.value('dev1.temp'))
+
+
 class TestLights(MessageTestBase):
     def test_dimmer_and_white_0_are_set(self):
         for path in ('dev1.dimmer', 'dev1.white'):
