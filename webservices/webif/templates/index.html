@@ -241,6 +241,22 @@ function formatTryoutResponse(response, responseText) {
     return 'HTTP ' + response.status + ' ' + response.statusText + authHint + '\n' + responseBody;
 }
 
+function addTryoutAuthorization(form, options) {
+    const reference = form.closest('.api-reference');
+    const userField = reference.querySelector('.api-service-user');
+    const passwordField = reference.querySelector('.api-service-password');
+    const username = userField ? userField.value : '';
+    const password = passwordField ? passwordField.value : '';
+    if (username || password) {
+        const credentials = new TextEncoder().encode(username + ':' + password);
+        const binaryCredentials = Array.from(credentials, function (byte) {
+            return String.fromCodePoint(byte);
+        }).join('');
+        options.headers.Authorization = 'Basic ' + btoa(binaryCredentials);
+    }
+    return {username, password};
+}
+
 document.addEventListener('submit', async function (event) {
     const form = event.target;
     if (!form.matches('.api-tryout-form')) {
@@ -291,18 +307,7 @@ document.addEventListener('submit', async function (event) {
         credentials: 'same-origin',
         headers: {'Accept': 'application/json'}
     };
-    const reference = form.closest('.api-reference');
-    const userField = reference.querySelector('.api-service-user');
-    const passwordField = reference.querySelector('.api-service-password');
-    const username = userField ? userField.value : '';
-    const password = passwordField ? passwordField.value : '';
-    if (username || password) {
-        const credentials = new TextEncoder().encode(username + ':' + password);
-        const binaryCredentials = Array.from(credentials, function (byte) {
-            return String.fromCodePoint(byte);
-        }).join('');
-        options.headers.Authorization = 'Basic ' + btoa(binaryCredentials);
-    }
+    const {username, password} = addTryoutAuthorization(form, options);
     const requestBody = form.elements.request_body;
     if (requestBody) {
         try {

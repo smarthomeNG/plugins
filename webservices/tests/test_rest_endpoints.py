@@ -267,8 +267,8 @@ async function send(itemPath, value, pathTemplate = '/items/{item_path}/{value}'
         matches: () => true,
         querySelector: (selector) => nodes[selector],
         closest: () => ({querySelector: (selector) => ({
-            '.api-service-user': {value: username},
-            '.api-service-password': {value: password}
+            '.api-service-user': config.noCredentials ? null : {value: username},
+            '.api-service-password': config.noCredentials ? null : {value: password}
         })[selector]})
     };
     if (config.body !== undefined) form.elements.request_body = {value: config.body};
@@ -300,6 +300,12 @@ async function send(itemPath, value, pathTemplate = '/items/{item_path}/{value}'
     );
     assert.ok(authenticated.nodes['.api-tryout-curl'].textContent.includes("--user '" + username + "'"));
     assert.ok(!authenticated.nodes['.api-tryout-curl'].textContent.includes(password));
+    const anonymous = await send('room.message', 'value', undefined, '', '', {noCredentials: true});
+    assert.equal(anonymous.headers[0].Authorization, undefined);
+    assert.equal(anonymous.nodes['.api-tryout-curl-auth'].hidden, true);
+    const passwordOnly = await send('room.message', 'value', undefined, '', password);
+    assert.equal(passwordOnly.headers[0].Authorization, 'Basic ' + Buffer.from(':' + password, 'utf8').toString('base64'));
+    assert.ok(!passwordOnly.nodes['.api-tryout-curl'].textContent.includes(password));
     const body = '{"message":"O\'Reilly"}';
     const written = await send('room.message', 'value', undefined, username, password, {
         method: 'PUT', body, responseText: '{"updated":true}'
