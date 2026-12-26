@@ -1963,25 +1963,6 @@ class Tasmota(MqttPlugin):
         self.publish_tasmota_topic('cmnd', zb_bridge, 'ZbStatus3', zb_device)
         return True
 
-    def _ping_zigbee_device(self, zb_device: str, zb_bridge: str = '') -> bool:
-        """
-        Ping zigbee devices from dedicated Zigbee bridge
-
-        :param zb_bridge:          Zigbee bridge, where Zigbee Devices is linked to
-        :param zb_device:          Zigbee Device to be polled
-
-        """
-
-        if not zb_bridge:
-            zb_bridge = self.get_tasmota_device_w_zigbee()
-
-        if not zb_bridge:
-            return False
-
-        self.logger.info(f'_ping_zigbee_device: Ping {zb_device} via Zigbee-Bridge {zb_bridge}')
-        self.publish_tasmota_topic('cmnd', zb_bridge, 'ZbPing', zb_device)
-        return True
-
     def _configure_zigbee_bridge_settings(self, device: str) -> None:
         """
         Configures Zigbee Bridge settings

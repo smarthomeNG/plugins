@@ -168,7 +168,7 @@ class WebInterface(SmartPluginWebIf):
         elif cmd == 'tasmota_status':
             result = self.plugin._interview_device(params)
 
-        elif cmd == 'zb_ping':
+        elif cmd == 'zb_status':
             result = self.plugin._poll_zigbee_device(params)
 
         self.logger.debug(f'run command: {cmd=}, {params=} --> {result=}')

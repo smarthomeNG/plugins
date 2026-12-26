@@ -38,7 +38,7 @@ class TestButtons(TasmotaTestBase):
         self.tasmota.tasmota_devices['dev1']['zigbee']['status'] = 'set'
         self.tasmota.tasmota_zigbee_devices['Fenster_01'] = {}
 
-        for button_id, button in (('zbstatus', ''), ('zb_ping', 'Fenster_01')):
+        for button_id, button in (('zbstatus', ''), ('zb_status', 'Fenster_01')):
             with self.subTest(button_id=button_id):
                 self.published.reset_mock()
                 self.assertEqual([('cmnd/dev1/ZbStatus3', 'Fenster_01')], self.press(button_id, button))
