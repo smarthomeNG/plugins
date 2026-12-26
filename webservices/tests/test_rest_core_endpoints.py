@@ -1,8 +1,11 @@
 from html.parser import HTMLParser
 from pathlib import Path
+import shutil
+import subprocess
 from types import SimpleNamespace
 
 from jinja2 import ChoiceLoader, DictLoader, Environment, FileSystemLoader
+import pytest
 from ruamel.yaml import YAML
 
 import plugins.webservices as webservices
@@ -206,3 +209,121 @@ def test_all_endpoint_descriptions_have_english_and_french_translations():
     for label in ('cURL-Beispiel (POSIX-Shell)', 'Das Service-Passwort wird von cURL abgefragt und nicht angezeigt.'):
         assert translations[label]['en']
         assert translations[label]['fr']
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='Node.js is required to exercise the web interface script')
+def test_tryout_requests_and_path_substitution():
+    template = (Path(webservices.__file__).parent / 'webif' / 'templates' / 'index.html').read_text(encoding='utf-8')
+    script = template.split('<script>', 1)[1].split('</script>', 1)[0]
+    runner = r"""
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const source = require('node:fs').readFileSync(0, 'utf8');
+let submit;
+let requests = [];
+let headers = [];
+let bodies = [];
+let response;
+const context = {
+    URL, TextEncoder,
+    btoa: (value) => Buffer.from(value, 'binary').toString('base64'),
+    document: {
+        getElementById: () => ({
+            dataset: {missing: 'missing', running: 'running', failed: 'failed', invalidJson: 'invalid JSON', authHint: 'check credentials'}
+        }),
+        addEventListener: (event, handler) => { if (event === 'submit') submit = handler; }
+    },
+    window: {location: {origin: 'http://example.test'}, confirm: () => true},
+    fetch: async (url, options) => {
+        requests.push(url.href);
+        headers.push(options.headers);
+        bodies.push(options.body);
+        return response;
+    }
+};
+vm.runInNewContext(source, context);
+
+async function send(itemPath, value, pathTemplate = '/items/{item_path}/{value}', username = '', password = '', config = {}) {
+    requests = [];
+    headers = [];
+    bodies = [];
+    response = {
+        status: config.status || 200,
+        statusText: config.statusText || 'OK',
+        text: async () => config.responseText === undefined ? '{}' : config.responseText
+    };
+    const nodes = {
+        '.api-tryout-result': {},
+        '.api-tryout-output': {},
+        '.api-tryout-curl-section': {},
+        '.api-tryout-curl': {},
+        '.api-tryout-curl-auth': {}
+    };
+    const form = {
+        dataset: {method: config.method || 'GET', basePath: '/ws', path: pathTemplate, mutating: 'true'},
+        elements: {path_item_path: {value: itemPath}, path_value: {value}},
+        matches: () => true,
+        querySelector: (selector) => nodes[selector],
+        closest: () => ({querySelector: (selector) => ({
+            '.api-service-user': {value: username},
+            '.api-service-password': {value: password}
+        })[selector]})
+    };
+    if (config.body !== undefined) form.elements.request_body = {value: config.body};
+    await submit({target: form, preventDefault: () => {}});
+    return {requests, headers, bodies, nodes};
+}
+
+(async () => {
+    const padded = await send('  room.message  ', ' hello ');
+    assert.deepEqual(padded.requests, ['http://example.test/ws/items/room.message/%20hello%20']);
+    assert.ok(padded.nodes['.api-tryout-curl'].textContent.includes(padded.requests[0]));
+    const spaces = await send('room.message', '   ');
+    assert.deepEqual(spaces.requests, ['http://example.test/ws/items/room.message/%20%20%20']);
+    const special = await send('room.message', ' a/b & c ');
+    assert.deepEqual(special.requests, ['http://example.test/ws/items/room.message/%20a%2Fb%20%26%20c%20']);
+    const quoted = await send('room.message', "O'Reilly's");
+    assert.deepEqual(quoted.requests, ["http://example.test/ws/items/room.message/O'Reilly's"]);
+    assert.equal(
+        quoted.nodes['.api-tryout-curl'].textContent,
+        "curl --request 'GET' --url 'http://example.test/ws/items/room.message/O'\"'\"'Reilly'\"'\"'s' " +
+            "--header 'Accept: application/json'"
+    );
+    const username = 'us\u00e9r';
+    const password = 'p\u00e4ss';
+    const authenticated = await send('room.message', 'value', undefined, username, password);
+    assert.equal(
+        authenticated.headers[0].Authorization,
+        'Basic ' + Buffer.from(username + ':' + password, 'utf8').toString('base64')
+    );
+    assert.ok(authenticated.nodes['.api-tryout-curl'].textContent.includes("--user '" + username + "'"));
+    assert.ok(!authenticated.nodes['.api-tryout-curl'].textContent.includes(password));
+    const body = '{"message":"O\'Reilly"}';
+    const written = await send('room.message', 'value', undefined, username, password, {
+        method: 'PUT', body, responseText: '{"updated":true}'
+    });
+    assert.equal(written.headers[0]['Content-Type'], 'application/json');
+    assert.equal(written.bodies[0], body);
+    assert.ok(written.nodes['.api-tryout-curl'].textContent.includes('--data-raw \'{"message":"O\'"\'"\'Reilly"}\''));
+    assert.equal(written.nodes['.api-tryout-result'].textContent, 'HTTP 200 OK\n{\n  "updated": true\n}');
+    const invalid = await send('room.message', 'value', undefined, '', '', {method: 'PUT', body: '{'});
+    assert.equal(invalid.requests.length, 0);
+    assert.equal(invalid.nodes['.api-tryout-result'].textContent, 'invalid JSON');
+    const unauthorized = await send('room.message', 'value', undefined, '', '', {
+        status: 401, statusText: 'Unauthorized', responseText: 'Access denied'
+    });
+    assert.equal(unauthorized.nodes['.api-tryout-result'].textContent, 'HTTP 401 Unauthorized\ncheck credentials\nAccess denied');
+    const missingValue = await send('room.message', '');
+    assert.equal(missingValue.requests.length, 0);
+    assert.equal(missingValue.nodes['.api-tryout-result'].textContent, 'missing value');
+    const missingItem = await send('   ', 'value');
+    assert.equal(missingItem.requests.length, 0);
+    assert.equal(missingItem.nodes['.api-tryout-result'].textContent, 'missing item_path');
+    const unmatched = await send('', '', '/items/' + '{'.repeat(500000));
+    assert.equal(unmatched.requests.length, 1);
+})().catch((error) => { console.error(error); process.exitCode = 1; });
+"""
+    result = subprocess.run(
+        ['node', '-e', runner], input=script, text=True, encoding='utf-8', check=False, capture_output=True, timeout=10
+    )
+    assert result.returncode == 0, result.stderr

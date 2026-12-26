@@ -211,6 +211,15 @@ def test_items_errors_and_read_only_foo_through_cherrypy(service):
     assert sunrise() == datetime(2026, 1, 1, 7, 30)
 
 
+@pytest.mark.parametrize('value', [' hello ', '   '])
+def test_simple_item_write_preserves_string_whitespace(service, value):
+    sh, _, _, app = service
+    item = add_item(sh, 'message', 'str', 'before')
+
+    assert request(app, '/items/message/' + value) == {'Success': f'Item with item path message set to {value}.'}
+    assert item() == value
+
+
 def test_itemset_uses_scalar_and_list_membership_through_cherrypy(service):
     sh, _, _, app = service
     add_item(sh, 'temperature', 'num', 21, webservices_set='sensors', webservices_data='val')

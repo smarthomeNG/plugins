@@ -210,7 +210,34 @@
 <script>
 const apiMessages = document.getElementById('api-messages').dataset;
 function shellQuote(value) {
-    return "'" + value.replace(/'/g, "'\"'\"'") + "'";
+    return "'" + value.replaceAll("'", "'\"'\"'") + "'";
+}
+
+function buildCurlExample(method, url, username, password, requestBody) {
+    const curl = [
+        'curl', '--request', shellQuote(method), '--url', shellQuote(url.href),
+        '--header', shellQuote('Accept: application/json')
+    ];
+    if (username || password) {
+        curl.push('--user', shellQuote(username));
+    }
+    if (requestBody) {
+        curl.push('--header', shellQuote('Content-Type: application/json'), '--data-raw', shellQuote(requestBody.value));
+    }
+    return curl.join(' ');
+}
+
+function formatTryoutResponse(response, responseText) {
+    let responseBody;
+    try {
+        responseBody = JSON.stringify(JSON.parse(responseText), null, 2);
+    } catch (_error) {
+        responseBody = responseText;
+    }
+    const authHint = response.status === 401
+        ? '\n' + apiMessages.authHint
+        : '';
+    return 'HTTP ' + response.status + ' ' + response.statusText + authHint + '\n' + responseBody;
 }
 
 document.addEventListener('submit', async function (event) {
@@ -232,8 +259,9 @@ document.addEventListener('submit', async function (event) {
     let path;
 
     try {
-        path = form.dataset.path.replace(/\{([^}]+)\}/g, function (_match, name) {
-            const value = form.elements['path_' + name].value.trim();
+        path = form.dataset.path.replace(/\{([^{}]+)\}/g, function (_match, name) {
+            const rawValue = form.elements['path_' + name].value;
+            const value = name === 'value' ? rawValue : rawValue.trim();
             if (!value) {
                 throw new Error(apiMessages.missing + ' ' + name);
             }
@@ -270,7 +298,7 @@ document.addEventListener('submit', async function (event) {
     if (username || password) {
         const credentials = new TextEncoder().encode(username + ':' + password);
         const binaryCredentials = Array.from(credentials, function (byte) {
-            return String.fromCharCode(byte);
+            return String.fromCodePoint(byte);
         }).join('');
         options.headers.Authorization = 'Basic ' + btoa(binaryCredentials);
     }
@@ -286,17 +314,7 @@ document.addEventListener('submit', async function (event) {
         options.body = requestBody.value;
     }
 
-    const curl = [
-        'curl', '--request', shellQuote(method), '--url', shellQuote(url.href),
-        '--header', shellQuote('Accept: application/json')
-    ];
-    if (username || password) {
-        curl.push('--user', shellQuote(username));
-    }
-    if (requestBody) {
-        curl.push('--header', shellQuote('Content-Type: application/json'), '--data-raw', shellQuote(requestBody.value));
-    }
-    form.querySelector('.api-tryout-curl').textContent = curl.join(' ');
+    form.querySelector('.api-tryout-curl').textContent = buildCurlExample(method, url, username, password, requestBody);
     form.querySelector('.api-tryout-curl-auth').hidden = !(username || password);
     output.hidden = false;
     curlSection.hidden = false;
@@ -304,16 +322,7 @@ document.addEventListener('submit', async function (event) {
     try {
         const response = await fetch(url, options);
         const responseText = await response.text();
-        let responseBody;
-        try {
-            responseBody = JSON.stringify(JSON.parse(responseText), null, 2);
-        } catch (_error) {
-            responseBody = responseText;
-        }
-        const authHint = response.status === 401
-            ? '\n' + apiMessages.authHint
-            : '';
-        result.textContent = 'HTTP ' + response.status + ' ' + response.statusText + authHint + '\n' + responseBody;
+        result.textContent = formatTryoutResponse(response, responseText);
     } catch (error) {
         result.textContent = apiMessages.failed + ' ' + error.message;
     }

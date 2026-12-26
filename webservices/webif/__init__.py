@@ -6,6 +6,9 @@ from lib.model.smartplugin import SmartPluginWebIf
 from lib.utils import Utils
 
 
+_ITEM_PATH = '/items/{item_path}'
+
+
 REST_API_ENDPOINTS = (
     {
         'method': 'GET',
@@ -17,7 +20,7 @@ REST_API_ENDPOINTS = (
     },
     {
         'method': 'GET',
-        'path': '/items/{item_path}',
+        'path': _ITEM_PATH,
         'summary': 'Ein Item abfragen',
         'request': 'item_path: Vollständiger Item-Pfad; optional mode=val oder mode=full.',
         'response': 'Itemwert und je nach Modus Metadaten.',
@@ -26,7 +29,7 @@ REST_API_ENDPOINTS = (
     },
     {
         'method': 'PUT',
-        'path': '/items/{item_path}',
+        'path': _ITEM_PATH,
         'summary': 'Wert eines Items setzen',
         'request': 'JSON-Body mit dem neuen Wert (String, Zahl oder Boolean).',
         'response': 'Bei Erfolg JSON null; bei ungültigem Item oder Wert ein Fehlerobjekt.',
@@ -35,7 +38,7 @@ REST_API_ENDPOINTS = (
     },
     {
         'method': 'POST',
-        'path': '/items/{item_path}',
+        'path': _ITEM_PATH,
         'summary': 'Wert eines Items setzen',
         'request': 'JSON-Body mit dem neuen Wert (String, Zahl oder Boolean).',
         'response': 'Bei Erfolg JSON null; bei ungültigem Item oder Wert ein Fehlerobjekt.',
@@ -71,7 +74,7 @@ SIMPLE_API_ENDPOINTS = (
     },
     {
         'method': 'GET',
-        'path': '/items/{item_path}',
+        'path': _ITEM_PATH,
         'summary': 'Ein Item abfragen',
         'request': 'item_path: Vollständiger Item-Pfad; optional mode=val oder mode=full.',
         'response': 'Itemwert und je nach Modus Metadaten.',
