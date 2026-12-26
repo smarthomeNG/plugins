@@ -132,6 +132,13 @@ class TestWebInterface(unittest.TestCase):
 
         self.assertEqual([(option, option) for option in options], boxes)
 
+    def test_each_debug_checkbox_has_a_label_for_screen_readers(self):
+        boxes = re.findall(r'<input type="checkbox" id="debug_.*?>', self.webif.index())
+
+        self.assertEqual(6, len(boxes))
+        for box in boxes:
+            self.assertRegex(box, r'aria-label="[^"]+"')
+
     def test_on_change_items_show_this_as_their_update_cycle(self):
         page = self.webif.index()
 
