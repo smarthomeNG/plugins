@@ -468,8 +468,8 @@ Activate that function if needed, otherwise just remove the line to increase per
 					'', 
 					`<a class="text-shng" href="http://${device_ip}" target="_blank">${device}</a>`, 
 					JSON.stringify(rf_data.rf_received) || "-",
-					JSON.stringify(rf_data.rf_send_result) || "-",
-					JSON.stringify(rf_data.rfkey_result) || "-",
+					rf_data.rf_send_result || "-",
+					rf_data.rfkey_result || "-",
 				];
 
 				// Define cell ids content

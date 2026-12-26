@@ -22,6 +22,7 @@
 #########################################################################
 
 from __future__ import annotations
+import json
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -1025,6 +1026,11 @@ class Tasmota(MqttPlugin):
                     self.logger.debug('Received Message decoded as RF message.')
                     self._handle_rf(tasmota_topic, info_topic, payload['RfReceived'])
 
+                # Handling of the answers to RF commands
+                elif any(key in ('RfCode', 'RfSend') or key.startswith('RfKey') for key in payload):
+                    self.logger.debug('Received Message decoded as answer to an RF command.')
+                    self._handle_rf_answer(tasmota_topic, payload)
+
                 # Handling of Setting messages
                 elif next(iter(payload)).startswith('SetOption'):
                     # elif any(item.startswith("SetOption") for item in payload.keys()):
@@ -1465,6 +1471,21 @@ class Tasmota(MqttPlugin):
         rf_key = 0 if payload['RfKey'] == 'None' else int(payload['RfKey'])
         self._set_item_value(device, 'rf_key_recv', rf_key, function)
         self._set_item_value(device, f'rf_key.{rf_key}', True, function)
+
+    def _handle_rf_answer(self, device: str, payload: dict) -> None:
+        """
+        Keeps the answer to an RF command for the web interface
+
+        :param device:          Device which answered
+        :param payload:         MQTT message payload, e.g. {'RfCode': '#F06104'} or {'RfKey1': 'Default sent'}
+
+        """
+        for key, value in payload.items():
+            text = value if isinstance(value, str) else json.dumps(value)
+            if key in ('RfCode', 'RfSend'):
+                self.tasmota_devices[device]['rf']['rf_send_result'] = text
+            elif key.startswith('RfKey'):
+                self.tasmota_devices[device]['rf']['rfkey_result'] = f'{key}: {text}'
 
     def _handle_zbconfig(self, device: str, payload: dict) -> None:
         """

@@ -208,6 +208,41 @@ class TestEnergyChannels(MessageTestBase):
         self.assertEqual((17, 17), (self.value('dev1.watt'), self.value('dev1.watt_2')))
 
 
+class TestRfResults(MessageTestBase):
+    def rf(self) -> dict:
+        return self.tasmota.tasmota_devices['dev1']['rf']
+
+    def answer(self, payload: dict) -> None:
+        """Pass ``payload`` as answer of dev1 to a command."""
+        self.tasmota.on_mqtt_message('stat/dev1/RESULT', payload, 0, False)
+
+    def test_answers_to_send_commands_are_kept(self):
+        for payload, result in (({'RfCode': '#F06104'}, '#F06104'), ({'RfSend': 'Done'}, 'Done')):
+            with self.subTest(payload=payload):
+                self.answer(payload)
+
+                self.assertEqual(result, self.rf()['rf_send_result'])
+
+    def test_answers_about_a_key_name_the_key(self):
+        for payload, result in (
+            ({'RfKey3': 'Learned sent'}, 'RfKey3: Learned sent'),
+            ({'RfKey1': {'Sync': 10120, 'Data': '3602B8'}}, 'RfKey1: {"Sync": 10120, "Data": "3602B8"}'),
+        ):
+            with self.subTest(payload=payload):
+                self.answer(payload)
+
+                self.assertEqual(result, self.rf()['rfkey_result'])
+
+    def test_rf_columns_read_the_stored_values(self):
+        self.answer({'RfReceived': {'Data': '3602B8', 'RfKey': 'None'}})
+        self.answer({'RfCode': '#F06104'})
+        self.answer({'RfKey1': 'Default sent'})
+
+        page = Path(__file__).parent.parent / 'webif' / 'templates' / 'index.html'
+        columns = set(re.findall(r'rf_data\.(\w+)', page.read_text(encoding='utf-8')))
+        self.assertEqual(columns, set(self.rf()))
+
+
 class TestLights(MessageTestBase):
     def test_dimmer_and_white_0_are_set(self):
         for path in ('dev1.dimmer', 'dev1.white'):
