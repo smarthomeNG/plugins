@@ -464,10 +464,10 @@ Activate that function if needed, otherwise just remove the line to increase per
 					formatValueWithUnit(lights.dimmer, '%'), 
 					lights.color || "-",
 					lights.ct || "-",
-					lights.scheme || "-",
-					lights.fade || "-",
+					lights.scheme ?? "-",
+					lights.fade ?? "-",
 					lights.speed || "-",
-					lights.ledtable || "-",
+					lights.ledtable ?? "-",
 				];
 
 				// Define cell ids content

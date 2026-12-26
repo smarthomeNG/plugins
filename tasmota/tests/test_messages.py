@@ -131,6 +131,15 @@ class TestLights(MessageTestBase):
 
 
 class TestLightState(MessageTestBase):
+    def lights(self, payload: dict) -> tuple:
+        self.state(payload)
+        lights = self.tasmota.tasmota_devices['dev1']['lights']
+        return lights.get('fade'), lights.get('ledtable'), lights.get('scheme')
+
+    def test_switched_off_options_and_scheme_zero_are_stored(self):
+        self.assertEqual((True, True, 2), self.lights({'Fade': 'ON', 'LedTable': 'ON', 'Scheme': 2}))
+        self.assertEqual((False, False, 0), self.lights({'Fade': 'OFF', 'LedTable': 'OFF', 'Scheme': 0}))
+
     def test_state_of_a_light_sets_relay_and_light_items(self):
         for power, expected in (('ON', True), ('OFF', False)):
             with self.subTest(power=power):

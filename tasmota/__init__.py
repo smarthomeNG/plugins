@@ -1359,20 +1359,20 @@ class Tasmota(MqttPlugin):
             self._set_item_value(device, 'white', white, function)
 
         scheme = payload.get('Scheme')
-        if scheme:
+        if scheme is not None:
             self.tasmota_devices[device]['lights']['scheme'] = scheme
 
         fade = payload.get('Fade')
-        if fade:
-            self.tasmota_devices[device]['lights']['fade'] = bool(fade)
+        if fade is not None:
+            self.tasmota_devices[device]['lights']['fade'] = Utils.to_bool(fade, default=False)
 
         speed = payload.get('Speed')
         if speed:
             self.tasmota_devices[device]['lights']['speed'] = speed
 
         ledtable = payload.get('LedTable')
-        if ledtable:
-            self.tasmota_devices[device]['lights']['ledtable'] = bool(ledtable)
+        if ledtable is not None:
+            self.tasmota_devices[device]['lights']['ledtable'] = Utils.to_bool(ledtable, default=False)
 
     def _handle_power(self, device: str, function: str, payload: dict) -> None:
         """
