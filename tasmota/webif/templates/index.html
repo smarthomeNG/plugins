@@ -5,9 +5,6 @@
 <!-- set update_interval to a value > 0 (in milliseconds) to enable periodic data updates -->
 {% set update_interval = 0 %}
 
-<!-- for data-heavy plugins it might be useful to set the update interval based on the amount of data -->
-{% set update_interval = (200 * (log_array | length)) %}
-
 <!-- set dataSet if you need specific data to be updated automatically. Also see init.py in plugin webif!-->
 {% set dataSet = 'devices_info' %}
 
