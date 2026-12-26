@@ -439,23 +439,6 @@ item_structs:
             shelly_id: ..:.
             shelly_attr: online
 
-    shellyplussmoke:
-        name: WLAN Brandmelder
-        type: bool
-        shelly_type: shellyplussmoke
-        shelly_attr: smoke
-
-        online:
-            type: bool
-            shelly_id: ..:.
-            shelly_type: ..:.
-            shelly_attr: online
-        battery:
-            type: num
-            shelly_id: ..:.
-            shelly_type: ..:.
-            shelly_attr: battery
-
 plugin_functions: NONE
     # Definition of plugin functions defined by this plugin (enter 'plugin_functions: NONE', if section should be empty)
 
