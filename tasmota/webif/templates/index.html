@@ -433,9 +433,9 @@ Activate that function if needed, otherwise just remove the line to increase per
 						// Define row content
 						var newRowContentDevice = [
 							'', 
-							`<a class="text-shng" href="http://${device_data.ip}" target="_blank">${device}</a>`, 
+							`<a class="text-shng" href="http://${device_ip}" target="_blank">${device}</a>`,
 							sensor,
-							sensors.sensor || "-", , 
+							JSON.stringify(sensors[sensor]) || "-",
 						];
 		
 						// Define cell ids content
