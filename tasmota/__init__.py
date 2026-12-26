@@ -1621,11 +1621,12 @@ class Tasmota(MqttPlugin):
         """
 
         self.logger.info('check_online_status: Checking online status of connected devices')
+        now = self.shtime.now().replace(tzinfo=None)
         for tasmota_topic in self.tasmota_devices:
             if self.tasmota_devices[tasmota_topic].get('online') is True and self.tasmota_devices[tasmota_topic].get(
                 'online_timeout'
             ):
-                if self.tasmota_devices[tasmota_topic]['online_timeout'] < datetime.now():
+                if self.tasmota_devices[tasmota_topic]['online_timeout'] < now:
                     self._set_device_offline(tasmota_topic)
                 else:
                     self.logger.debug(f'check_online_status: Checking online status of {tasmota_topic} successful')
@@ -1857,7 +1858,7 @@ class Tasmota(MqttPlugin):
         self.tasmota_devices[tasmota_topic]['online'] = False
         self._set_item_value(tasmota_topic, 'online', False, 'check_online_status')
         self.logger.info(
-            f'{tasmota_topic} is not online any more - online_timeout={self.tasmota_devices[tasmota_topic]["online_timeout"]}, now={datetime.now()}'
+            f'{tasmota_topic} is not online any more - online_timeout={self.tasmota_devices[tasmota_topic]["online_timeout"]}, now={self.shtime.now().replace(tzinfo=None)}'
         )
 
         # reset the device state; zigbee holds the bridge configuration

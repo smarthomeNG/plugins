@@ -3,6 +3,7 @@ Messages from tasmota devices, as the plugin turns them into device data and ite
 """
 
 import os
+from datetime import timedelta
 from unittest import mock
 
 from .base import TasmotaTestBase
@@ -279,3 +280,21 @@ class TestSensors(MessageTestBase):
         self.sensor({'BMP280': {'Temperature': 20.0}, 'DS18B20': {'Temperature': 18.0}})
 
         self.assertEqual(20.0, self.value('dev1.temp'))
+
+
+class TestOnlineStatus(MessageTestBase):
+    """The timezone of shNG may differ from the one of the system."""
+
+    def online_after(self, clock_offset: timedelta, silence: timedelta) -> bool:
+        start = self.tasmota.shtime.now() + clock_offset
+        with mock.patch.object(self.tasmota.shtime, 'now', return_value=start) as now:
+            self.tasmota.on_mqtt_lwt_message('tele/dev1/LWT', True, 0, False)
+            now.return_value = start + silence
+            self.tasmota.check_online_status()
+        return self.tasmota.tasmota_devices['dev1']['online']
+
+    def test_recently_seen_device_stays_online(self):
+        self.assertTrue(self.online_after(timedelta(hours=-2), timedelta(seconds=10)))
+
+    def test_silent_device_goes_offline(self):
+        self.assertFalse(self.online_after(timedelta(hours=2), timedelta(seconds=400)))
