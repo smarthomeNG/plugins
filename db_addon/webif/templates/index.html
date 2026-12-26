@@ -72,12 +72,14 @@
     const escapedId = $.escapeSelector(id);
     const buttonElement = $("#" + escapedId);
     const icon = buttonElement.find('i');
+    // an item path may begin with "plugin" too
+    const isPlugin = buttonElement.is("[data-plugin]");
     recalcElement = $("#" + escapedId.replace(/_button_playpause$/, "_button_recalc"));
 
     if (paused == "true") {
       // Change to pause icon
       recalcElement.prop("disabled", true);
-      if (id.startsWith("plugin"))
+      if (isPlugin)
         buttonElement.val(id.replace(/_button_playpause$/, "") + ":pause_plugin,False");
       else
         buttonElement.val(id.replace(/_button_playpause$/, "") + ":suspend_item_calculation,False");
@@ -86,7 +88,7 @@
       buttonElement.removeClass("btn btn-outline-success").addClass("btn actionbutton btn-outline-dark");
     } else {
       // Change to play icon
-      if (id.startsWith("plugin"))
+      if (isPlugin)
         buttonElement.val(id.replace(/_button_playpause$/, "") + ":pause_plugin,True");
       else
         buttonElement.val(id.replace(/_button_playpause$/, "") + ":suspend_item_calculation,True");
@@ -128,14 +130,7 @@
 			var objResponse = JSON.parse(response);
 			myProto = document.getElementById(dataSet);
 			for (item in objResponse['items']) {
-			    value = String(objResponse['items'][item]['value'])
-
-                var length = 40;
-                var new_value = value.length > length ?
-                    value.substring(0, length - 3) + " ..." :
-                    value;
-
-                shngInsertText(item+'_value', Math.round(new_value, 2), 'maintable', 5);
+                shngInsertText(item+'_value', objResponse['items'][item]['value'], 'maintable', 5);
                 shngInsertText(item+'_last_update', objResponse['items'][item]['last_update'], 'maintable');
                 shngInsertText(item+'_last_change', objResponse['items'][item]['last_change'], 'maintable');
             }
@@ -243,7 +238,6 @@
             targets: [9], "className": "aktion"
           }].concat($.fn.dataTable.defaults.columnDefs)});
 
-        {% if maintenance %}
           mtable2 = $('#mtable2').DataTable( {
             columnDefs: [
             {
@@ -258,7 +252,6 @@
               title: '{{ _('content') }}',
               targets: [2], "className": "content"
             }].concat($.fn.dataTable.defaults.columnDefs)});
-        {% endif %}
       }
       catch (e) {
         console.warn("Datatable JS not loaded, showing standard table without reorder option " + e);
@@ -304,54 +297,59 @@
 			<td class="py-1" width="150px"><strong>{{ _('Treiber') }}</strong></td>
 			<td class="py-1">{{ p.db_driver }}</td>
 			<td class="py-1" width="150px"><strong>{{ _('Startup Delay') }}</strong></td>
-			<td class="py-1">{{ (p.startup_run_delay) }}s  {{paused}} </td>
+			<td class="py-1">{{ (p.startup_run_delay) }}s</td>
 		</tr>
-		{% set first = True %}
-        {% if p._db %}
-            {% for key, value in p._db._params.items() %}
-                {% if loop.index % 4 == 0 %}
-                    <tr>
-                    {% endif %}
-                        {% if key != "passwd" %}
-                            <td class="py-1"><strong>{{ key }}</strong></td><td class="py-1">{{ value }}</td>
-                        {% else %}
-                            <td class="py-1"><strong>{{ key }}</strong></td><td class="py-1">{% for letter in value %}*{% endfor %}</td>
-                        {% endif %}
-                        {% if loop.index % 3 > 0 and loop.last %}
-                            <td class="py-1" colspan="{{ loop.index % 3 }}"></td>
-                        {% endif %}
-                    {% if loop.index % 4 == 0 and not first %}
-                    </tr>
-                {% endif %}
-            {% endfor %}
-        {% endif %}
+		{# connection parameters, three per row; read and write timeout in the 2nd and 3rd column of a row of their own #}
+		{% if p._db %}
+			{% set params = p._db._params %}
+			{% set timeouts = ['read_timeout', 'write_timeout'] %}
+			{% set rows = params|reject('in', timeouts)|batch(3)|list %}
+			{% if timeouts|select('in', params)|list %}
+				{% set rows = rows + [[none] + timeouts] %}
+			{% endif %}
+			{% for row in rows %}
+				<tr>
+					{% for column in range(3) %}
+						{% set key = row[column] if column < row|length and row[column] in params else none %}
+						{# pymysql takes passwd or password, psycopg password; a dsn may contain it #}
+						{% if key is none %}
+							<td class="py-1"></td><td class="py-1"></td>
+						{% elif key|lower in ["passwd", "password", "dsn"] %}
+							<td class="py-1"><strong>{{ key }}</strong></td><td class="py-1">{{ '*' * (params[key]|string|length) }}</td>
+						{% else %}
+							<td class="py-1"><strong>{{ key }}</strong></td><td class="py-1">{{ params[key] }}</td>
+						{% endif %}
+					{% endfor %}
+				</tr>
+			{% endfor %}
+		{% endif %}
         <tr>
             <td class="py-1"><strong>{{ _('Item in Berechnung') }}</strong></td>
             <td class="py-1 active_item truncate" id="active_queue_item">{{ p.active_queue_item }}</td>
             <td class="py-1"><strong>{{ _('Arbeitsvorrat') }}</strong></td>
-            <td class="py-1" id="queue_length">{{ p.queue_backlog }} {{ _('Items') }} </td>
+            <td class="py-1" id="queue_length">{{ p.queue_backlog() }} {{ _('Items') }} </td>
             <td class="py-1"><strong>{{ _('LogLevel') }}</strong></td>
             <td class="py-1">
                 {{ p.log_level }}
                 {% if p.log_level == 10 %}
                     {{'    ||     ' }}
                     <div id="logging" class="form-check form-check-inline">
-                        <input type="checkbox" id="debug_parse" name="debug_parse" value="parse" oninput="checkbox(this.value, this.checked);" title="(De)Aktivieren des debug-logging für parse_item">
+                        <input type="checkbox" id="debug_parse" name="debug_parse" value="parse" oninput="checkbox(this.value, this.checked);" title="(De)Aktivieren des debug-logging für parse_item" aria-label="(De)Aktivieren des debug-logging für parse_item">
                     </div>
                     <div id="logging" class="form-check form-check-inline">
-                        <input type="checkbox" id="debug_execute" name="debug_execute" value="execute" oninput="checkbox(this.value, this.checked);" title="(De)Aktivieren des debug-logging für execute_items">
+                        <input type="checkbox" id="debug_execute" name="debug_execute" value="execute" oninput="checkbox(this.value, this.checked);" title="(De)Aktivieren des debug-logging für execute_items" aria-label="(De)Aktivieren des debug-logging für execute_items">
                     </div>
                     <div id="logging" class="form-check form-check-inline">
-                      <input type="checkbox" id="debug_ondemand" name="debug_ondemand" value="ondemand" oninput="checkbox(this.value, this.checked);" title="(De)Aktivieren des debug-logging für on_demand">
+                      <input type="checkbox" id="debug_ondemand" name="debug_ondemand" value="ondemand" oninput="checkbox(this.value, this.checked);" title="(De)Aktivieren des debug-logging für on_demand" aria-label="(De)Aktivieren des debug-logging für on_demand">
                     </div>
                     <div id="logging" class="form-check form-check-inline">
-                        <input type="checkbox" id="debug_onchange" name="debug_onchange" value="parse" oninput="checkbox(this.value, this.checked);" title="(De)Aktivieren des debug-logging für on_change">
+                        <input type="checkbox" id="debug_onchange" name="debug_onchange" value="onchange" oninput="checkbox(this.value, this.checked);" title="(De)Aktivieren des debug-logging für on_change" aria-label="(De)Aktivieren des debug-logging für on_change">
                     </div>
                     <div id="logging" class="form-check form-check-inline">
-                        <input type="checkbox" id="debug_prepare" name="debug_prepare" value="execute" oninput="checkbox(this.value, this.checked);" title="(De)Aktivieren des debug-logging für prepare">
+                        <input type="checkbox" id="debug_prepare" name="debug_prepare" value="prepare" oninput="checkbox(this.value, this.checked);" title="(De)Aktivieren des debug-logging für prepare" aria-label="(De)Aktivieren des debug-logging für prepare">
                     </div>
                     <div id="logging" class="form-check form-check-inline">
-                      <input type="checkbox" id="debug_sql" name="debug_sql" value="sql" oninput="checkbox(this.value, this.checked);" title="(De)Aktivieren des debug-logging für sql">
+                      <input type="checkbox" id="debug_sql" name="debug_sql" value="sql" oninput="checkbox(this.value, this.checked);" title="(De)Aktivieren des debug-logging für sql" aria-label="(De)Aktivieren des debug-logging für sql">
                     </div>
                 {% endif %}
             </td>
@@ -367,7 +365,7 @@
         <button id="recalc" type="button" class="btn btn-shng btn-sm" onclick="if (confirm('{{ _('Neuberechnung aller Items auslösen?') }}')) { jQuery.get('recalc_all');recalc_button(true); }" title="Ausführen einer Neuberechnung aller Items"><i class="fas fa-redo" id="recalc_icon"></i></button>
         <button id="clear_queue" type="button" class="btn btn-shng btn-sm" onclick="if (confirm('{{ _('Berechnungslauf abbrechen?') }}')) { jQuery.get('clear_queue'); }" title="Abbrechen des aktuellen Berechnungslaufes"><i class="fas fa-times"></i></button>
 		<button id="clear_cache" type="button" class="btn btn-shng btn-sm" onclick="if (confirm('{{ _('Leeren aller cache_dicts auslösen?') }}')) { jQuery.get('clean_cache_dicts'); }" title="Löschen alle Cache-Daten des Plugins"><i class="fas fa-trash"></i></button>
-        <button id="plugin_button_playpause" type="button" class="btn actionbutton btn-sm btn-outline-dark" title="wait" onclick="$('#button_id').val(this.id);$('#button').val(this.value);$('#button_pressed').submit();"><i class="fas"></i></button>
+        <button id="plugin_button_playpause" data-plugin="true" type="button" class="btn actionbutton btn-sm btn-outline-dark" title="wait" onclick="$('#button_id').val(this.id);$('#button').val(this.value);$('#button_pressed').submit();"><i class="fas"></i></button>
             <script>togglePlayPause("plugin_button_playpause", '{{ p.suspended | lower }}')</script>
 	</div>
     <form id="button_pressed" action="" method="post">
@@ -401,7 +399,8 @@
                 <td class="py-1">{{ item._path }}</td>
                 <td class="py-1">{{ item._type }}</td>
                 <td class="py-1">{{ p.get_item_config(item._path)['db_addon_fct'] }}</td>
-                <td class="py-1" style="text-align: center">{{ _(p.get_item_config(item)['cycle']|string) }}</td>
+                {% set config = p.get_item_config(item) %}
+                <td class="py-1" style="text-align: center">{{ _(config['cycle'] or ('onchange' if config['on'] == 'change' else '-')) }}</td>
                 <td class="py-1" style="text-align: center">{% if p.get_item_config(item)['startup'] %}{{ _('Ja') }}{% else %}{{ _('Nein') }}{% endif %}</td>
                 <td class="py-1" id="{{ item._path }}_value" style="text-align: right">&nbsp;</td>
                 <td class="py-1" id="{{ item._path }}_last_update" style="text-align: center">&nbsp;</td>

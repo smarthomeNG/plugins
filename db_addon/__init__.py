@@ -32,6 +32,7 @@ import decimal
 import time
 import re
 import queue
+import threading
 import pickle
 import operator
 from dateutil.relativedelta import relativedelta
@@ -47,7 +48,7 @@ from lib.shtime import Shtime
 from lib.plugin import Plugins
 from .webif import WebInterface
 from .item_attributes_master import ITEM_ATTRIBUTES
-from .retention import DbAddonFunction, native_retention_warning
+from .retention import DbAddonFunction, native_retention_warning, raw_data_dropped, reads_dropped_raw_data
 import lib.db
 
 HOUR = 'hour'
@@ -56,13 +57,16 @@ WEEK = 'week'
 MONTH = 'month'
 YEAR = 'year'
 
+#: the operators of the ignore value lists
+COMPARISONS = {'!=': operator.ne, '>=': operator.ge, '<=': operator.le, '>': operator.gt, '<': operator.lt}
+
 
 class DatabaseAddOn(SmartPlugin):
     """
     Main class of the Plugin. Does all plugin specific stuff and provides the update functions for the items
     """
 
-    PLUGIN_VERSION = '2.0.3'
+    PLUGIN_VERSION = '2.1.0'
 
     def __init__(self, sh):
         """
@@ -85,6 +89,7 @@ class DatabaseAddOn(SmartPlugin):
         self.previous_values = {}  # Dict to hold value of end of last day / week / month / year for items
         self.item_cache = {}  # Dict to hold item_id, oldest_log_ts and oldest_entry for items
         self.value_list_raw_data = {}  # Dict to hold value list raw data
+        self.periods = {}  # first day of the period per timeframe the cached values belong to
 
         # define variables for database, database connection, working queue and status
         self.item_queue = queue.Queue()  # Queue containing all to be executed items
@@ -99,6 +104,8 @@ class DatabaseAddOn(SmartPlugin):
         )
         self.last_connect_time = 0  # mechanism for limiting db connection requests
         self.alive = None  # Is plugin alive?
+        self.suspended = False  # are calculations suspended, set by suspend()
+        self._work_loop = None  # thread of work_item_queue()
         self.active_queue_item: str = '-'  # String holding item path of currently executed item
         self.onchange_delay_time = (
             30  # delay time in seconds between change of database item start of reevaluation of db_addon item
@@ -128,8 +135,9 @@ class DatabaseAddOn(SmartPlugin):
         # get debug log options
         self.debug_log = DebugLogOptions(self.log_level)
 
-        # init cache data
-        self.init_cache_data()
+        # init cache dicts; run() restores the saved data, which needs the items
+        self._init_cache_dicts()
+        self.periods = self._period_starts(self._timestamp_to_datetime(time.time()).date())
 
         # init webinterface
         self.init_webinterface(WebInterface)
@@ -140,6 +148,13 @@ class DatabaseAddOn(SmartPlugin):
         """
 
         self.logger.dbghigh(self.translate("Methode '{method}' aufgerufen", {'method': 'run()'}))
+
+        # at the start the saved data is restored, the items are loaded by now. After stop() the cached values
+        # miss what changed meanwhile
+        if self.alive is None:
+            self.init_cache_data()
+        else:
+            self._init_cache_dicts()
 
         # check existence of db-plugin, get parameters, and init connection to db
         if not self._check_db_existence():
@@ -178,11 +193,16 @@ class DatabaseAddOn(SmartPlugin):
         if self._pause_item:
             self._pause_item(False, self.get_fullname())
 
+        # a suspend item may have kept its state over the restart
+        if any(item() for item in self._suspend_items()):
+            self.suspend(True)
+
         # set plugin to alive
         self.alive = True
 
-        # work item queue
-        self.work_item_queue()
+        # the work loop gets its own thread: run() returns, also to the pause item which resumes the plugin
+        self._work_loop = threading.Thread(target=self.work_item_queue, name=f'{self.get_fullname()}.work')
+        self._work_loop.start()
 
     def stop(self):
         """
@@ -193,6 +213,11 @@ class DatabaseAddOn(SmartPlugin):
 
         # set plugin to alive
         self.alive = False
+
+        # wake the work loop and wait for it to finish its item, the database is closed below
+        if self._work_loop and self._work_loop is not threading.current_thread():
+            self.item_queue.put(None)
+            self._work_loop.join(10)
 
         # let the plugin change the state of pause_item
         if self._pause_item:
@@ -316,7 +341,13 @@ class DatabaseAddOn(SmartPlugin):
                 if db_addon_fct_sub_cat == 'onchange':
                     timeframe = translate_timeframe(db_addon_fct_vars[1])
                     start = end = 0
-                    mandatory_params = {'timeframe': timeframe, 'start': start, 'end': end}
+                    data_con_func = 'first_hour_avg_day'
+                    mandatory_params = {
+                        'timeframe': timeframe,
+                        'start': start,
+                        'end': end,
+                        'data_con_func': data_con_func,
+                    }
 
                 # handle functions of sub_cat 'timeframe' like 'tagesmitteltemperatur_timeframe_timedelta' like 'tagesmitteltemperatur_heute_minus1'
                 elif db_addon_fct_sub_cat == 'timeframe':
@@ -359,21 +390,12 @@ class DatabaseAddOn(SmartPlugin):
 
                 # handle functions of sub_cat 'summe' in format 'serie_xxsumme_timeframe_count|group' like serie_waermesumme_monat_24m
                 elif db_addon_fct_sub_cat == 'summe':
-                    func = 'sum_max'
+                    func = db_addon_fct_vars[1]  # 'waermesumme' or 'kaeltesumme'
                     start, timeframe = split_sting_letters_numbers(db_addon_fct_vars[3])
                     start = to_int(start)
                     timeframe = translate_timeframe(timeframe)
                     end = 0
-                    group = 'day'
-                    group2 = 'month'
-                    mandatory_params = {
-                        'func': func,
-                        'timeframe': timeframe,
-                        'start': start,
-                        'end': end,
-                        'group': group,
-                        'group2': group2,
-                    }
+                    mandatory_params = {'func': func, 'timeframe': timeframe, 'start': start, 'end': end}
 
                 # handle functions of sub_cat 'mittel_d' in format 'serie_tagesmittelwert_count|timeframe' like 'serie_tagesmittelwert_0d' => Tagesmittelwert der letzten 0 Tage (also heute)
                 elif db_addon_fct_sub_cat == 'mittel_d':
@@ -641,9 +663,8 @@ class DatabaseAddOn(SmartPlugin):
             # generate comp_list
             db_addon_ignore_value_list_optimized = [f'{op} {bound}' for op, bound in bounds]
             # a '!=' is only needed for values the bounds let through
-            compare = {'>': operator.gt, '>=': operator.ge, '<': operator.lt, '<=': operator.le}
             for v in sorted(set(max_values['!='])):
-                if all(compare[op](v, bound) for op, bound in bounds):
+                if all(COMPARISONS[op](v, bound) for op, bound in bounds):
                     db_addon_ignore_value_list_optimized.append(f'!= {v}')
 
             if self.debug_log.parse:
@@ -670,6 +691,11 @@ class DatabaseAddOn(SmartPlugin):
 
             # read item_attribute_dict aus item_attributes_master
             item_attribute_dict = ITEM_ATTRIBUTES['db_addon_fct'].get(db_addon_fct, {})
+            if not item_attribute_dict:
+                self.logger.warning(
+                    f"Item '{item.property.path}' with {db_addon_fct=} ignored, since the plugin has no such function."
+                )
+                return
             db_addon_fct_cat = item_attribute_dict['cat']
             db_addon_fct_sub_cat = item_attribute_dict['sub_cat']
 
@@ -735,6 +761,12 @@ class DatabaseAddOn(SmartPlugin):
                 'sub_cat': db_addon_fct_sub_cat,
             }
             if isinstance(database_item, str):
+                # an item added while the plugin runs: its path has to exist already, run() will not come to check it
+                if self.alive and self.items is not None and self.items.return_item(database_item) is None:
+                    self.logger.warning(
+                        f"Database-Item {database_item!r} not found. Item '{item.property.path}' is ignored."
+                    )
+                    return
                 item_config_data_dict.update({'database_item_path': True})
             else:
                 database_item = database_item.property.path
@@ -782,6 +814,13 @@ class DatabaseAddOn(SmartPlugin):
             if self.debug_log.parse:
                 self.logger.debug(f"Item '{item.property.path}' completely parsed: {item_config_data_dict=}.")
             self.add_item(item, config_data_dict=item_config_data_dict)
+
+            # an item added while the plugin runs; run() does this for the others
+            if self.alive:
+                self._update_database_items()
+                self._create_list_of_relevant_database_items()
+                # an unchanged cached value would never reach the new item
+                self._clean_item_cache(item)
 
         # handle all items with db_addon_info
         elif self.has_iattr(item.conf, 'db_addon_info'):
@@ -847,10 +886,14 @@ class DatabaseAddOn(SmartPlugin):
                 self.logger.debug(
                     f'update_item was called with item {item.property.path} from caller {caller}, source {source} and dest {dest}'
                 )
-                if self.get_iattr_value(item.conf, 'db_addon_admin') == 'recalc_all':
-                    self.execute_all_items()
+                function = self.get_iattr_value(item.conf, 'db_addon_admin')
+                if function == 'suspend':
+                    self.suspend(bool(item()))
+                # the others are triggered by True; a button sends False when it is released
+                elif function == 'recalc_all' and item():
+                    self.execute_items(option='all')
                     item(False, self.get_fullname())
-                elif self.get_iattr_value(item.conf, 'db_addon_admin') == 'clean_cache_values':
+                elif function == 'clean_cache_values' and item():
                     self._init_cache_dicts()
                     item(False, self.get_fullname())
 
@@ -859,18 +902,13 @@ class DatabaseAddOn(SmartPlugin):
 
         if data and len(data) > 0:
             self.logger.debug(f"Start writing {data=} to '{self.data_storage_path}'")
-            os.makedirs(os.path.dirname(self.data_storage_path), exist_ok=True)
             try:
+                os.makedirs(os.path.dirname(self.data_storage_path), exist_ok=True)
                 with open(self.data_storage_path, 'wb') as output:
-                    try:
-                        pickle.dump(data, output, pickle.HIGHEST_PROTOCOL)
-                        self.logger.debug(f"Successfully wrote data to '{self.data_storage_path}'")
-                    except Exception as e:
-                        self.logger.debug(f"Unable to write data to '{self.data_storage_path}': {e}")
-                        pass
-            except OSError as e:
+                    pickle.dump(data, output, pickle.HIGHEST_PROTOCOL)
+                self.logger.debug(f"Successfully wrote data to '{self.data_storage_path}'")
+            except Exception as e:
                 self.logger.debug(f"Unable to write data to '{self.data_storage_path}': {e}")
-                pass
 
     def _read_pickle(self):
         """read a pickle file to gather data"""
@@ -891,17 +929,14 @@ class DatabaseAddOn(SmartPlugin):
         return None
 
     def init_cache_data(self):
-        """init cache dicts by reading pickle"""
+        """
+        Empty the cache dicts and restore the start values of the periods, which save_cache_data() saved
 
-        def create_items_1(d):
-            n_d = {}
-            for item_str in d:
-                item = self.items.return_item(item_str)
-                if item is not None:
-                    n_d[item] = d[item_str]
-            return n_d
+        Only those hold until their period ends. A saved minimum or maximum would miss the changes made before
+        run() is done, and a saved item id may belong to another item in a database which was changed meanwhile.
+        """
 
-        def create_items_2(d):
+        def create_items(d):
             n_d = {}
             for timeframe in d:
                 n_d[timeframe] = {}
@@ -913,6 +948,7 @@ class DatabaseAddOn(SmartPlugin):
 
         # init cache dicts
         self._init_cache_dicts()
+        self.periods = self._period_starts(self._timestamp_to_datetime(time.time()).date())
 
         # read pickle and set data
         raw_data = self._read_pickle()
@@ -921,32 +957,24 @@ class DatabaseAddOn(SmartPlugin):
             self.logger.info('Unable to extract db_addon data from pickle file. Start with empty cache.')
             return
 
-        current_values = raw_data.get('current_values')
         previous_values = raw_data.get('previous_values')
-        item_cache = raw_data.get('item_cache')
         stop_time = raw_data.get('stop_time')
+
+        # onchange items of the periods which ended while stopped get a new value, even if the data are too old
+        if stop_time:
+            self.periods = self._period_starts(self._timestamp_to_datetime(stop_time).date())
 
         if not stop_time or (int(time.time()) - stop_time) > self.pickle_data_validity_time:
             self.logger.info('Data for db_addon read from pickle are expired. Start with empty cache.')
             return
 
-        if isinstance(current_values, dict):
-            self.current_values = create_items_2(current_values)
         if isinstance(previous_values, dict):
-            self.previous_values = create_items_2(previous_values)
-        if isinstance(item_cache, dict):
-            self.item_cache = create_items_1(item_cache)
+            self.previous_values.update(create_items(previous_values))
 
     def save_cache_data(self):
-        """save all relevant data to survive restart, transform items in item_str"""
+        """save the data which is still valid after a restart, transform items in item_str"""
 
-        def clean_items_1(d):
-            n_d = {}
-            for item in d:
-                n_d[item.property.path] = d[item]
-            return n_d
-
-        def clean_items_2(d):
+        def clean_items(d):
             n_d = {}
             for timeframe in d:
                 n_d[timeframe] = {}
@@ -954,14 +982,7 @@ class DatabaseAddOn(SmartPlugin):
                     n_d[timeframe][item.property.path] = d[timeframe][item]
             return n_d
 
-        self._save_pickle(
-            {
-                'current_values': clean_items_2(self.current_values),
-                'previous_values': clean_items_2(self.previous_values),
-                'item_cache': clean_items_1(self.item_cache),
-                'stop_time': int(time.time()),
-            }
-        )
+        self._save_pickle({'previous_values': clean_items(self.previous_values), 'stop_time': int(time.time())})
 
     #########################################
     #           Item Handling
@@ -996,9 +1017,8 @@ class DatabaseAddOn(SmartPlugin):
         def _create_due_items() -> list:
             """Create list of items which are due and reset cache dicts"""
 
-            # set für zu berechnende Items erstellen
+            # set für zu berechnende Items erstellen; die Caches und Items für onchange behandelt _start_new_periods
             _todo_items = set()
-            _reset_items = set()
 
             # stündlich zu berechnende Items hinzufügen
             _todo_items.update(set(self._ondemand_hourly_items()))
@@ -1010,50 +1030,30 @@ class DatabaseAddOn(SmartPlugin):
             if self.shtime.now().hour == 0:
                 # item zur Aufgabeliste hinzufügen
                 _todo_items.update(set(self._ondemand_daily_items()))
-                # cache dict leeren
-                self.current_values[DAY] = {}
-                self.previous_values[DAY] = {}
-                self.value_list_raw_data = {}
-                # reset Item-Wert alle onchange
-                _reset_items.update(set(self._onchange_daily_items()))
 
                 # wenn zusätzlich der Wochentag == Montag, werden auch die wöchentlichen Items berechnet
                 if self.shtime.weekday(self.shtime.today()) == 1:
                     # item zur Aufgabeliste hinzufügen
                     _todo_items.update(set(self._ondemand_weekly_items()))
-                    # cache dict leeren
-                    self.current_values[WEEK] = {}
-                    self.previous_values[WEEK] = {}
-                    # reset Item-Wert alle onchange
-                    _reset_items.update(set(self._onchange_weekly_items()))
 
                 # wenn zusätzlich der erste Tage eines Monates ist, werden auch die monatlichen Items berechnet
                 if self.shtime.now().day == 1:
                     # item zur Aufgabeliste hinzufügen
                     _todo_items.update(set(self._ondemand_monthly_items()))
-                    # cache dict leeren
-                    self.current_values[MONTH] = {}
-                    self.previous_values[MONTH] = {}
-                    # reset Item-Wert alle onchange
-                    _reset_items.update(set(self._onchange_monthly_items()))
 
                     # wenn zusätzlich der erste Monat ist, werden auch die jährlichen Items berechnet
                     if self.shtime.now().month == 1:
                         # item zur Aufgabeliste hinzufügen
                         _todo_items.update(set(self._ondemand_yearly_items()))
-                        # cache dict leeren
-                        self.current_values[YEAR] = {}
-                        self.previous_values[YEAR] = {}
-                        # reset Item-Wert alle onchange
-                        _reset_items.update(set(self._onchange_yearly_items()))
-
-            # reset der onchange items
-            [_item(0, self.get_fullname()) for _item in _reset_items]
 
             return list(_todo_items)
 
         if self.debug_log.execute:
             self.logger.debug(f'execute_items called with {option=}')
+
+        if self.suspended:
+            self.logger.info(f'Plugin is suspended, nothing will be calculated for {option=}.')
+            return False
 
         suspended_items = self._suspended_items()
         if len(suspended_items) > 0:
@@ -1079,6 +1079,9 @@ class DatabaseAddOn(SmartPlugin):
                 item = self.items.return_item(item)
             if isinstance(item, Item):
                 todo_items = [item]
+        else:
+            self.logger.warning(f'Unknown {option=} for execute_items, nothing will be calculated.')
+            return False
 
         # remove suspended items
         if option != 'item':
@@ -1094,27 +1097,44 @@ class DatabaseAddOn(SmartPlugin):
     def work_item_queue(self) -> None:
         """Handles item queue were all to be executed items were be placed in."""
 
-        while self.alive:
+        # an error must not end the loop, run() is not started again; a loop which outlived stop() ends here
+        while self.alive and self._work_loop in (None, threading.current_thread()):
+            # within 10 s of a period change, whether or not anything is queued
+            try:
+                self._start_new_periods()
+            except Exception:
+                self.logger.exception('Error while setting the onchange items of a new period.')
+
+            # the value lists are shared by the items of one calculation run, later calls read the database again
+            if self.item_queue.empty():
+                self.value_list_raw_data = {}
+
             try:
                 queue_entry = self.item_queue.get(True, 10)
                 self.logger.debug(f'{queue_entry=}')
             except queue.Empty:
                 self.active_queue_item = '-'
-                pass
-            else:
+                continue
+
+            if queue_entry is None:  # put by stop()
+                continue
+
+            try:
                 if isinstance(queue_entry, tuple):
-                    item, value = queue_entry
+                    item, value, changed = queue_entry
                     self.logger.info(
                         f"# {self.item_queue.qsize() + 1} item(s) to do. || 'onchange' item={item.property.path} with {value=} will be processed."
                     )
                     self.active_queue_item = str(item.property.path)
-                    self.handle_onchange(item, value)
+                    self.handle_onchange(item, value, changed)
                 else:
                     self.logger.info(
                         f"# {self.item_queue.qsize() + 1} item(s) to do. || 'on-demand' item={queue_entry.property.path} will be processed."
                     )
                     self.active_queue_item = str(queue_entry.property.path)
                     self.handle_ondemand(queue_entry)
+            except Exception:
+                self.logger.exception(f'Error while working on item {self.active_queue_item}, it is skipped.')
 
     def work_update_item_delay_deque(self):
         """check if entries in update_item_delay_deque are due, if so put it to working queue"""
@@ -1122,11 +1142,11 @@ class DatabaseAddOn(SmartPlugin):
         while self.update_item_delay_deque:
             update_time = self.update_item_delay_deque[0][2]
             if update_time <= int(time.time()):
-                [item, value, *_] = self.update_item_delay_deque.popleft()
+                item, value, due = self.update_item_delay_deque.popleft()
                 self.logger.info(
                     f"+ Updated item '{item.property.path}' with value {item()} is now due to be put to queue for processing. {self.item_queue.qsize() + 1} items to do."
                 )
-                self.item_queue.put((item, value))
+                self.item_queue.put((item, value, due - self.onchange_delay_time))
             else:
                 self.logger.debug(f'Remaining {len(self.update_item_delay_deque)} items in deque are not due, yet.')
                 break
@@ -1184,9 +1204,13 @@ class DatabaseAddOn(SmartPlugin):
             elif db_addon_fct_sub_cat == 'zaehler':
                 result = self._handle_zaehlerstand_serie(params)
 
+            # handle items of sub_category 'summe' like 'serie_waermesumme_monat_24m'
+            elif db_addon_fct_sub_cat == 'summe':
+                result = self._handle_temp_sum_serie(params)
+
             # handle items of sub_category 'mittel_h1' and 'mittel_d_h' like 'serie_tagesmittelwert_stunde_30_0d' and 'serie_tagesmittelwert_tag_stunde_30d'
             elif db_addon_fct_sub_cat in ['mittel_h1', 'mittel_d_h']:
-                result = self._prepare_value_list(**params)
+                result = self._value_list_series(params)
 
             # handle items of sub_category 'minmax', 'mittel_d' and 'mittel_h' like 'serie_minmax_monat_min_15m',
             # 'serie_tagesmittelwert_0d' and 'serie_tagesmittelwert_stunde_0d'
@@ -1199,15 +1223,16 @@ class DatabaseAddOn(SmartPlugin):
 
         # handle all items of category 'tagesmittel'
         elif db_addon_fct_cat == 'tagesmittel':
-            # handle all items of sub_category 'timeframe' like tagesmitteltemperatur_heute_minus1
-            if db_addon_fct_sub_cat == 'timeframe':
+            # handle all items of sub_category 'timeframe' like tagesmitteltemperatur_heute_minus1, and those of
+            # sub_category 'onchange' like tagesmitteltemperatur_heute when they are calculated as a whole
+            if db_addon_fct_sub_cat in ('timeframe', 'onchange'):
                 _result = self._prepare_value_list(**params)
 
                 if isinstance(_result, list):
                     result = _result[0][1]
 
             elif db_addon_fct_sub_cat == 'complex':
-                result = self._prepare_value_list(**params)
+                result = self._value_list_series(params)
 
         # handle all items of category 'summe'
         elif db_addon_fct_cat == 'summe':
@@ -1254,12 +1279,70 @@ class DatabaseAddOn(SmartPlugin):
         item_config.update({'value': result})
         item(result, self.get_fullname())
 
-    def handle_onchange(self, updated_item: Item, value: float) -> None:
+    @staticmethod
+    def _period_starts(day: datetime.date) -> dict:
+        """First day of the periods *day* belongs to, per timeframe."""
+        return {
+            DAY: day,
+            WEEK: day - datetime.timedelta(days=day.weekday()),
+            MONTH: day.replace(day=1),
+            YEAR: day.replace(month=1, day=1),
+        }
+
+    def _start_new_periods(self) -> None:
+        """
+        Drop the cached values of the periods which have ended and set their onchange items to the value at
+        the start of the new period: no consumption yet, and the value the database item holds for the others
+        """
+        periods = self._period_starts(self._timestamp_to_datetime(time.time()).date())
+        ended = [timeframe for timeframe in periods if periods[timeframe] != self.periods[timeframe]]
+        if not ended:
+            return
+
+        self.periods = periods
+        for timeframe in ended:
+            self.current_values[timeframe] = {}
+            self.previous_values[timeframe] = {}
+        if DAY in ended:
+            # database_maxage removes log entries: read the oldest ones again, and warn again
+            for cached in self.item_cache.values():
+                for key in ('oldest_log', 'oldest_entry', 'oldest_aggregate', 'retention_warned'):
+                    cached.pop(key, None)
+
+        for item in self._onchange_items():
+            item_config = self.get_item_config(item)
+            if item_config['sub_cat'] != 'onchange' or item_config['suspended'] or self.suspended:
+                continue
+            timeframe = item_config['query_params']['timeframe']
+            # parsed at runtime, the database item may still be the path given; nothing updates such an item
+            if timeframe not in ended or not isinstance(item_config['database_item'], Item):
+                continue
+
+            if item_config['cat'] == 'verbrauch':
+                value = 0
+            else:
+                database_item = item_config['database_item']
+                if database_item.property.last_update_by.startswith('Init:'):
+                    continue  # it has had no value of its own since the start
+                value = database_item()
+                if is_ignored(value, item_config['query_params'].get('ignore_value_list')):
+                    continue  # no value of the new period yet, the first one which counts sets the item
+                func = item_config['query_params'].get('func')
+                # the query for the first change only sees the log entries made in the new period
+                if func in ('min', 'max'):
+                    key = self._extreme_cache_key(func, item_config['query_params'].get('ignore_value_list'))
+                    self.current_values[timeframe].setdefault(database_item, {})[key] = value
+
+            item_config.update({'value': value})
+            item(value, self.get_fullname())
+
+    def handle_onchange(self, updated_item: Item, value: float, changed: Union[int, None] = None) -> None:
         """
         Get item and item value for which an update has been detected, fill cache dicts and set item value.
 
         :param updated_item: Item which has been updated
         :param value: Value of updated item
+        :param changed: timestamp of the change in seconds, None for now
         """
 
         def handle_minmax():
@@ -1274,9 +1357,11 @@ class DatabaseAddOn(SmartPlugin):
             # make sure, that database item is in cache dict
             if database_item not in cache_dict:
                 cache_dict[database_item] = {}
+            key = self._extreme_cache_key(func, ignore_value_list)
 
             # get _recent_value; if not already cached, create cache
-            cached_value = cache_dict[database_item].get(func)
+            # a mean can't be carried on from one value to the next, it is queried at every change
+            cached_value = None if func == 'avg' else cache_dict[database_item].get(key)
             if cached_value is None:
                 if self.debug_log.onchange:
                     self.logger.debug(
@@ -1309,7 +1394,7 @@ class DatabaseAddOn(SmartPlugin):
                     self.logger.debug(
                         f'initial {func} value for {timeframe=} of item={item.property.path} with will be set to {cached_value}'
                     )
-                cache_dict[database_item][func] = cached_value
+                cache_dict[database_item][key] = cached_value
                 return cached_value
 
             # check value for update of cache dict min
@@ -1318,7 +1403,7 @@ class DatabaseAddOn(SmartPlugin):
                     self.logger.debug(
                         f'new value={value} lower then current min_value={cached_value} for {timeframe=}. cache_dict will be updated'
                     )
-                cache_dict[database_item][func] = value
+                cache_dict[database_item][key] = value
                 return value
 
             # check value for update of cache dict max
@@ -1327,7 +1412,7 @@ class DatabaseAddOn(SmartPlugin):
                     self.logger.debug(
                         f'new value={value} higher then current max_value={cached_value} for {timeframe=}. cache_dict will be updated'
                     )
-                cache_dict[database_item][func] = value
+                cache_dict[database_item][key] = value
                 return value
 
             # no impact
@@ -1344,7 +1429,11 @@ class DatabaseAddOn(SmartPlugin):
                 )
 
             # get _cached_value for value at end of last period; if not already cached, create cache
-            cached_value = cache_dict.get(database_item)
+            start_values = cache_dict.get(database_item)
+            if not isinstance(start_values, dict):
+                start_values = cache_dict[database_item] = {}
+            key = str(ignore_value_list or '')  # the reading a query takes depends on the values it ignores
+            cached_value = start_values.get(key)
             if cached_value is None:
                 if self.debug_log.onchange:
                     self.logger.debug(
@@ -1368,7 +1457,7 @@ class DatabaseAddOn(SmartPlugin):
                     )
                     return
 
-                cache_dict[database_item] = cached_value
+                start_values[key] = cached_value
                 if self.debug_log.onchange:
                     self.logger.debug(
                         f'Value for Item={updated_item.property.path} at end of last {timeframe} not in cache dict. Value={cached_value} has been added.'
@@ -1379,20 +1468,26 @@ class DatabaseAddOn(SmartPlugin):
             return _new_value if isinstance(_new_value, int) else round(_new_value, 2)
 
         def handle_tagesmittel():
+            # the mean of today so far, calculated as for the days which have passed
             result = self._prepare_value_list(
                 database_item=database_item,
                 timeframe='day',
                 start=0,
                 end=0,
                 ignore_value_list=ignore_value_list,
-                data_con_func='first_hour',
+                data_con_func='first_hour_avg_day',
             )
 
             if isinstance(result, list):
                 return result[0][1]
 
+        if self.suspended:
+            return
+
         if self.debug_log.onchange:
             self.logger.debug(f'called with updated_item={updated_item.property.path} and value={value}.')
+
+        self._start_new_periods()
 
         relevant_item_list = set(self.get_item_list('database_item', updated_item)) & set(
             self.get_item_list('on', 'change')
@@ -1400,6 +1495,9 @@ class DatabaseAddOn(SmartPlugin):
 
         if self.debug_log.onchange:
             self.logger.debug(f'Following items where identified for update: {relevant_item_list}.')
+
+        # one result per value: the first item updates the cache, the others would find nothing new there
+        results = {}
 
         for item in relevant_item_list:
             item_config = self.get_item_config(item)
@@ -1413,23 +1511,45 @@ class DatabaseAddOn(SmartPlugin):
             ignore_value_list = item_config['query_params'].get('ignore_value_list')
             new_value = None
 
+            if item_config.get('suspended'):
+                continue
+
             # handle all on_demand functions
             if db_addon_fct_sub_cat != 'onchange':
                 if self.debug_log.onchange:
                     self.logger.debug('on demand function detected. Skip update.')
                 continue
 
+            # a change which waited across the end of a period does not belong to the running one
+            if changed is not None and self._timestamp_to_datetime(changed).date() < self.periods[timeframe]:
+                continue
+
+            # the queries leave such a value out, so does the update; a daily mean is queried anew
+            if db_addon_fct_cat != 'tagesmittel' and is_ignored(value, ignore_value_list):
+                if self.debug_log.onchange:
+                    self.logger.debug(f"{value=} is ignored for item '{item.property.path}', it keeps its value.")
+                continue
+
+            result_key = (db_addon_fct_cat, timeframe, func, str(ignore_value_list or ''))
+            if result_key in results:
+                new_value = results[result_key]
+
             # handle onchange tagesmittel items like tagesmitteltemperatur_heute
-            if db_addon_fct_cat == 'tagesmittel':
-                new_value = handle_tagesmittel()
+            elif db_addon_fct_cat == 'tagesmittel':
+                new_value = results[result_key] = handle_tagesmittel()
 
             # handle all onchange wertehistorie items like minmax_heute_max, minmax_heute_min, minmax_woche_max, minmax_woche_min.....
             elif db_addon_fct_cat == 'wertehistorie':
-                new_value = handle_minmax()
+                new_value = results[result_key] = handle_minmax()
 
             # handle onchange verbrauch items like verbrauch_heute
             elif db_addon_fct_cat == 'verbrauch':
-                new_value = handle_verbrauch()
+                new_value = results[result_key] = handle_verbrauch()
+
+            if new_value is None:
+                if self.debug_log.onchange:
+                    self.logger.debug(f"No new value for item '{item.property.path}', it keeps its value.")
+                continue
 
             self.logger.info(f"  Item value for '{item.property.path}' with func={func} will be set to {new_value}")
             item_config = self.get_item_config(item)
@@ -1455,6 +1575,28 @@ class DatabaseAddOn(SmartPlugin):
                 if db_addon_startup:
                     item_config.update({'startup': True})
 
+    def suspend(self, state: bool) -> bool:
+        """
+        Suspend or resume all calculations, the plugin keeps running
+
+        :param state: True to suspend
+        :return: the state
+        """
+        if state != self.suspended:
+            self.suspended = state
+            if state:
+                self.logger.info('Plugin is suspended, no items will be calculated.')
+                self._clear_queue()
+            else:
+                self.logger.info('Plugin is no longer suspended.')
+                # the cached values miss what changed meanwhile
+                self._init_cache_dicts()
+
+        # the suspend items show the state, whoever has changed it
+        for item in self._suspend_items():
+            item(state, self.get_fullname())
+        return state
+
     def _suspend_item_calculation(self, item: Union[str, Item], suspended: bool = False) -> Union[bool, None]:
         """suspend calculation of dedicated item"""
         if isinstance(item, str):
@@ -1465,6 +1607,9 @@ class DatabaseAddOn(SmartPlugin):
 
         item_config = self.get_item_config(item)
         item_config['suspended'] = suspended
+        if not suspended:
+            # the cached values miss what changed meanwhile
+            self._clean_item_cache(item)
         return suspended
 
     def _create_list_of_relevant_database_items(self):
@@ -1492,21 +1637,6 @@ class DatabaseAddOn(SmartPlugin):
 
     def _onchange_items(self) -> list:
         return self.get_item_list('on', 'change')
-
-    def _onchange_hourly_items(self) -> list:
-        return list(set(self._onchange_items()) & set(self._hourly_items()))
-
-    def _onchange_daily_items(self) -> list:
-        return list(set(self._onchange_items()) & set(self._daily_items()))
-
-    def _onchange_weekly_items(self) -> list:
-        return list(set(self._onchange_items()) & set(self._weekly_items()))
-
-    def _onchange_monthly_items(self) -> list:
-        return list(set(self._onchange_items()) & set(self._monthly_items()))
-
-    def _onchange_yearly_items(self) -> list:
-        return list(set(self._onchange_items()) & set(self._yearly_items()))
 
     def _ondemand_items(self) -> list:
         return self.get_item_list('on', 'demand')
@@ -1543,6 +1673,9 @@ class DatabaseAddOn(SmartPlugin):
 
     def _static_items(self) -> list:
         return self.get_item_list('cycle', 'static')
+
+    def _suspend_items(self) -> list:
+        return self.get_item_list('db_addon_fct', 'admin_suspend')
 
     def _admin_items(self) -> list:
         return self.get_item_list('db_addon', 'admin')
@@ -1641,7 +1774,8 @@ class DatabaseAddOn(SmartPlugin):
         https://de.wikipedia.org/wiki/K%C3%A4ltesumme
 
         :param item_path: item object or item_id for which the query should be done
-        :param year: year the kaeltesumme should be calculated for
+        :param year: year in which the winter starts (September 21st to March 22nd of the next year), with month
+            the year of that month; None or 'current' for the latest winter or month
         :param month: month the kaeltesumme should be calculated for
         :param ignore_value_list: list of comparison operators for val_num, which will be applied during query
         :param result: total-Gesamtwert, month-Serie mit Monatswerten, day-Serie mit Tageswerten (default: total)
@@ -1828,11 +1962,12 @@ class DatabaseAddOn(SmartPlugin):
         Ermittlung des Verbrauches innerhalb eines Zeitraumes
 
         Die Vorgehensweise ist:
-            - Endwert / Endzählerstand: Abfrage des letzten Eintrages (Zählerstandes) im Zeitraum
-                - Ergibt diese Abfrage keinen Wert, gab eines keinen Eintrag im Zeitraum in der DB, es wurde also nichts verbraucht -> Rückgabe von 0
+            - Endwert / Endzählerstand: Abfrage des letzten Eintrages (Zählerstandes) bis zum Ende des Zeitraumes
+                - Stammt er nicht aus dem Abfragezeitraum, wurde nichts verbraucht -> Rückgabe von 0
             - Startwert / Anfangszählerstand: Abfrage des letzten Eintrages (Zählerstandes) vor dem Abfragezeitraum
                 - Ergibt diese Abfrage einen Wert, entspricht dieser dem Anfangszählerstand
-                - Ergibt diese Abfrage keinen Wert, Anfangszählerstand = 0
+                - Beginnt die Aufzeichnung erst im oder nach dem Abfragezeitraum, Anfangszählerstand = 0
+                - Scheitert diese Abfrage, gibt es kein Ergebnis
         """
 
         # define start, end for verbrauch_jahreszeitraum_timedelta like 'verbrauch_jahreszeitraum_minus1'
@@ -1841,7 +1976,8 @@ class DatabaseAddOn(SmartPlugin):
             today = self.shtime.today(offset=0)
             start_date = self.shtime.beginning_of_year(offset=-timedelta)
             end_date = today - relativedelta(years=timedelta)
-            start = (today - start_date).days
+            # the consumption is counted from the reading at the end of period `start`, the day before January 1st
+            start = (today - start_date).days + 1
             end = (today - end_date).days
             query_params.update({'start': start, 'end': end})
 
@@ -1853,9 +1989,9 @@ class DatabaseAddOn(SmartPlugin):
         _start = query_params.pop('start')
         _end = query_params.pop('end')
 
-        # get value for end and check it
-        query_params.update({'func': 'last', 'start': _end, 'end': _end})
-        value_end = self._query_item(**query_params)[0][1]
+        # get value for end and check it: the latest reading up to the end, the last period need not have one
+        query_params.update({'func': 'last_before', 'start': _end, 'end': _end})
+        time_end, value_end = self._query_item(**query_params)[0]
 
         if self.debug_log.prepare:
             self.logger.debug(f'{value_end=}')
@@ -1863,17 +1999,19 @@ class DatabaseAddOn(SmartPlugin):
         if value_end is None or value_end == 0:
             return value_end
 
+        # without a reading since the start nothing was consumed; the start value may be missing then
+        if time_end <= self._get_start_end_as_timestamp(query_params['timeframe'], _start, _start)[1]:
+            return 0
+
         # get value for start and check it
         # ToDo: Check if right start and end is used
-        query_params.update({'func': 'next', 'start': _start, 'end': _start})
-        value_start = self._query_item(**query_params)[0][1]
+        value_start = self._handle_zaehlerstand({**query_params, 'start': _start, 'end': _start})
         if self.debug_log.prepare:
             self.logger.debug(f'{value_start=}')
 
-        if not value_start:
-            value_start = 0
-            if self.debug_log.prepare:
-                self.logger.debug('No start value available. Will be set to 0 as default')
+        # without the start value there is no consumption to tell
+        if value_start is None:
+            return None
 
         # calculate consumption
         consumption = value_end - value_start
@@ -1889,23 +2027,49 @@ class DatabaseAddOn(SmartPlugin):
 
         return consumption
 
-    def _handle_verbrauch_serie(self, query_params: dict) -> list:
-        """Ermittlung einer Serie von Verbräuchen in einem Zeitraum für x Zeiträume"""
+    def _handle_verbrauch_serie(self, query_params: dict) -> Union[list, None]:
+        """Ermittlung einer Serie von Verbräuchen der letzten x abgeschlossenen Zeiträume, None bei Fehlern"""
 
-        series = []
         database_item = query_params['database_item']
         timeframe = query_params['timeframe']
         start = query_params['start']
+        ignore_value_list = query_params.get('ignore_value_list')
+        periods = range(start, 0, -1)
 
-        for i in range(start, 1, -1):
-            value = self._handle_verbrauch(
-                {'database_item': database_item, 'timeframe': timeframe, 'start': i + 1, 'end': i}
-            )
-            # ToDo: check ts_start, ts_end
-            ts_start, ts_end = self._get_start_end_as_timestamp(timeframe=timeframe, start=(i + 1), end=i)
-            if self.debug_log.prepare:
-                self.logger.debug(f'{ts_start=}, {ts_end=}')
-            series.append([ts_end, value])
+        # periods whose raw data native retention dropped come from the continuous aggregate, one by one
+        if self._db_plugin and self._db_plugin._native_cagg_view(database_item) is not None:
+            series = []
+            for i in periods:
+                value = self._handle_verbrauch(
+                    {
+                        'database_item': database_item,
+                        'timeframe': timeframe,
+                        'start': i + 1,
+                        'end': i,
+                        'ignore_value_list': ignore_value_list,
+                    }
+                )
+                series.append([self._get_start_end_as_timestamp(timeframe, i + 1, i)[1], value])
+            return series
+
+        begin = {k: self._get_start_end_as_timestamp(timeframe, k, k)[0] for k in range(start + 2)}
+        readings = self._query_readings(database_item, [begin[k] for k in range(start + 1)], ignore_value_list)
+        if readings is None:
+            return None
+        oldest = self._get_oldest_data(database_item)
+
+        series = []
+        for i in periods:
+            value = None
+            if self._is_covered(oldest, begin[i], begin[i - 1]):
+                logged, reading = readings.get(begin[i - 1], (None, None))
+                # without a reading within the period nothing was consumed
+                value_end = reading if reading is not None and logged >= begin[i] else 0
+                value = value_end
+                if value_end:
+                    value_start = readings.get(begin[i], (None, None))[1] or 0
+                    value = self._round_reading(value_end - value_start)
+            series.append([begin[i - 1], value])
 
         return series
 
@@ -1915,23 +2079,33 @@ class DatabaseAddOn(SmartPlugin):
 
         Die Vorgehensweise ist:
             - Abfrage des letzten Eintrages vor dem Beginn des Zeitraums
+            - Beginnt die Aufzeichnung erst danach, ist der Zählerstand 0
+            - Scheitert die Abfrage, ist das Ergebnis None
         """
         # change db query function
-        query_params.update({'func': 'next'})
+        query_params.update({'func': 'last_before'})
 
         # log final query_params
         if self.debug_log.prepare:
             self.logger.debug(f'called with {query_params=}')
 
-        # get last value of timeframe
-        last_value = self._query_item(**query_params)[0][1]
+        # a log which begins after the period has no reading for it, which is no failed query
+        oldest = self._get_oldest_data(query_params['database_item'])
+        ts_end = self._get_start_end_as_timestamp(
+            query_params['timeframe'], query_params.get('start'), query_params.get('end', 0)
+        )[1]
+        if oldest is not None and ts_end is not None and ts_end < oldest:
+            return 0
+
+        # get last value of timeframe; 'last_before' has no start the log would have to reach back to
+        last_value = self._query_item(**{**query_params, 'use_oldest_entry': True})[0][1]
 
         if self.debug_log.prepare:
             self.logger.debug(f'{last_value=}')
 
         if last_value is None:
-            self.logger.info('No entry in database found. Maybe item was just created. Setting last_value to 0.')
-            last_value = 0
+            self.logger.info(f'No meter reading of item={query_params["database_item"].property.path} available.')
+            return None
 
         if isinstance(last_value, float):
             if last_value.is_integer():
@@ -1941,22 +2115,126 @@ class DatabaseAddOn(SmartPlugin):
 
         return last_value
 
-    def _handle_zaehlerstand_serie(self, query_params: dict) -> list:
-        """Ermittlung einer Serie von Zählerständen zum Ende eines Zeitraumes für x Zeiträume"""
+    def _handle_zaehlerstand_serie(self, query_params: dict) -> Union[list, None]:
+        """Ermittlung der Zählerstände zum Ende der letzten x abgeschlossenen Zeiträume, None bei Fehlern"""
 
-        series = []
         database_item = query_params['database_item']
         timeframe = query_params['timeframe']
         start = query_params['start']
+        ignore_value_list = query_params.get('ignore_value_list')
+        periods = range(start, 0, -1)
 
-        for i in range(start, 1, -1):
-            value = self._handle_zaehlerstand(
-                {'database_item': database_item, 'timeframe': timeframe, 'start': i, 'end': i}
-            )
-            ts_start = self._get_start_end_as_timestamp(timeframe, i, i)[0]
-            series.append([ts_start, value])
+        # periods whose raw data native retention dropped come from the continuous aggregate, one by one
+        if self._db_plugin and self._db_plugin._native_cagg_view(database_item) is not None:
+            series = []
+            for i in periods:
+                value = self._handle_zaehlerstand(
+                    {
+                        'database_item': database_item,
+                        'timeframe': timeframe,
+                        'start': i,
+                        'end': i,
+                        'ignore_value_list': ignore_value_list,
+                    }
+                )
+                begins = self._get_start_end_as_timestamp(timeframe, i, i)[0]
+                # a period whose raw data is gone has no value, anything else is a failed query
+                if value is None:
+                    bounds = self._retention_bounds(database_item, self._get_itemid(database_item))
+                    if bounds is None or not raw_data_dropped(begins, *bounds):
+                        return None
+                series.append([begins, value])
+            return series
+
+        begin = {k: self._get_start_end_as_timestamp(timeframe, k, k)[0] for k in range(start + 1)}
+        readings = self._query_readings(database_item, [begin[k] for k in range(start)], ignore_value_list)
+        if readings is None:
+            return None
+
+        series = []
+        for i in periods:
+            value = self._round_reading(readings.get(begin[i - 1], (None, None))[1] or 0)
+            series.append([begin[i], value])
 
         return series
+
+    def _query_readings(
+        self, database_item: Item, boundaries: list, ignore_value_list: Union[list, None] = None
+    ) -> Union[dict, None]:
+        """
+        Read the latest reading up to each of *boundaries* with a single query, data gaps have none
+
+        :param database_item: item whose log is read
+        :param boundaries: timestamps in milliseconds
+        :param ignore_value_list: list of comparison operators for val_num, which will be applied during query
+        :return: {boundary: (time, value)} for the boundaries which have an entry, None on errors
+        """
+        item_id = self._get_itemid(database_item)
+        if not item_id:
+            self.logger.error(f'DB ItemId for item={database_item.property.path} not found. Query cancelled.')
+            return None
+        if self._db_plugin and self._db_plugin._buffer_mgr.pending_count(database_item):
+            self._db_plugin._dump(items=[database_item])
+
+        where = 'item_id = :item_id AND val_num IS NOT NULL'
+        for entry in ignore_value_list or []:
+            where = f'{where} AND val_num {entry.strip()}'
+
+        # each branch is one descending seek in the index on (item_id, time); sqlite allows ORDER BY and
+        # LIMIT within a UNION only inside a subquery
+        branch = (
+            '(SELECT {n} AS n, time, val_num FROM log WHERE {where} AND time <= :ts_{n} ORDER BY time DESC LIMIT 1)'
+        )
+        if str(self.db_driver).lower() == 'sqlite3':
+            branch = f'SELECT * FROM {branch} AS reading_{{n}}'
+        query = ' UNION ALL '.join(branch.format(n=n, where=where) for n in range(len(boundaries)))
+        params = {'item_id': item_id, **{f'ts_{n}': ts for n, ts in enumerate(boundaries)}}
+
+        rows = self._fetchall(query, params)
+        if rows is None:
+            return None
+        readings = {}
+        for n, logged, value in rows:
+            if value is not None:
+                value = round(float(value), 2)
+            readings[boundaries[int(n)]] = (logged, value)
+        return readings
+
+    def _is_covered(self, oldest: Union[int, None], ts_start: int, ts_end: int) -> bool:
+        """True if a query from *ts_start* to *ts_end* is answered for an item with data since *oldest*"""
+        return oldest is not None and ts_end >= oldest and (ts_start >= oldest or self.use_oldest_entry)
+
+    @staticmethod
+    def _round_reading(value: Union[int, float]) -> Union[int, float]:
+        """*value* with two decimals, as int if it is a whole number"""
+        return int(value) if float(value).is_integer() else round(value, 2)
+
+    def _handle_temp_sum_serie(self, params: dict) -> Union[list, None]:
+        """
+        Wärme- or Kältesumme of each month since params['start'] months ago, calculated like the single values
+
+        :return: [timestamp in ms, sum] per month, None without data
+        """
+        ts_start, _ = self._get_start_end_as_timestamp(params['timeframe'], params['start'], params['end'])
+        months = self._handle_temp_sums(
+            func=params['func'],
+            database_item=params['database_item'],
+            ignore_value_list=params.get('ignore_value_list', []),
+            params={'result': 'month'},
+            first_day=self._timestamp_to_datetime(ts_start / 1000).date(),
+        )
+        return None if months is None else [[int(timestamp * 1000), value] for timestamp, value in months]
+
+    def _value_list_series(self, params: dict) -> Union[list, None]:
+        """
+        _prepare_value_list as item value, with timestamps in ms like the series queried from the database
+
+        The calculations based on _prepare_value_list use its timestamps in seconds.
+
+        :return: [timestamp in ms, value, ...] per hour or day, None without data
+        """
+        values = self._prepare_value_list(**params)
+        return None if values is None else [[timestamp * 1000, *rest] for timestamp, *rest in values]
 
     def _handle_temp_sums(
         self,
@@ -1966,6 +2244,7 @@ class DatabaseAddOn(SmartPlugin):
         month: Union[int, str] = None,
         ignore_value_list: list = None,
         params: dict = None,
+        first_day: Union[datetime.date, None] = None,
     ) -> Union[list, None]:
         """
         Calculates diverse temperature sums and day counts
@@ -1975,6 +2254,7 @@ class DatabaseAddOn(SmartPlugin):
         :param year: year the temperature should be calculated for
         :param month: month the temperature should be calculated for
         :param params: params to be used for executing function (see below)
+        :param first_day: for a series: the days from this one up to today, instead of those of year and month
         :return: temperature sum or day count
 
         - kaeltesumme: Kältesumme nach https://de.wikipedia.org/wiki/K%C3%A4ltesumme
@@ -2277,25 +2557,33 @@ class DatabaseAddOn(SmartPlugin):
         today = self.shtime.today(offset=0)
 
         # define year or check validity of given year
-        if not year or year == 'current':
+        current = not year or year == 'current'
+        if current:
             year = today.year
         elif not self._valid_year(year):
             self.logger.error(
                 f'Year for item={database_item.property.path} was {year}. This is not a valid year. Aborting...'
             )
             return
-        if func == 'kaeltesumme' and 1 <= today.month <= 9:
-            year -= 1
+        # the year of a kaeltesumme is the one its winter starts in; without a year, what lies in the future
+        # means the one before: the last winter, or the latest month of that name
+        latest = current and func == 'kaeltesumme'
 
         # define start_date, end_date
-        if month is None:
+        if first_day is not None:
+            start_date, end_date = first_day, today
+        elif month is None:
             ((start_year, start_month, start_day), (end_year, end_month, end_day)) = defaults.get(func, {}).get(
                 'start_end', timeframe[3]
             )
+            if latest and datetime.date(year + start_year, start_month, start_day) > today:
+                year -= 1
             start_date = datetime.date(int(year) + start_year, start_month, start_day)
             end_date = datetime.date(int(year) + end_year, end_month, end_day)
         elif self._valid_month(month):
             start_date = datetime.date(int(year), int(month), 1)
+            if latest and start_date > today:
+                start_date -= relativedelta(years=1)
             end_date = start_date + relativedelta(months=+1) - datetime.timedelta(days=1)
         else:
             self.logger.error(
@@ -2387,14 +2675,8 @@ class DatabaseAddOn(SmartPlugin):
                 # format timestamp
                 if len(str(ts)) > 10:
                     ts = ts / 1000
-                # format datetime object
-                dt = self._timestamp_to_datetime(ts).replace(second=0, microsecond=0, tzinfo=None)
-                if block == 'hour':
-                    dt = dt.replace(minute=0)
-                if block == 'day':
-                    dt = dt.replace(minute=0, hour=0)
                 # fill dict
-                _value_dict.setdefault(dt, []).append(value)
+                _value_dict.setdefault(self._block_of(ts, block), []).append(value)
 
             return dict(sorted(_value_dict.items()))
 
@@ -2466,12 +2748,12 @@ class DatabaseAddOn(SmartPlugin):
             _block1 = 'hour'
         elif len(data_con_func_list) == 2:
             _data_con1, _block1 = data_con_func_list
-        elif len(data_con_func_list) == 4:
+        else:  # the known functions have 1, 2 or 4 parts
             _data_con1, _block1, _data_con2, _block2 = data_con_func_list
 
         # define quere params
         _query_params = {
-            'func': 'raw',
+            'func': 'entries',
             'database_item': database_item,
             'timeframe': timeframe,
             'start': start,
@@ -2479,22 +2761,25 @@ class DatabaseAddOn(SmartPlugin):
             'ignore_value_list': ignore_value_list,
         }
 
-        # get raw data from database
+        # get the log entries from database
         if not cache or str(_query_params) not in self.value_list_raw_data:
-            raw_data = self._query_item(**_query_params)
-
-            if raw_data == [[None, None]] or raw_data == [[0, 0]]:
-                self.logger.info(
-                    f'no valid data from database query for item={database_item.property.path} received during _prepare_value_list. Aborting...'
-                )
-                return
-
-            if cache:
-                self.logger.debug(f'raw_data for {_query_params=} put to cache.')
-                self.value_list_raw_data[str(_query_params)] = raw_data
+            entries = self._query_item(**_query_params)
+            if entries not in ([[None, None]], [[0, 0]]):
+                if cache:
+                    self.logger.debug(f'entries for {_query_params=} put to cache.')
+                    self.value_list_raw_data[str(_query_params)] = entries
         else:
-            self.logger.debug(f'raw_data for {_query_params=} read from cache.')
-            raw_data = self.value_list_raw_data[str(_query_params)]
+            self.logger.debug(f'entries for {_query_params=} read from cache.')
+            entries = self.value_list_raw_data[str(_query_params)]
+
+        raw_data = []
+        if entries not in ([[None, None]], [[0, 0]]):
+            raw_data = self._value_rows(entries, timeframe, start, end, _block1)
+        if not raw_data:
+            self.logger.info(
+                f'no valid data from database query for item={database_item.property.path} received during _prepare_value_list. Aborting...'
+            )
+            return
 
         if _data_con1 and _block1:
             # create nested dict with values
@@ -2522,6 +2807,42 @@ class DatabaseAddOn(SmartPlugin):
                 self.logger.debug(f'{_data_con2=}, {result=}')
 
         return result
+
+    def _block_of(self, timestamp: float, block: str) -> datetime.datetime:
+        """Start of the hour or day of *timestamp* in seconds, local time"""
+        dt = self._timestamp_to_datetime(timestamp).replace(minute=0, second=0, microsecond=0, tzinfo=None)
+        return dt.replace(hour=0) if block == DAY else dt
+
+    def _value_rows(self, entries: list, timeframe: str, start: int, end: int, block: str) -> list:
+        """
+        The log has entries for changes only. The rows of the value list: each value logged within the timeframe,
+        and for each of its hours or days the value held as it begins.
+
+        :param entries: (time in ms, duration, value) of the log, from the one held as the timeframe begins on,
+                        value None for a data gap and for an ignored value
+        :return: rows (time in ms, value) by time
+        """
+        ts_start, ts_end = self._get_start_end_as_timestamp(timeframe, start, end)
+        rows = [[changed, value] for changed, _, value in entries if changed >= ts_start and value is not None]
+
+        latest, upcoming, done = None, 0, None
+        period, last = ts_start, min(ts_end, int(time.time() * 1000))
+        while period < last:
+            while upcoming < len(entries) and entries[upcoming][0] < period:
+                latest = entries[upcoming]
+                upcoming += 1
+            # a change as the period begins replaces the value held so far
+            replaced = upcoming < len(entries) and entries[upcoming][0] == period
+            key = self._block_of(period / 1000, block)  # an hour repeated by the clock change counts once
+            if latest is not None and not replaced and key != done:
+                changed, duration, value = latest
+                # a data gap has no value, and an entry may have ended without a following one
+                if value is not None and (duration is None or changed + duration > period):
+                    rows.append([period, value])
+            done = key
+            period = self._next_period_start(block, period)
+
+        return [[timestamp, round(float(value), 2)] for timestamp, value in sorted(rows, key=lambda row: row[0])]
 
     ####################
     #   Support stuff
@@ -2562,6 +2883,47 @@ class DatabaseAddOn(SmartPlugin):
         warning = native_retention_warning(self._native_retention_active(), functions)
         if warning:
             self.logger.warning(warning)
+
+    def _retention_bounds(self, database_item: Item, item_id: int) -> Union[tuple, None]:
+        """What raw_data_dropped() needs to know about database_item: time of its oldest raw entry, start of the
+        oldest bucket of its aggregate and width of the buckets. None without an aggregate.
+
+        _get_oldest_data() has to be called before, it reads the oldest bucket.
+        """
+        db_plugin = self._db_plugin
+        if db_plugin is None or db_plugin._native_cagg_view(database_item) is None:
+            return None
+        # the raw entry is read anew, retention may have dropped entries since the cached value was read
+        return (
+            self._read_log_oldest(item_id),
+            self.item_cache.get(database_item, {}).get('oldest_aggregate'),
+            db_plugin._maxage.interval_seconds_for(database_item) * 1000,
+        )
+
+    def _check_dropped_raw_data(self, func: str, database_item: Item, item_id: int, ts_start: int, ts_end: int) -> bool:
+        """Before a query of the raw data: log a warning, once a day per database item, if it needs entries which
+        native retention has dropped. The result is computed from the entries left.
+
+        :param func: query function.
+        :param database_item: item whose log is queried.
+        :param item_id: its database ID.
+        :param ts_start: begin of the queried period in milliseconds.
+        :param ts_end: end of the queried period in milliseconds.
+        :return: True if the period begins in dropped data: finding nothing then means not knowing the value
+        """
+        bounds = self._retention_bounds(database_item, item_id)
+        if bounds is None:
+            return False
+        cached = self.item_cache.get(database_item, {})
+        if not cached.get('retention_warned') and reads_dropped_raw_data(func, ts_start, ts_end, *bounds):
+            cached['retention_warned'] = True
+            left = f'before {self._timestamp_to_timestring(bounds[0])}' if bounds[0] is not None else 'altogether'
+            self.logger.warning(
+                f'Native retention of the database plugin has dropped the raw data of '
+                f'item={database_item.property.path} {left}. Periods reaching further back are computed from the '
+                f'raw data left, so their values are incomplete or missing.'
+            )
+        return raw_data_dropped(ts_start, *bounds)
 
     def _native_retention_active(self) -> bool:
         """True if native retention is configured in the database plugin, or a retention
@@ -2700,12 +3062,12 @@ class DatabaseAddOn(SmartPlugin):
         candidates = [ts for ts in (self._get_oldest_log(item), oldest_aggregate) if ts is not None]
         return min(candidates) if candidates else None
 
-    def _get_oldest_value(self, item: Item) -> Union[int, float, bool]:
+    def _get_oldest_value(self, item: Item) -> Union[int, float, bool, None]:
         """
         Get value of the oldest log of item from cache dict or get value from db and put it to cache dict
 
         :param item: Item, for which query should be done
-        :return: the oldest value
+        :return: the oldest value, None without any log entry
         """
 
         _oldest_entry = self.item_cache.get(item, {}).get('oldest_entry', None)
@@ -2720,13 +3082,11 @@ class DatabaseAddOn(SmartPlugin):
             while validity is False:
                 oldest_log = self._get_oldest_log(item)
                 if oldest_log is None:
-                    validity = True
-                    self.logger.error(
-                        f'oldest_log for item={item.property.path} could not be read; value is set to -999999999'
-                    )
+                    self.logger.info(f'No log entry of item={item.property.path}, there is no oldest value.')
+                    return None
                 oldest_entry = self._read_log_timestamp(item_id, oldest_log)
                 i += 1
-                if isinstance(oldest_entry, list) and isinstance(oldest_entry[0], tuple) and len(oldest_entry[0]) >= 4:
+                if oldest_entry and isinstance(oldest_entry[0], tuple) and len(oldest_entry[0]) >= 4:
                     if item not in self.item_cache:
                         self.item_cache[item] = {}
                     self.item_cache[item]['oldest_entry'] = oldest_entry
@@ -2814,6 +3174,9 @@ class DatabaseAddOn(SmartPlugin):
                 f'  called with {func=}, item={database_item.property.path}, {timeframe=}, {start=}, {end=}, {group=}, {group2=}, {ignore_value_list=}, {use_oldest_entry=}'
             )
 
+        if func == 'next':
+            func = 'last_before'
+
         # set default result
         error_result = [[None, None]]
         nodata_result = [[0, 0]]
@@ -2895,15 +3258,22 @@ class DatabaseAddOn(SmartPlugin):
             self._db_plugin._dump(items=[database_item])
 
         query_result = None
+        begins_dropped = False
         # the aggregates hold no rows to apply ignore_value_list to
         if not group and not group2 and not ignore_value_list:
+            # the database plugin knows 'last_before' by its old name
             native_result = self._db_plugin._native_cagg_single(
-                func, ts_start, ts_end, database_item.property.path, executor=self._fetchall
+                'next' if func == 'last_before' else func,
+                ts_start,
+                ts_end,
+                database_item.property.path,
+                executor=self._fetchall,
             )
             if native_result is not None:
                 query_result = [(ts_end, native_result[0])]
 
         if query_result is None:
+            begins_dropped = self._check_dropped_raw_data(func, database_item, item_id, ts_start, ts_end)
             query_result = self._query_log_timestamp(**query_params)
 
         if self.debug_log.prepare:
@@ -2916,11 +3286,18 @@ class DatabaseAddOn(SmartPlugin):
             )
             return error_result
 
+        # nothing found in data which is partly gone is no value, not 0
+        if begins_dropped:
+            nodata_result = error_result
+
         if len(query_result) == 0:
             self.logger.info(
                 f'  No values for item={database_item.property.path} in requested timeframe between {ts_start}/{self._timestamp_to_timestring(ts_start)} and {ts_end}/{self._timestamp_to_timestring(ts_end)} in database found.'
             )
             return nodata_result
+
+        if func == 'entries':
+            return query_result
 
         result = []
         for element in query_result:
@@ -2958,6 +3335,11 @@ class DatabaseAddOn(SmartPlugin):
 
         self.value_list_raw_data = {}
 
+    @staticmethod
+    def _extreme_cache_key(func: str, ignore_value_list: Union[list, None]) -> str:
+        """Key of a minimum or maximum in current_values: items which ignore other values have another one"""
+        return f'{func} {ignore_value_list}' if ignore_value_list else func
+
     def _clean_item_cache(self, item: Union[str, Item]) -> bool:
         """set cached values for item to None"""
 
@@ -2970,6 +3352,9 @@ class DatabaseAddOn(SmartPlugin):
         database_item = self.get_item_config(item).get('database_item')
 
         if database_item is not None:
+            # also the oldest entries, the log may have been cleaned up
+            self.item_cache.pop(database_item, None)
+
             for timeframe in self.previous_values:
                 for cached_item in self.previous_values[timeframe]:
                     if cached_item == database_item:
@@ -3037,12 +3422,12 @@ class DatabaseAddOn(SmartPlugin):
 
         return ts_start, ts_end
 
-    def _datetime_to_timestamp(self, dt: datetime) -> int:
+    def _datetime_to_timestamp(self, dt: datetime.datetime) -> int:
         """Provides timestamp from given datetime"""
 
         return int(dt.replace(tzinfo=self.shtime.tzinfo()).timestamp())
 
-    def _timestamp_to_datetime(self, timestamp: float) -> datetime:
+    def _timestamp_to_datetime(self, timestamp: float) -> datetime.datetime:
         """Parse timestamp from db query to datetime"""
 
         return datetime.datetime.fromtimestamp(timestamp, tz=self.shtime.tzinfo())
@@ -3119,7 +3504,7 @@ class DatabaseAddOn(SmartPlugin):
             'sum_avg': 'MIN(time) AS time, SUM(value) as value FROM (SELECT MIN(time) AS time, ROUND(CAST(AVG(val_num * duration) / NULLIF(AVG(duration), 0) AS DECIMAL(30,10)), 1) as value ',
             'sum_min_neg': 'MIN(time) AS time, SUM(value) as value FROM (SELECT MIN(time) AS time, CASE WHEN min(val_num) < 0 THEN ROUND(CAST(MIN(val_num) AS DECIMAL(30,10)), 1) ELSE 0 END as value ',
             'diff_max': 'time, value1 - LAG(value1) OVER (ORDER BY time) AS value FROM (SELECT MIN(time) AS time, ROUND(CAST(MAX(val_num) AS DECIMAL(30,10)), 1) as value1 ',
-            'next': 'time, val_num as value ',
+            'last_before': 'time, val_num as value ',
             'raw': 'time, val_num as value ',
             'first': 'time, val_num as value ',
             'last': 'time, val_num as value ',
@@ -3135,25 +3520,32 @@ class DatabaseAddOn(SmartPlugin):
         }
 
         _order = {
+            'sum': 'ORDER BY time ASC ',
+            'integrate': 'ORDER BY time ASC ',
             'avg1': 'ORDER BY time ASC ',
             'max1': 'ORDER BY time ASC ',
             'on': 'ORDER BY time ASC ',
             'sum_max': 'ORDER BY time ASC ',
             'sum_min_neg': 'ORDER BY time ASC ',
             'diff_max': 'ORDER BY time ASC ',
-            'next': 'ORDER BY time DESC ',
+            'last_before': 'ORDER BY time DESC ',
             'raw': 'ORDER BY time ASC ',
             'first': 'ORDER BY time ASC ',
             'last': 'ORDER BY time DESC ',
         }
 
-        _limit = {'next': 'LIMIT 1 ', 'first': 'LIMIT 1 ', 'last': 'LIMIT 1 '}
+        _limit = {'last_before': 'LIMIT 1 ', 'first': 'LIMIT 1 ', 'last': 'LIMIT 1 '}
 
-        _where = (
-            'item_id = :item_id AND time <= :ts_end '
-            if func == 'next'
-            else 'item_id = :item_id AND time BETWEEN :ts_start AND :ts_end '
-        )
+        # minimum, maximum and mean of a period count the value held as it begins, as the database plugin does
+        over_period = func in ('min', 'max', 'avg') and not group and not group2
+
+        if func == 'last_before':
+            # a data gap has no reading, the one before it still holds
+            _where = 'item_id = :item_id AND time <= :ts_end AND val_num IS NOT NULL '
+        elif over_period:
+            _where = self._period_where()
+        else:
+            _where = 'item_id = :item_id AND time BETWEEN :ts_start AND :ts_end '
 
         _db_table = 'log '
 
@@ -3166,11 +3558,11 @@ class DatabaseAddOn(SmartPlugin):
         }
 
         _group_by_sqlite = {
-            'year': "GROUP BY strftime('%Y', date((time/1000),'unixepoch')) ",
-            'month': "GROUP BY strftime('%Y%m', date((time/1000),'unixepoch')) ",
-            'week': "GROUP BY strftime('%Y%W', date((time/1000),'unixepoch')) ",
-            'day': "GROUP BY date((time/1000),'unixepoch') ",
-            'hour': "GROUP BY strftime('%Y%m%d%H', datetime((time/1000),'unixepoch')) ",
+            'year': "GROUP BY strftime('%Y', (time/1000),'unixepoch','localtime') ",
+            'month': "GROUP BY strftime('%Y%m', (time/1000),'unixepoch','localtime') ",
+            'week': "GROUP BY strftime('%Y%W', (time/1000),'unixepoch','localtime') ",
+            'day': "GROUP BY date((time/1000),'unixepoch','localtime') ",
+            'hour': "GROUP BY strftime('%Y%m%d%H', (time/1000),'unixepoch','localtime') ",
         }
 
         _group_by_postgres = {
@@ -3192,6 +3584,13 @@ class DatabaseAddOn(SmartPlugin):
             self.logger.error('DB Driver unknown')
             return
 
+        # every entry holding within the period; an ignored value is NULL, like that of a data gap
+        if func == 'entries':
+            counted = ' AND '.join(f'val_num {entry.strip()}' for entry in ignore_value_list or [])
+            value = f'CASE WHEN {counted} THEN val_num END' if counted else 'val_num'
+            query = f'SELECT time, duration, {value} AS value FROM log WHERE {self._period_where()}ORDER BY time ASC'
+            return self._fetchall(query, {'item_id': item_id, 'ts_start': ts_start, 'ts_end': ts_end})
+
         # check correctness of func
         if func not in _select:
             self.logger.error(f'Requested {func=} for {item_id=} not defined. Query cancelled.')
@@ -3205,28 +3604,36 @@ class DatabaseAddOn(SmartPlugin):
             self.logger.error(f'Requested {group2=} for item={item_id=} not defined. Query cancelled.')
             return
 
+        # a value counts in every period it holds in, which GROUP BY cannot tell
+        if func in ('min', 'max', 'avg') and group and not group2:
+            return self._query_periods(func, item_id, ts_start, ts_end, group, ignore_value_list)
+        if func in NESTED_QUERY_FUNCS and group:
+            return self._query_nested(func, item_id, ts_start, ts_end, group, group2, ignore_value_list)
+
+        # entries without a value, like data gaps, are no readings; 0 is one, unless ignored below
+        # a mean would still weigh a gap with its duration
+        if func == 'on':
+            _where = f'{_where}AND val_bool IS NOT NULL '  # a text has no val_num
+        elif func in ['avg', 'min', 'max', 'max1', 'sum_max', 'sum_avg', 'sum_min_neg', 'diff_max']:
+            _where = f'{_where}AND val_num IS NOT NULL '
         # handle ignore values
-        if func in [
-            'min',
-            'max',
-            'max1',
-            'sum_max',
-            'sum_avg',
-            'sum_min_neg',
-            'diff_max',
-        ]:  # extend _where statement for excluding boolean values == 0 for defined functions
-            _where = f'{_where}AND val_bool = 1 '
         if ignore_value_list:  # if comparison to be applied during query, extend _where statement
             for entry in ignore_value_list:
                 _where = f'{_where}AND val_num {entry.strip()} '
 
         # set params
         params = {'item_id': item_id, 'ts_start': ts_start, 'ts_end': ts_end}
-        if func == 'next':
+        if func == 'last_before':
             params.pop('ts_start', None)
 
+        select = _select[func]
+        if over_period:
+            select = self._period_select(func)
+            if func == 'avg':
+                params['ts_now'] = int(time.time() * 1000)
+
         # assemble query
-        query = f'SELECT {_select[func]}FROM {_db_table}WHERE {_where}{_group_by.get(group, "")}{_order.get(func, "")}{_limit.get(func, "")}{_table_alias.get(func, "")}{_group_by.get(group2, "")}{" ORDER BY time ASC" if group2 else ""}'.strip()
+        query = f'SELECT {select}FROM {_db_table}WHERE {_where}{_group_by.get(group, "")}{_order.get(func, "")}{_limit.get(func, "")}{_table_alias.get(func, "")}{_group_by.get(group2, "")}{" ORDER BY time ASC" if group2 else ""}'.strip()
 
         # do debug log
         if self.debug_log.prepare:
@@ -3234,6 +3641,140 @@ class DatabaseAddOn(SmartPlugin):
 
         # request database and return result
         return self._fetchall(query, params)
+
+    @staticmethod
+    def _period_where(
+        item_id: Union[str, int] = ':item_id', start: Union[str, int] = ':ts_start', end: Union[str, int] = ':ts_end'
+    ) -> str:
+        """Condition for the log entries of *item_id* which hold within the period from *start* to *end*, each a
+        placeholder or a number
+        """
+        return (
+            f'item_id = {item_id} AND time <= {end} AND time >= '
+            f'(SELECT COALESCE(MAX(time), {start}) FROM log WHERE item_id = {item_id} AND time <= {start}) '
+        )
+
+    @staticmethod
+    def _period_select(
+        func: str,
+        start: Union[str, int] = ':ts_start',
+        end: Union[str, int] = ':ts_end',
+        now: Union[str, int] = ':ts_now',
+    ) -> str:
+        """Select list for *func* over such a period; a value held since before it counts from its beginning"""
+        if func == 'avg':
+            # each value weighs with its time within the period, the open entry up to *now*
+            until = f'time + COALESCE(duration, {now} - time)'
+            within = (
+                f'(CASE WHEN {until} > {start} '
+                f'THEN (CASE WHEN {until} < {end} THEN {until} ELSE {end} END) '
+                f'- (CASE WHEN time > {start} THEN time ELSE {start} END) ELSE 0 END)'
+            )
+            value = f'SUM(val_num * {within}) / NULLIF(SUM({within}), 0)'
+        else:
+            value = f'{func}(val_num)'
+        return f'CASE WHEN MIN(time) > {start} THEN MIN(time) ELSE {start} END AS time, {value} as value '
+
+    def _next_period_start(self, group: str, timestamp: int) -> int:
+        """Timestamp in milliseconds at which the period of *group* after the one of *timestamp* begins, local time"""
+        if group == HOUR:
+            return (timestamp // 3_600_000 + 1) * 3_600_000
+        day = self._timestamp_to_datetime(timestamp / 1000).date()
+        lengths = {
+            DAY: relativedelta(days=1),
+            WEEK: relativedelta(weeks=1),
+            MONTH: relativedelta(months=1),
+            YEAR: relativedelta(years=1),
+        }
+        first = self._period_starts(day)[group] + lengths[group]
+        return self._datetime_to_timestamp(datetime.datetime.combine(first, datetime.datetime.min.time())) * 1000
+
+    def _query_periods(
+        self,
+        func: str,
+        item_id: int,
+        ts_start: int,
+        ts_end: int,
+        group: str,
+        ignore_value_list: Union[list, None] = None,
+    ) -> Union[list, None]:
+        """
+        *func* (min, max or avg) over each period of *group* between *ts_start* and *ts_end*, a query per period joined
+        by UNION ALL
+
+        :return: rows (time, value) by time, value None for periods without a value; None on errors
+        """
+        boundaries = [ts_start]
+        while boundaries[-1] < ts_end:
+            boundaries.append(min(self._next_period_start(group, boundaries[-1]), ts_end))
+        periods = list(zip(boundaries, boundaries[1:]))
+
+        conditions = 'AND val_num IS NOT NULL '
+        for entry in ignore_value_list or []:
+            conditions = f'{conditions}AND val_num {entry.strip()} '
+
+        # the values are written into the query: lib.db replaces named parameters one by one in the whole
+        # statement, which takes seconds with hundreds of periods
+        item_id, ts_now = int(item_id), int(time.time() * 1000)
+        branches = []
+        for start, end in periods:
+            start, end = int(start), int(end)
+            select = self._period_select(func, start, end, ts_now)
+            # a change as the next period begins belongs to that one
+            where = self._period_where(item_id, start, end - 1)
+            # the value held so far must still hold within the period, which also leaves out periods to come
+            holds = f'AND (time >= {start} OR time + COALESCE(duration, {ts_now} - time) > {start}) '
+            branches.append(f'SELECT {select}FROM log WHERE {where}{holds}{conditions}')
+
+        rows = []
+        # sqlite joins at most 500 queries
+        for first in range(0, len(branches), 400):
+            query = 'UNION ALL '.join(branches[first : first + 400]).strip()
+            if self.debug_log.prepare:
+                self.logger.debug(f'{query=}')
+            result = self._fetchall(query)
+            if result is None:
+                return None
+            rows.extend(result)
+
+        return sorted(rows, key=lambda row: row[0])
+
+    def _query_nested(
+        self,
+        func: str,
+        item_id: int,
+        ts_start: int,
+        ts_end: int,
+        group: str,
+        group2: Union[str, None] = None,
+        ignore_value_list: Union[list, None] = None,
+    ) -> Union[list, None]:
+        """
+        Nested aggregation like 'sum_max': the inner function over each period of *group*, then combined over all
+        of them, or over those in each period of *group2*. Unlike with GROUP BY, a value counts in every period it
+        holds in.
+
+        :return: rows (time, value) by time; None on errors
+        """
+        rows = self._query_periods(NESTED_QUERY_FUNCS[func], item_id, ts_start, ts_end, group, ignore_value_list)
+        if rows is None:
+            return None
+
+        groups = {}
+        for timestamp, value in rows:
+            if value is None:
+                continue
+            value = round(float(value), 1)
+            if func == 'sum_min_neg':
+                value = min(value, 0)
+            key = self._next_period_start(group2, int(timestamp)) if group2 else None
+            groups.setdefault(key, (timestamp, []))[1].append(value)
+
+        if func == 'max1':
+            return [(timestamp, max(values)) for timestamp, values in groups.values()]
+        if func == 'avg1':
+            return [(timestamp, sum(values) / len(values)) for timestamp, values in groups.values()]
+        return [(timestamp, sum(values)) for timestamp, values in groups.values()]
 
     def _read_log_oldest(self, item_id: int) -> int:
         """
@@ -3389,34 +3930,41 @@ class DatabaseAddOn(SmartPlugin):
                 return None
 
         locked_here = cur is NO_CURSOR and self.lock_db_for_query
-        if locked_here:
-            if not self._db.lock(300):
-                self.logger.error("Can't query database due to fail to acquire lock.")
-                return None
-            # explicit cursor once locked: fetch's own cur-omitted path (it's
-            # always self._db.execute/fetchone/fetchall) now locks
-            # internally too - self._db.lock() is a plain non-reentrant
-            # Lock, so calling fetch(...) with cur omitted here while already
-            # holding it would deadlock against itself.
-            cur = self._db.cursor()
+        if locked_here and not self._db.lock(300):
+            self.logger.error("Can't query database due to fail to acquire lock.")
+            return None
 
-        query_readable = re.sub(r':([a-z_]+)', r'{\1}', query).format(**params)
-
-        # do commit to get latest data during fetch
-        self._db.commit()
-
-        # fetch data
+        tuples = None
+        query_readable = query
         try:
+            if locked_here:
+                # explicit cursor once locked: fetch's own cur-omitted path (it's
+                # always self._db.execute/fetchone/fetchall) now locks
+                # internally too - self._db.lock() is a plain non-reentrant
+                # Lock, so calling fetch(...) with cur omitted here while already
+                # holding it would deadlock against itself.
+                cur = self._db.cursor()
+
+            query_readable = re.sub(r':([a-z_][a-z0-9_]*)', r'{\1}', query).format(**params)
+
+            # do commit to get latest data during fetch
+            self._db.commit()
+
+            # fetch data
             tuples = fetch(query, params, cur=cur)
         except Exception as e:
             self.logger.error(f"Error '{e}' for query={query_readable} occurred.")
-            tuples = None
-            pass
-
-        if locked_here:
-            if cur is not NO_CURSOR:
-                cur.close()
-            self._db.release()
+        finally:
+            # whatever failed, a lock left behind would block every further query
+            if locked_here:
+                try:
+                    # there is no cursor if the connection was lost
+                    if cur is not NO_CURSOR and cur is not None:
+                        cur.close()
+                except Exception as e:
+                    self.logger.debug(f'Error on closing the cursor: {e}')
+                finally:
+                    self._db.release()
 
         if self.debug_log.sql:
             self.logger.debug(f'Result of query={query_readable}: {tuples}')
@@ -3570,6 +4118,15 @@ def to_int_float(arg):
         return to_float(arg)
 
 
+def is_ignored(value, ignore_value_list: Union[list, None] = None) -> bool:
+    """True if a query with *ignore_value_list*, comparisons like '!= 0' which a value has to meet, leaves *value* out"""
+    for entry in ignore_value_list or []:
+        op, bound = entry.split()
+        if not COMPARISONS[op](value, float(bound)):
+            return True
+    return False
+
+
 def timeframe_to_updatecyle(timeframe) -> str:
 
     lookup = {'day': 'daily', 'week': 'weekly', 'month': 'monthly', 'year': 'yearly'}
@@ -3596,10 +4153,13 @@ ALLOWED_QUERY_FUNCS = [
     'sum_avg',
     'sum_min_neg',
     'diff_max',
-    'next',
+    'last_before',
+    'next',  # alias of 'last_before'
     'raw',
     'first',
     'last',
 ]
 ALLOWED_RESULT_TYPES = ['total', 'month', 'day']
 QUERY_FUNCS_WITH_GROUP2 = ['avg1', 'max1', 'sum_max', 'sum_avg', 'sum_min_neg', 'diff_max']
+# nested aggregations per period of group, with the function taken over each period
+NESTED_QUERY_FUNCS = {'avg1': 'avg', 'max1': 'max', 'sum_max': 'max', 'sum_avg': 'avg', 'sum_min_neg': 'min'}

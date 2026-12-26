@@ -20,6 +20,9 @@ und Maximalwerten gefahren werden.
 Diese Auswertungen werden zyklisch zum Tageswechsel, Wochenwechsel, Monatswechsel oder Jahreswechsel, in Abhängigkeit
 der Funktion erzeugt.
 Um die Zugriffe auf die Datenbank zu minimieren, werden diverse Daten zwischengespeichert.
+Funktionen mit der Berechnung "onchange" (z.B. ``verbrauch_heute`` oder ``minmax_heute_max``) werden beim Wechsel
+ihrer Periode neu gesetzt: der Verbrauch auf 0, Minimal-, Maximal- und Mittelwerte auf den aktuellen Wert des
+Database-Items.
 
 Sind Items mit einem DatabaseAddon-Attribut im gleichen Pfad, wie das Item, für das das Database Attribut
 konfiguriert ist, wird dieses Item automatisch ermittelt. Bedeutet: Sind die Items mit dem DatabaseAddon-Attribute Kinder
@@ -92,9 +95,14 @@ Hinweise
       'temp' im Pfadnamen die 0-Werte bei der Auswertung ignoriert.
     - Item-Attribut `db_addon_ignore_value`: (num) Dieser Wert wird bei der Abfrage bzw. Auswertung der Datenbank für dieses Item ignoriert.
 
+   Ein so ausgeblendeter Wert verändert auch kein Item mit der Berechnung "onchange", das Item behält seinen Wert.
+
  - Das Plugin enthält sehr ausführliche Logginginformation. Bei unerwartetem Verhalten, den LogLevel entsprechend anpassen, um mehr information zu erhalten.
 
- - Berechnungen des Plugins können im WebIF unterbrochen werden. Auch das gesamte Plugin kann pausiert werden. Dies kann bei starker Systembelastung nützlich sein.
+ - Berechnungen des Plugins können im WebIF unterbrochen werden. Auch das gesamte Plugin kann pausiert werden, im WebIF oder mit
+   einem Item mit `db_addon_admin: suspend`. Dies kann bei starker Systembelastung nützlich sein. Solange wird nichts
+   berechnet, das Plugin läuft weiter. Ausgelassene Werte werden bei der nächsten fälligen Berechnung bzw. Wertänderung
+   nachgeholt, `recalc_all` holt sie sofort nach.
 
  - Verbrauchs- und Zählerstandsfunktionen (`verbrauch_*`, `zaehlerstand_*` und die zugehörigen `serie_*`-Funktionen) lesen
    Zählerstände aus der Datenbank. Hat das Database Plugin alte Rohdaten über die native Aufbewahrung von TimescaleDB
@@ -104,6 +112,12 @@ Hinweise
    Aggregat hat (`database_maxage_action: delete` bzw. kein `database_maxage`) oder ein Ignorier-Wert gilt (`ignore_0`,
    `db_addon_ignore_value`) - solche Items liefern für Zeiträume ohne Rohdaten keine Werte. Ist die native Aufbewahrung
    konfiguriert oder in der Datenbank aktiv und gibt es solche Items, schreibt das Plugin beim Start eine Warnung ins Log.
+
+ - Alle übrigen Abfragen, z. B. Temperatursummen, Wertelisten, gruppierte Abfragen und solche mit Ignorier-Wert, lesen
+   nur Rohdaten. Reicht ein Zeitraum weiter zurück als die Rohdaten, die TimescaleDB noch aufbewahrt, wird das Ergebnis
+   aus den verbliebenen Daten berechnet und ist unvollständig. Findet sich darin nichts, gibt es keinen Wert statt 0;
+   ebenso hat ein Verbrauch keinen Wert, dessen Anfangsstand entfernt ist. Das Plugin schreibt dann je Datenbank-Item
+   höchstens einmal am Tag eine Warnung ins Log.
 
 
 mysql Datenbank
@@ -206,6 +220,8 @@ db_addon_fct
 
 - verbrauch_jahr_minus2: Verbrauch aktuelles Jahr -2 Jahre | Berechnung: yearly | Item-Type: num
 
+- verbrauch_jahr_minus3: Verbrauch aktuelles Jahr -3 Jahre | Berechnung: yearly | Item-Type: num
+
 - verbrauch_rolling_12m_heute_minus1: Verbrauch der letzten 12 Monate ausgehend im Ende des letzten Tages | Berechnung: daily | Item-Type: num
 
 - verbrauch_rolling_12m_tag_minus1: Verbrauch der letzten 12 Monate ausgehend im Ende des letzten Tages | Berechnung: daily | Item-Type: num
@@ -268,7 +284,7 @@ db_addon_fct
 
 - minmax_heute_max: Maximalwert seit Tagesbeginn | Berechnung: onchange | Item-Type: num
 
-- minmax_heute_avg: Durschnittswert seit Tagesbeginn | Berechnung: onchange | Item-Type: num
+- minmax_heute_avg: Durchschnittswert seit Tagesbeginn | Berechnung: onchange | Item-Type: num
 
 - minmax_heute_minus1_min: Minimalwert gestern (heute -1 Tag) | Berechnung: daily | Item-Type: num
 
@@ -292,7 +308,7 @@ db_addon_fct
 
 - minmax_tag_max: Maximalwert seit Tagesbeginn | Berechnung: onchange | Item-Type: num
 
-- minmax_tag_avg: Durschnittswert seit Tagesbeginn | Berechnung: onchange | Item-Type: num
+- minmax_tag_avg: Durchschnittswert seit Tagesbeginn | Berechnung: onchange | Item-Type: num
 
 - minmax_tag_minus1_min: Minimalwert gestern (heute -1 Tag) | Berechnung: daily | Item-Type: num
 
@@ -370,6 +386,14 @@ db_addon_fct
 
 - tagesmitteltemperatur_tag_minus3: Tagesmitteltemperatur des vorvorletzten Tages (heute -3 Tag) | Berechnung: daily | Item-Type: num
 
+- tagesmittelwert_tag: Tagesmittelwert heute | Berechnung: onchange | Item-Type: num
+
+- tagesmittelwert_tag_minus1: Tagesmittelwert des letzten Tages (heute -1 Tag) | Berechnung: daily | Item-Type: num
+
+- tagesmittelwert_tag_minus2: Tagesmittelwert des vorletzten Tages (heute -2 Tag) | Berechnung: daily | Item-Type: num
+
+- tagesmittelwert_tag_minus3: Tagesmittelwert des vorvorletzten Tages (heute -3 Tag) | Berechnung: daily | Item-Type: num
+
 - serie_minmax_monat_min_15m: monatlicher Minimalwert der letzten 15 Monate (gleitend) | Berechnung: monthly | Item-Type: list
 
 - serie_minmax_monat_max_15m: monatlicher Maximalwert der letzten 15 Monate (gleitend) | Berechnung: monthly | Item-Type: list
@@ -400,9 +424,9 @@ db_addon_fct
 
 - serie_zaehlerstand_monat_18m: Zählerstand am Monatsende der letzten 18 Monate | Berechnung: monthly | Item-Type: list
 
-- serie_waermesumme_monat_24m: monatliche Wärmesumme der letzten 24 Monate (noch nicht umgesetzt, das Item erhält keinen Wert) | Berechnung: monthly | Item-Type: list
+- serie_waermesumme_monat_24m: monatliche Wärmesumme der letzten 24 Monate | Berechnung: monthly | Item-Type: list
 
-- serie_kaeltesumme_monat_24m: monatliche Kältesumme der letzten 24 Monate (noch nicht umgesetzt, das Item erhält keinen Wert) | Berechnung: monthly | Item-Type: list
+- serie_kaeltesumme_monat_24m: monatliche Kältesumme der letzten 24 Monate | Berechnung: monthly | Item-Type: list
 
 - serie_tagesmittelwert_0d: Tagesmittelwert für den aktuellen Tag | Berechnung: daily | Item-Type: list
 
@@ -412,17 +436,17 @@ db_addon_fct
 
 - serie_tagesmittelwert_tag_stunde_30d: Stundenmittelwert pro Tag der letzten 30 Tage (bspw. zur Berechnung der Tagesmitteltemperatur basierend auf den Mittelwert der Temperatur pro Stunde | Berechnung: daily | Item-Type: list
 
-- general_oldest_value: Ausgabe des ältesten Wertes des entsprechenden "Parent-Items" mit database Attribut | Berechnung: no | Item-Type: num
+- general_oldest_value: Ausgabe des ältesten Wertes des entsprechenden "Parent-Items" mit database Attribut | Berechnung: daily | Item-Type: num
 
-- general_oldest_log: Ausgabe des Timestamp des ältesten Eintrages des entsprechenden "Parent-Items" mit database Attribut | Berechnung: no | Item-Type: list
+- general_oldest_log: Ausgabe des Timestamp des ältesten Eintrages des entsprechenden "Parent-Items" mit database Attribut | Berechnung: daily | Item-Type: list
 
-- kaeltesumme: Berechnet die Kältesumme für einen Zeitraum, db_addon_params: (year=optional, month=optional) | Berechnung: daily | Item-Type: num
+- kaeltesumme: Berechnet die Kältesumme für einen Zeitraum, db_addon_params: (year=optional, month=optional, ignore_value_list=optional, result=optional) | Berechnung: daily | Item-Type: num
 
-- waermesumme: Berechnet die Wärmesumme für einen Zeitraum, db_addon_params: (year=optional, month=optional) | Berechnung: daily | Item-Type: num
+- waermesumme: Berechnet die Wärmesumme für einen Zeitraum, db_addon_params: (year=optional, month=optional, ignore_value_list=optional, threshold=optional, result=optional) | Berechnung: daily | Item-Type: num
 
-- gruenlandtempsumme: Berechnet die Grünlandtemperatursumme für einen Zeitraum, db_addon_params: (year=optional) | Berechnung: daily | Item-Type: num
+- gruenlandtempsumme: Berechnet die Grünlandtemperatursumme für einen Zeitraum, db_addon_params: (year=optional, ignore_value_list=optional, result=optional) | Berechnung: daily | Item-Type: num
 
-- wachstumsgradtage: Berechnet die Wachstumsgradtage auf Basis der stündlichen Durchschnittswerte eines Tages für das laufende Jahr mit an Angabe des Temperaturschwellenwertes (threshold=Schwellentemperatur) | Berechnung: daily | Item-Type: num
+- wachstumsgradtage: Berechnet die Wachstumsgradtage auf Basis der stündlichen Durchschnittswerte eines Tages für das laufende Jahr mit an Angabe des Temperaturschwellenwertes, db_addon_params: (year=optional, ignore_value_list=optional, variant=optional, threshold=optional, result=optional) | Berechnung: daily | Item-Type: num
 
 - wuestentage: Berechnet die Anzahl der Wüstentage des Jahres, db_addon_params: (year=optional) | Berechnung: daily | Item-Type: num
 
@@ -440,17 +464,19 @@ db_addon_fct
 
 - eistage: Berechnet die Anzahl der Eistage des Jahres, db_addon_params: (year=optional) | Berechnung: daily | Item-Type: num
 
-- tagesmitteltemperatur: Berechnet die Tagesmitteltemperatur auf Basis der stündlichen Durchschnittswerte eines Tages für die angegebene Anzahl von Tagen (timeframe=day, count=integer) | Berechnung: daily | Item-Type: list
+- tagesmittelwert: Berechnet den Tagesmittelwert auf Basis der stündlichen Durchschnittswerte eines Tages für die angegebene Anzahl von Tagen (timeframe=day, count=integer) | Berechnung: daily | Item-Type: list
+
+- tagesmitteltemperatur: Anderer Name für tagesmittelwert | Berechnung: daily | Item-Type: list
 
 - db_request: Abfrage der DB: db_addon_params: (func=mandatory, item=mandatory, timespan=mandatory, start=optional, end=optional, count=optional, group=optional, group2=optional) | Berechnung: group | Item-Type: list
 
-- minmax: Berechnet einen min/max/avg Wert für einen bestimmen Zeitraum:  db_addon_params: (func=mandatory, timeframe=mandatory, start=mandatory) | Berechnung: timeframe | Item-Type: num
+- minmax: Ermittelt einen min/max/avg Wert für einen bestimmen Zeitraum:  db_addon_params: (func=mandatory, timeframe=mandatory, start=mandatory, end=optional) | Berechnung: timeframe | Item-Type: num
 
-- minmax_last: Berechnet einen min/max/avg Wert für ein bestimmtes Zeitfenster von jetzt zurück:  db_addon_params: (func=mandatory, timeframe=mandatory, start=mandatory, end=mandatory) | Berechnung: timeframe | Item-Type: num
+- minmax_last: Anderer Name für minmax | Berechnung: timeframe | Item-Type: num
 
 - verbrauch: Berechnet einen Verbrauchswert für einen bestimmen Zeitraum:  db_addon_params: (timeframe=mandatory, start=mandatory end=mandatory) | Berechnung: timeframe | Item-Type: num
 
-- zaehlerstand: Berechnet einen Zählerstand für einen bestimmen Zeitpunkt:  db_addon_params: (timeframe=mandatory, start=mandatory) | Berechnung: timeframe | Item-Type: num
+- zaehlerstand: Ermittelt einen Zählerstand für einen bestimmen Zeitpunkt:  db_addon_params: (timeframe=mandatory, start=mandatory) | Berechnung: timeframe | Item-Type: num
 
 
 db_addon_info
@@ -525,7 +551,7 @@ Verwendung von eigenen Zeiträumen
 ---------------------------------
 
 Die Verwendung vorgefertigter Attribute wie bspw "minmax_tag_minus1" bieten eine gute und einfache Möglichkeit, entsprechende Werte ermitteln zu lassen.
-Mehr Möglichkeiten bieten die Attribute "minmax", "minmax_last", "zaehlerstand" und "verbrauch". Hier müssen die weiteren Parameterwerte über das Attribut
+Mehr Möglichkeiten bieten die Attribute "minmax", "zaehlerstand" und "verbrauch". Hier müssen die weiteren Parameterwerte über das Attribut
 "db_addon_params_dict" oder "db_addon_params" definiert werden.
 
 Bei Verwendung von "db_addon_params" müssen die Parameter im Format 'kwargs' eingerahmt von Quotes angegeben werden: 'func=min, timeframe=day'
@@ -554,6 +580,9 @@ In den db_addon_params müssen folgenden Parameter definiert sein:
 - func: min/max/avg
 - timeframe: day/week/month/year
 - start: integer wert
+- end: integer wert (optional), für ein Zeitfenster von ``start`` bis ``end``
+
+``minmax_last`` ist ein anderer Name für ``minmax``.
 
 Hier ein Beispiel:
 
@@ -566,21 +595,9 @@ Hier ein Beispiel:
             db_addon_params_dict: "{'func': 'min', 'timeframe': 'day', 'start': 1}"
 
 
-minmax_last
------------
-'Berechnet einen min/max/avg Wert für ein bestimmtes Zeitfenster von jetzt zurück.
-In den db_addon_params müssen folgenden Parameter definiert sein:
-
-- func: min/max/avg
-- timeframe: day/week/month/year
-- start: integer wert
-- end: integer wert
-
-.. code-block:: yaml
-
         minmax_last_21:
             type: num
-            db_addon_fct: minmax_last
+            db_addon_fct: minmax
             db_addon_params_dict: "{'func': 'min', 'timeframe': 'day', 'start': 2, 'end': 1}"
 
 
