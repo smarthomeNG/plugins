@@ -237,7 +237,9 @@ class TestFailingItem(MessageTestBase):
         broken.property.path = 'dev1.broken'
         items = [broken, self.item_at('dev1.power')]
 
-        with mock.patch.object(self.tasmota, 'get_items_for_mapping', return_value=items):
+        configs = {'dev1.broken': {}, 'dev1.power': {}}
+        get_config = mock.patch.object(self.tasmota, 'get_item_config', side_effect=lambda i: configs[i.property.path])
+        with get_config, mock.patch.object(self.tasmota, 'get_items_for_mapping', return_value=items):
             with self.assertLogs('plugins.tasmota', 'WARNING') as logs:
                 self.tasmota._set_item_value('dev1', 'relay.1', True, 'POWER')
 

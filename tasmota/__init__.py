@@ -208,6 +208,7 @@ class Tasmota(MqttPlugin):
             tasmota_relay = self.get_iattr_value(item.conf, 'tasmota_relay')
             tasmota_button = self.get_iattr_value(item.conf, 'tasmota_button')
             tasmota_rf_details = self.get_iattr_value(item.conf, 'tasmota_rf_details')
+            tasmota_zb_cluster = Utils.to_bool(self.get_iattr_value(item.conf, 'tasmota_zb_cluster'), default=False)
             tasmota_zb_device = self.get_iattr_value(item.conf, 'tasmota_zb_device')
             tasmota_zb_group = self.get_iattr_value(item.conf, 'tasmota_zb_group')
             tasmota_zb_attr = self.get_iattr_value(item.conf, 'tasmota_zb_attr')
@@ -224,26 +225,27 @@ class Tasmota(MqttPlugin):
                 self.logger.info(f'Item={item.property.path} identified for Tasmota with tasmota_attr={tasmota_attr}')
                 tasmota_attr = tasmota_attr.lower()
 
-                if tasmota_rf_details and '=' in tasmota_rf_details:
-                    var = tasmota_rf_details.split('=')
-                    if len(var) == 2:
-                        tasmota_rf_details, _ = var
+                rf_key, rf_action = self._parse_rf_details(item, tasmota_rf_details)
 
                 if tasmota_attr == 'relay':
-                    if not tasmota_relay:
-                        tasmota_relay = 1
-                    item_mapping = f'{tasmota_topic}.{tasmota_attr}.{tasmota_relay}'
+                    item_mapping = f'{tasmota_topic}.{tasmota_attr}.{tasmota_relay or 1}'
                 elif tasmota_attr == 'button':
                     if not tasmota_button:
                         tasmota_button = 1
                     item_mapping = f'{tasmota_topic}.{tasmota_attr}.{tasmota_button}'
-                elif tasmota_attr == 'rf_key' and tasmota_rf_details:
-                    item_mapping = f'{tasmota_topic}.{tasmota_attr}.{tasmota_rf_details}'
+                elif tasmota_attr == 'rf_key' and rf_key:
+                    item_mapping = f'{tasmota_topic}.{tasmota_attr}.{rf_key}'
                 else:
                     item_mapping = f'{tasmota_topic}.{tasmota_attr}'
 
                 # define item_config
-                item_config_data_dict = {'function': 'standard', 'attr': tasmota_attr}
+                item_config_data_dict = {
+                    'function': 'standard',
+                    'attr': tasmota_attr,
+                    'relay': tasmota_relay,
+                    'rf_key': rf_key,
+                    'rf_action': rf_action,
+                }
 
             # handle tasmota zigbee
             elif tasmota_zb_device and tasmota_zb_attr:
@@ -266,7 +268,12 @@ class Tasmota(MqttPlugin):
 
                 # define item_config
                 item_mapping = f'{tasmota_topic}.{tasmota_zb_device}.{tasmota_zb_attr}'
-                item_config_data_dict = {'function': 'zigbee', 'device': tasmota_zb_device, 'attr': tasmota_zb_attr}
+                item_config_data_dict = {
+                    'function': 'zigbee',
+                    'device': tasmota_zb_device,
+                    'attr': tasmota_zb_attr,
+                    'cluster': tasmota_zb_cluster,
+                }
 
             # handle tasmota zigbee groups
             elif tasmota_zb_group and tasmota_zb_attr:
@@ -277,7 +284,12 @@ class Tasmota(MqttPlugin):
 
                 # define item_config
                 item_mapping = f'{tasmota_topic}.{tasmota_zb_group}.{tasmota_zb_attr}'
-                item_config_data_dict = {'function': 'zigbee_group', 'group': tasmota_zb_group, 'attr': tasmota_zb_attr}
+                item_config_data_dict = {
+                    'function': 'zigbee_group',
+                    'group': tasmota_zb_group,
+                    'attr': tasmota_zb_attr,
+                    'cluster': tasmota_zb_cluster,
+                }
 
             # handle tasmota smartmeter
             elif tasmota_sml_device and tasmota_sml_attr:
@@ -321,6 +333,24 @@ class Tasmota(MqttPlugin):
 
             return self.update_item
 
+    def _parse_rf_details(self, item, rf_details: str | None) -> tuple[str | None, str | None]:
+        """
+        Split the attribute ``tasmota_rf_details``, e.g. ``16=toggle``.
+
+        :param item: item of the attribute
+        :param rf_details: value of the attribute
+        :return: number of the rf key and the action on its reception; None for a missing part
+        """
+        if not rf_details:
+            return None, None
+        parts = rf_details.split('=')
+        if len(parts) == 1:
+            return rf_details, None
+        if len(parts) > 2:
+            self.logger.warning(f'Item {item.property.path}: tasmota_rf_details={rf_details} is not <key>=<action>')
+            return None, None
+        return parts[0], parts[1].lower()
+
     def update_item(self, item, caller: str | None = None, source: str | None = None, dest: str | None = None):
         """
         Item has been updated
@@ -336,26 +366,21 @@ class Tasmota(MqttPlugin):
         """
 
         if self.alive and caller != self.get_shortname():
-            # get tasmota attributes of item
-            tasmota_admin = self.get_iattr_value(item.conf, 'tasmota_admin')
-            tasmota_topic = self.get_iattr_value(item.conf, 'tasmota_topic')
-            tasmota_attr = self.get_iattr_value(item.conf, 'tasmota_attr')
-            if isinstance(tasmota_attr, str):
-                tasmota_attr = tasmota_attr.lower()  # as in parse_item
-            tasmota_relay = self.get_iattr_value(item.conf, 'tasmota_relay')
-            tasmota_rf_details = self.get_iattr_value(item.conf, 'tasmota_rf_details')
-            tasmota_zb_device = self.get_iattr_value(item.conf, 'tasmota_zb_device')
-            tasmota_zb_group = self.get_iattr_value(item.conf, 'tasmota_zb_group')
-            tasmota_zb_attr = self.get_iattr_value(item.conf, 'tasmota_zb_attr')
-            tasmota_zb_cluster = self.get_iattr_value(item.conf, 'tasmota_zb_cluster')
+            # admin items are not registered with the plugin, they have no item config
+            if self.has_iattr(item.conf, 'tasmota_admin'):
+                admin = self.get_iattr_value(item.conf, 'tasmota_admin')
+                if admin == 'delete_retained_messages' and bool(item()):
+                    self.clear_retained_messages()
+                    item(False, self.get_shortname())
+                return
 
-            # handle tasmota_admin
-            if tasmota_admin == 'delete_retained_messages' and bool(item()):
-                self.clear_retained_messages()
-                item(False, self.get_shortname())
+            config = self.get_item_config(item)
+            tasmota_topic = config['topic']
+            function = config['function']
+            tasmota_attr = config['attr']
 
             # handle tasmota_attr
-            elif tasmota_attr and tasmota_attr in self.TASMOTA_ATTR_R_W:
+            if function == 'standard' and tasmota_attr in self.TASMOTA_ATTR_R_W:
                 self.logger.info(
                     f'{item.property.path}, item has been changed in SmartHomeNG outside of this plugin in {caller} with value {item()}'
                 )
@@ -402,8 +427,8 @@ class Tasmota(MqttPlugin):
 
                 # do tasmota_attr specific checks and adaptations
                 if tasmota_attr == 'relay':
-                    if tasmota_relay:
-                        detail = f'{detail}{tasmota_relay}'
+                    if config['relay']:
+                        detail = f'{detail}{config["relay"]}'
 
                 elif tasmota_attr == 'hsb':
                     if not len(value) == 3:
@@ -435,24 +460,16 @@ class Tasmota(MqttPlugin):
                     value = 6
 
                 elif tasmota_attr == 'rf_key':
-                    if not tasmota_rf_details:
+                    if not config['rf_key']:
                         self.logger.warning('tasmota_rf_details not specified, no action taken.')
                         return
 
-                    rf_key_param = 'true'
-                    if '=' in tasmota_rf_details:
-                        var = tasmota_rf_details.split('=')
-                        if len(var) == 2:
-                            tasmota_rf_details, rf_key_param = var
-                        else:
-                            return
-
+                    rf_action = config['rf_action'] or 'true'
                     # only the value a received key sets sends the key, the other one resets the item
-                    rf_key_param = rf_key_param.lower()
-                    if rf_key_param != 'toggle' and value is not (rf_key_param != 'false'):
+                    if rf_action != 'toggle' and value is not (rf_action != 'false'):
                         return
 
-                    detail = f'{detail}{tasmota_rf_details}'
+                    detail = f'{detail}{config["rf_key"]}'
                     value = 1
 
                 elif tasmota_attr == 'zb_forget':
@@ -471,20 +488,12 @@ class Tasmota(MqttPlugin):
                     )
 
             # handle tasmota_zb_attr
-            elif tasmota_zb_attr:
-                tasmota_zb_attr = tasmota_zb_attr.lower()
-
+            elif function in ('zigbee', 'zigbee_group'):
                 self.logger.info(
-                    f'update_item: item={item.property.path} with tasmota_zb_attr={tasmota_zb_attr} has been changed from {caller} with value={item()}'
-                )
-                self.logger.info(
-                    f'update_item: tasmota_zb_device={tasmota_zb_device}; tasmota_zb_group={tasmota_zb_group}'
+                    f'update_item: item={item.property.path} with tasmota_zb_attr={tasmota_attr} has been changed from {caller} with value={item()}'
                 )
 
-                if tasmota_zb_attr not in self.TASMOTA_ZB_ATTR_R_W:
-                    return
-
-                if tasmota_zb_device is None and tasmota_zb_group is None:
+                if tasmota_attr not in self.TASMOTA_ZB_ATTR_R_W:
                     return
 
                 value = int(item())
@@ -499,21 +508,17 @@ class Tasmota(MqttPlugin):
                     'ct_k': ('CT', None, 2000, 6700, '0x0300', _kelvin_to_mired),
                 }
 
-                if tasmota_zb_attr not in link:
+                if tasmota_attr not in link:
                     return
 
-                (send_cmd, bool_values, min_value, max_value, cluster, convert) = link[tasmota_zb_attr]
+                (send_cmd, bool_values, min_value, max_value, cluster, convert) = link[tasmota_attr]
 
                 # check and correct if value is in allowed range
                 if min_value is not None and value < min_value:
-                    self.logger.info(
-                        f'Commanded value for {tasmota_zb_attr} below min value; set to allowed min value.'
-                    )
+                    self.logger.info(f'Commanded value for {tasmota_attr} below min value; set to allowed min value.')
                     value = min_value
                 elif max_value is not None and value > max_value:
-                    self.logger.info(
-                        f'Commanded value for {tasmota_zb_attr} above max value; set to allowed max value.'
-                    )
+                    self.logger.info(f'Commanded value for {tasmota_attr} above max value; set to allowed max value.')
                     value = max_value
 
                 # Konvertiere Wert
@@ -521,9 +526,12 @@ class Tasmota(MqttPlugin):
                     value = convert(value)
 
                 # build payload
-                payload = {'Device': tasmota_zb_device} if tasmota_zb_device else {'group': tasmota_zb_group}
+                if function == 'zigbee':
+                    payload = {'Device': config['device']}
+                else:
+                    payload = {'group': config['group']}
                 payload['Send'] = {send_cmd: value}
-                if tasmota_zb_cluster:
+                if config['cluster']:
                     payload['Cluster'] = cluster
 
                 self.logger.debug(f'payload={payload}')
@@ -1785,19 +1793,13 @@ class Tasmota(MqttPlugin):
 
         for item in item_list:
             item_value = value  # an rf key parameter applies to its own item only
-            tasmota_rf_details = self.get_iattr_value(item.conf, 'tasmota_rf_details')
-            if tasmota_rf_details and '=' in tasmota_rf_details:
-                var = tasmota_rf_details.split('=')
-                if len(var) == 2:
-                    tasmota_rf_details, tasmota_rf_key_param = var
-                else:
-                    continue
-
-                if tasmota_rf_key_param.lower() == 'true':
+            rf_action = self.get_item_config(item).get('rf_action')
+            if rf_action is not None:
+                if rf_action == 'true':
                     item_value = True
-                elif tasmota_rf_key_param.lower() == 'false':
+                elif rf_action == 'false':
                     item_value = False
-                elif tasmota_rf_key_param.lower() == 'toggle':
+                elif rf_action == 'toggle':
                     item_value = not item()
                 else:
                     self.logger.warning("Parameter of tasmota_rf_key unknown, Need to be 'True', 'False', 'Toggle'")

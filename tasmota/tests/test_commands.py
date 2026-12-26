@@ -65,6 +65,34 @@ class TestDimmer(CommandTestBase):
                 self.assertEqual([('cmnd/dev1/Dimmer', sent)], self.change('dev1.brightness', value))
 
 
+class TestItemAttributes(CommandTestBase):
+    def zigbee(self, path: str) -> dict:
+        """The payload published when the item at ``path`` is switched on."""
+        published = self.change(path, True)
+        self.assertEqual('cmnd/dev1/ZbSend', published[0][0])
+        return published[0][1]
+
+    def test_relay_number_is_part_of_the_command(self):
+        self.assertEqual([('cmnd/dev1/Power2', True)], self.change('dev1.relay2', True))
+
+    def test_group_command_with_cluster(self):
+        self.assertEqual({'group': '100', 'Send': {'Power': 1}, 'Cluster': '0x0006'}, self.zigbee('dev1.group_power'))
+
+    def test_switched_off_cluster_is_not_sent(self):
+        self.assertEqual({'Device': 'Lamp', 'Send': {'Power': 1}}, self.zigbee('dev1.lamp_power'))
+
+    def test_short_address_read_as_number_is_sent_as_address(self):
+        self.assertEqual({'Device': '0x9CB9', 'Send': {'Power': 1}}, self.zigbee('dev1.short_address'))
+
+    def test_admin_item_clears_retained_messages_and_resets(self):
+        self.tasmota.topics_of_retained_messages.append('tele/dev1/LWT')
+
+        self.change('dev1.admin', True)
+
+        self.published.assert_called_once_with(topic='tele/dev1/LWT', payload='', retain=True)
+        self.assertFalse(self.item_at('dev1.admin')())
+
+
 class TestNumbers(CommandTestBase):
     def test_float_value_is_sent_as_int(self):
         self.assertEqual([('cmnd/dev1/CT', 300)], self.change('dev1.ct', 300.0))

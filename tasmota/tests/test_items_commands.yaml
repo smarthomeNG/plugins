@@ -61,3 +61,28 @@ dev1:
         type: num
         tasmota_topic: dev1
         tasmota_attr: dimmer
+    relay2:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_attr: relay
+        tasmota_relay: 2
+    group_power:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_zb_group: 100
+        tasmota_zb_attr: Power
+        tasmota_zb_cluster: True
+    lamp_power:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_zb_device: Lamp
+        tasmota_zb_attr: power
+        tasmota_zb_cluster: False
+    short_address:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_zb_device: 0x9CB9
+        tasmota_zb_attr: power
+    admin:
+        type: bool
+        tasmota_admin: delete_retained_messages
