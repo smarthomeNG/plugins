@@ -1,5 +1,6 @@
 import io
 import json
+import logging
 from datetime import datetime
 from types import SimpleNamespace
 from urllib.parse import urlencode
@@ -253,6 +254,22 @@ def test_rest_item_services_remain_available_through_cherrypy(service):
         'Error': 'Item with item path temperature is type num, value is invalid.'
     }
     assert item() == 24
+
+
+def test_service_logs_include_plugin_name(service, caplog):
+    sh, plugin, _, simple_app = service
+    plugin._set_shortname('webservices')
+    add_item(sh, 'temperature', 'num', 21)
+    rest_app = cherrypy.Application(RESTWebServicesInterface('', plugin), script_name='')
+
+    with caplog.at_level(logging.DEBUG, logger='plugins.webservices'):
+        request(simple_app, '/items', mode='val')
+        request(rest_app, '/items/temperature', method='PUT', json_body=23)
+
+    messages = [record.getMessage() for record in caplog.records if record.name == 'plugins.webservices']
+    assert "Plugin 'webservices': GET" in messages
+    assert "Plugin 'webservices': 23" in messages
+    assert "Plugin 'webservices': Item with item path temperature set to 23." in messages
 
 
 @pytest.mark.parametrize(

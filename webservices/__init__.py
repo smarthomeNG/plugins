@@ -39,7 +39,7 @@ class WebServices(SmartPlugin):
     ALLOWED_FOO_PATHS = ['env.location.moonrise', 'env.location.moonset', 'env.location.sunrise', 'env.location.sunset']
 
     def __init__(self, sh, *args, **kwargs):
-        self.logger.debug("Plugin '{}': '__init__'".format(self.get_fullname()))
+        self.logger.debug("Plugin '%s': '__init__'", self.get_fullname())
 
         # Call init code of parent class (SmartPlugin or MqttPlugin)
         super().__init__()
@@ -48,7 +48,9 @@ class WebServices(SmartPlugin):
         self._mode = self.get_parameter_value('mode')
         items = Items.get_instance()
         if items is None:
-            self.logger.error('Cannot initialize webservices: item manager is not available')
+            self.logger.error(
+                "Plugin '%s': Cannot initialize webservices: item manager is not available", self.get_fullname()
+            )
             self._init_complete = False
             return
         self.items = items
@@ -70,14 +72,16 @@ class WebServices(SmartPlugin):
                 if isinstance(name, str) and name:
                     item_sets.setdefault(name, []).append(item)
                 else:
-                    self.logger.warning('Ignoring invalid webservices_set value %r on %s', name, item)
+                    self.logger.warning(
+                        "Plugin '%s': Ignoring invalid webservices_set value %r on %s", self.get_fullname(), name, item
+                    )
         return item_sets
 
     def init_webinterfaces(self):
         modules = Modules.get_instance()
         self.mod_http = modules.get_module('http') if modules is not None else None
         if self.mod_http is None:
-            self.logger.error("Plugin '{}': Not initializing the web interface".format(self.get_fullname()))
+            self.logger.error("Plugin '%s': Not initializing the web interface", self.get_fullname())
             return False
 
         webif_dir = self.path_join(self.get_plugin_dir(), 'webif')
@@ -128,14 +132,14 @@ class WebServices(SmartPlugin):
         """
         Run method for the plugin
         """
-        self.logger.debug("Plugin '{}': run method called".format(self.get_fullname()))
+        self.logger.debug("Plugin '%s': run method called", self.get_fullname())
         self.alive = True
 
     def stop(self):
         """
         Stop method for the plugin
         """
-        self.logger.debug("Plugin '{}': stop method called".format(self.get_fullname()))
+        self.logger.debug("Plugin '%s': stop method called", self.get_fullname())
         self.alive = False
 
 
@@ -243,7 +247,7 @@ class SimpleWebServiceInterface(WebServiceInterface):
         REST function for items
         """
         if set_id is not None:
-            self.logger.debug(cherrypy.request.method)
+            self.logger.debug("Plugin '%s': %s", self.plugin.get_fullname(), cherrypy.request.method)
             if cherrypy.request.method not in 'GET':
                 return {'Error': '%s requests not allowed for this URL' % cherrypy.request.method}
 
@@ -281,7 +285,7 @@ class SimpleWebServiceInterface(WebServiceInterface):
         Simple WS functions for item
         """
         if item_path is None:
-            self.logger.debug(cherrypy.request.method)
+            self.logger.debug("Plugin '%s': %s", self.plugin.get_fullname(), cherrypy.request.method)
             if cherrypy.request.method not in 'GET':
                 return {'Error': '%s requests not allowed for this URL' % cherrypy.request.method}
 
@@ -355,7 +359,7 @@ class RESTWebServicesInterface(WebServiceInterface):
         REST function for items
         """
         if set_id is not None:
-            self.logger.debug(cherrypy.request.method)
+            self.logger.debug("Plugin '%s': %s", self.plugin.get_fullname(), cherrypy.request.method)
             if cherrypy.request.method not in 'GET':
                 return {'Error': '%s requests not allowed for this URL' % cherrypy.request.method}
 
@@ -394,7 +398,7 @@ class RESTWebServicesInterface(WebServiceInterface):
         REST function for items
         """
         if item_path is None:
-            self.logger.debug(cherrypy.request.method)
+            self.logger.debug("Plugin '%s': %s", self.plugin.get_fullname(), cherrypy.request.method)
             if cherrypy.request.method not in 'GET':
                 return {'Error': '%s requests not allowed for this URL' % cherrypy.request.method}
 
@@ -429,18 +433,28 @@ class RESTWebServicesInterface(WebServiceInterface):
             if self.plugin.get_mode() == 'all' or self.plugin.has_iattr(item.conf, 'webservices_set'):
                 if cherrypy.request.method == 'PUT' or cherrypy.request.method == 'POST':
                     data = cherrypy.request.json
-                    self.logger.debug(data)
+                    self.logger.debug("Plugin '%s': %s", self.plugin.get_fullname(), data)
                     if 'num' in item.type():
                         if self.plugin.is_int(data) or self.plugin.is_float(data):
                             item(data)
-                            self.logger.debug('Item with item path %s set to %s.' % (item_path, data))
+                            self.logger.debug(
+                                "Plugin '%s': Item with item path %s set to %s.",
+                                self.plugin.get_fullname(),
+                                item_path,
+                                data,
+                            )
                         else:
                             return {'Error': 'Item with item path %s is type num, value is %s.' % (item_path, data)}
                     elif 'bool' in item.type():
                         if self.plugin.is_int(data):
                             if data == 0 or data == 1:
                                 item(data)
-                                self.logger.debug('Item with item path %s set to %s.' % (item_path, data))
+                                self.logger.debug(
+                                    "Plugin '%s': Item with item path %s set to %s.",
+                                    self.plugin.get_fullname(),
+                                    item_path,
+                                    data,
+                                )
                             else:
                                 return {
                                     'Error': 'Item with item path %s is type bool, only 0 and 1 are accepted as integers, '
@@ -450,14 +464,24 @@ class RESTWebServicesInterface(WebServiceInterface):
                             try:
                                 data = self.plugin.to_bool(data)
                                 item(data)
-                                self.logger.debug('Item with item path %s set to %s.' % (item_path, data))
+                                self.logger.debug(
+                                    "Plugin '%s': Item with item path %s set to %s.",
+                                    self.plugin.get_fullname(),
+                                    item_path,
+                                    data,
+                                )
                             except Exception:
                                 return {
                                     'Error': 'Item with item path %s is type bool, value is %s.' % (item_path, data)
                                 }
                     elif 'str' in item.type():
                         item(data)
-                        self.logger.debug('Item with item path %s set to %s.' % (item_path, data))
+                        self.logger.debug(
+                            "Plugin '%s': Item with item path %s set to %s.",
+                            self.plugin.get_fullname(),
+                            item_path,
+                            data,
+                        )
                     else:
                         return {
                             'Error': 'Only str, num and bool items are supported by the REST PUT interface. Item with item path %s is %s'
