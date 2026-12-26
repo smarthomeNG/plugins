@@ -62,6 +62,16 @@ dev1:
         type: num
         tasmota_topic: dev1
         tasmota_attr: power
+    watt_2:
+        type: num
+        tasmota_topic: dev1
+        tasmota_attr: power
+        tasmota_relay: 2
+    watt_3:
+        type: num
+        tasmota_topic: dev1
+        tasmota_attr: power
+        tasmota_relay: 3
     esp_temp:
         type: num
         tasmota_topic: dev1

@@ -162,6 +162,18 @@ jeder einzeln über seinen Namen aus der Tasmota-Meldung und den Schlüssel ansp
         tasmota_sml_device: DS18B20-2
         tasmota_sml_attr: temperature
 
+Devices mit mehreren Messkanälen (z. B. Shelly 2.5) melden Energiewerte als Liste, etwa ``"Power": [12, 30]``. Ein
+Item wählt seinen Kanal mit ``tasmota_relay``. Ohne das Attribut erhält es die ganze Liste, was nur zum Itemtyp
+``list`` passt. Werte, die das Device nur einmal meldet (z. B. die Spannung), bekommt jedes Item unverändert.
+
+.. code-block:: yaml
+
+    leistung_kanal_2:
+        type: num
+        tasmota_topic: SHELLY25_01
+        tasmota_attr: power
+        tasmota_relay: 2
+
 Bekannte tasmota-Attribute
 --------------------------
 

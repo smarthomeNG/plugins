@@ -908,6 +908,9 @@ Activate that function if needed, otherwise just remove the line to increase per
 		}
 
 		function formatValueWithUnit(value, unit) {
+			if (Array.isArray(value)) {
+				value = value.join(' / ');  // one value per channel
+			}
 			return value != null ? value + " " + unit : "-"; // Use != null to check for both null and undefined
 		  }
 	</script>

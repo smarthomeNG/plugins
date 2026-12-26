@@ -79,8 +79,8 @@ item_attributes:
         valid_min: 1
         valid_max: 4
         description:
-            de: "Nummer des zu schaltenden Relais im Tasmota Device"
-            en: "Number of the relay in Tasmota device to use for switching command"
+            de: "Nummer des zu schaltenden Relais im Tasmota Device; bei Energiewerten mehrkanaliger Devices die Nummer des Kanals"
+            en: "Number of the relay in Tasmota device to use for switching command; for energy values of multi-channel devices the number of the channel"
 
     tasmota_button:
         type: int

@@ -183,6 +183,29 @@ class TestRetainedTelemetry(MessageTestBase):
         self.assertIn('last_seen', self.tasmota.tasmota_devices['dev1'])
 
 
+class TestEnergyChannels(MessageTestBase):
+    def power(self, value) -> None:
+        """Pass the energy telemetry of dev1."""
+        self.tasmota.on_mqtt_message('tele/dev1/SENSOR', {'ENERGY': {'Power': value}}, 0, False)
+
+    def test_item_takes_the_channel_named_by_tasmota_relay(self):
+        self.power([12, 30])
+
+        self.assertEqual(30, self.value('dev1.watt_2'))
+
+    def test_item_without_the_channel_stays_unchanged(self):
+        with self.assertLogs('plugins.tasmota', 'WARNING') as log:
+            self.power([12, 30])
+
+        self.assertEqual((0, 0), (self.value('dev1.watt'), self.value('dev1.watt_3')))
+        self.assertIn('dev1.watt_3', ''.join(log.output))
+
+    def test_single_value_goes_to_every_item(self):
+        self.power(17)
+
+        self.assertEqual((17, 17), (self.value('dev1.watt'), self.value('dev1.watt_2')))
+
+
 class TestLights(MessageTestBase):
     def test_dimmer_and_white_0_are_set(self):
         for path in ('dev1.dimmer', 'dev1.white'):

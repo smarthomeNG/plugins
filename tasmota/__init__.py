@@ -1238,7 +1238,7 @@ class Tasmota(MqttPlugin):
         for key in self.ENERGY_SENSOR_KEYS:
             if key in energy:
                 self.tasmota_devices[device]['sensors']['ENERGY'][key.lower()] = energy[key]
-                self._set_item_value(device, self.ENERGY_SENSOR_KEYS[key], energy[key], function)
+                self._set_item_value(device, self.ENERGY_SENSOR_KEYS[key], energy[key], function, per_channel=True)
 
     @staticmethod
     def _env_sensor_type(sensor: str) -> str:
@@ -1777,7 +1777,9 @@ class Tasmota(MqttPlugin):
     #   Helper
     ############################################################
 
-    def _set_item_value(self, tasmota_topic: str, item_type: str, value, info_topic: str = '') -> None:
+    def _set_item_value(
+        self, tasmota_topic: str, item_type: str, value, info_topic: str = '', per_channel: bool = False
+    ) -> None:
         """
         Sets item value
 
@@ -1785,6 +1787,8 @@ class Tasmota(MqttPlugin):
         :param item_type:       item_type of item to be set
         :param value:           value to be set
         :param info_topic:      MQTT info_topic
+        :param per_channel:     a list holds one value per channel, of which an item takes the one named by its
+                                tasmota_relay
         """
 
         # create source of item value
@@ -1800,6 +1804,15 @@ class Tasmota(MqttPlugin):
 
         for item in item_list:
             item_value = value  # an rf key parameter applies to its own item only
+            relay = self.get_item_config(item).get('relay')
+            if per_channel and relay and isinstance(value, list):
+                channel = int(relay) if str(relay).isdigit() else 0
+                if not 1 <= channel <= len(value):
+                    self.logger.warning(
+                        f"Item '{item.property.path}': tasmota_relay={relay} names no channel of {value} provided by '{src}'."
+                    )
+                    continue
+                item_value = value[channel - 1]
             rf_action = self.get_item_config(item).get('rf_action')
             if rf_action is not None:
                 if rf_action == 'true':
