@@ -12,7 +12,7 @@ plugin:
 #    documentation: http://smarthomeng.de/user/plugins/mqtt2/user_doc.html
     support: https://knx-user-forum.de/forum/supportforen/smarthome-py/1451853-support-thread-für-das-shelly-plugin
 
-    version: 2.2.0                 # Plugin version
+    version: 2.2.1                 # Plugin version
     sh_minversion: '2.0.0'               # minimum shNG version to use this plugin
 #    sh_maxversion:                 # maximum shNG version to use this plugin (leave empty if latest)
     multi_instance: True           # plugin supports multi instance
@@ -67,6 +67,7 @@ item_attributes:
             - shellyht
             - shellydw2
             - shellyflood
+            - shellyplussmoke
         description:
             de: "Nur für Gen1 Devices: Typ des Shelly Devices (z.B. Shellyplug, Shellyplug-s, Shelly1/pm, Shelly2, Shelly2.5, Shelly4Pro)"
             en: "For Gen1 devices only: Type of Shelly device (e.g. Shellyplug, Shellyplug-s. Shelly1/pm, Shelly2, Shelly2.5, Shelly4Pro)"
@@ -437,6 +438,23 @@ item_structs:
             type: bool
             shelly_id: ..:.
             shelly_attr: online
+
+    shellyplussmoke:
+        name: WLAN Brandmelder
+        type: bool
+        shelly_type: shellyplussmoke
+        shelly_attr: smoke
+
+        online:
+            type: bool
+            shelly_id: ..:.
+            shelly_type: ..:.
+            shelly_attr: online
+        battery:
+            type: num
+            shelly_id: ..:.
+            shelly_type: ..:.
+            shelly_attr: battery
 
 plugin_functions: NONE
     # Definition of plugin functions defined by this plugin (enter 'plugin_functions: NONE', if section should be empty)

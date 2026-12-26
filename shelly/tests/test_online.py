@@ -80,5 +80,16 @@ class TestStartupUpdates(ShellyTestBase):
                 self.assertEqual(plugin.shelly_devices[shelly_id], {'online': online})
                 self.assertEqual(
                     publish.call_args_list,
-                    [mock.call('shellies/command', 'announce'), mock.call('shellies/command', 'announce')],
+                    [
+                        mock.call(f'shellies/gen2/{shelly_id}/command', 'announce'),
+                        mock.call('shellies/command', 'announce'),
+                    ],
                 )
+
+    def test_gen2_announce_topic_is_subscribed(self):
+        plugin = self.plugin()
+        subscriptions = plugin._subscribed_topics['shellies/gen2/+/announce']
+
+        self.assertTrue(
+            any(subscription['callback'] == plugin.on_mqtt_announce for subscription in subscriptions.values())
+        )
