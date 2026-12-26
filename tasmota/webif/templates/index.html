@@ -101,7 +101,7 @@ Activate that function if needed, otherwise just remove the line to increase per
 				// Update Tasmota Devices
 				UpdateTable_Device(objResponse[dataSet]);
 				// Update headtable
-				shngUpdateText_NEW('tasmota_count', Object.keys(objResponse['device_values']).length, null, 5);
+				shngUpdateText_NEW('tasmota_count', Object.keys(objResponse[dataSet]).length, null, 5);
 			}
 			else if (dataSet === 'zigbee_info') {
 				var objResponse = JSON.parse(response);

@@ -2,6 +2,9 @@
 The buttons of the web interface.
 """
 
+import json
+import re
+from pathlib import Path
 from unittest import mock
 
 from plugins.tasmota.webif import WebInterface
@@ -44,3 +47,21 @@ class TestButtons(TasmotaTestBase):
         self.web.index()
 
         self.published.assert_not_called()
+
+
+class TestPageData(TestButtons.__base__):
+    def test_page_reads_only_data_of_the_response(self):
+        plugin = self.plugin()
+        web = WebInterface.__new__(WebInterface)
+        web.plugin = plugin
+        web.logger = plugin.logger
+        page = Path(__file__).parent.parent / 'webif' / 'templates' / 'index.html'
+        handler = page.read_text(encoding='utf-8').split('function handleUpdatedData')[1].split('</script>')[0]
+
+        for branch in handler.split("dataSet === '")[1:]:
+            data_set = branch.split("'")[0]
+            with self.subTest(data_set=data_set):
+                with mock.patch.object(plugin, 'get_broker_info'), mock.patch.object(plugin, 'broker_uptime'):
+                    response = json.loads(web.get_data_html(dataSet=data_set))
+                for key in re.findall(r"objResponse\['(\w+)'\]", branch):
+                    self.assertIn(key, response)
