@@ -153,6 +153,7 @@ Zugriffen, die im Folgenden beschrieben werden.
             Zeichenketten oder Boolesche Werte als Zeichenkettendarstellung müssen in doppelte Hochkommata eingeschlossen werden "...".
 
             Es muss sichergestellt sein, das im **HTTP HEADER** der ``Content-Type: application/json`` gesetzt ist.
+            Bei Erfolg ist die Antwort ``null`` (JSON); bei einem ungültigen Item oder Wert wird ein Fehlerobjekt zurückgegeben.
 
             ``http://\<SmartHomeNG IP\>:\<http_modul_services_port\>/rest/items/\<item_pfad\>``
 
@@ -161,6 +162,7 @@ Zugriffen, die im Folgenden beschrieben werden.
          .. tab-item:: Itemwert ändern (HTTP POST)
 
             Ein HTTP POST Request an die URL setzt den Wert eines Items genauso, wie beim HTTP PUT. Dabei werden nur Items der Typen String, Numerisch und Boolean.
+            Bei Erfolg ist die Antwort ``null`` (JSON); bei einem ungültigen Item oder Wert wird ein Fehlerobjekt zurückgegeben.
             Der HTTP POST Request legt derzeit noch keine neuen Items an, wie man das bei REST eigentlich erwarten würde.
             Für boolsche Werte können Ganzzahlwerte  0 und 1 benutzt werden oder aber auch "yes", "no", "y", "n", "true" für **Wahr** oder
             "false", "t", "f", "on", "off" für **Falsch** genutzt werden.

@@ -51,7 +51,7 @@ plugin_translations:
     'Itemwert und je nach Modus Metadaten.': {'de': '=', 'en': 'Item value and, depending on mode, metadata.', 'fr': "Valeur de l'item et métadonnées selon le mode."}
     'Wert eines Items setzen': {'de': '=', 'en': 'Set an item value', 'fr': "Définir la valeur d'un item"}
     'JSON-Body mit dem neuen Wert (String, Zahl oder Boolean).': {'de': '=', 'en': 'JSON body containing the new value (string, number or boolean).', 'fr': 'Corps JSON contenant la nouvelle valeur (chaîne, nombre ou booléen).'}
-    'Aktualisierter Itemwert.': {'de': '=', 'en': 'Updated item value.', 'fr': "Valeur actualisée de l'item."}
+    'Bei Erfolg JSON null; bei ungültigem Item oder Wert ein Fehlerobjekt.': {'de': '=', 'en': 'JSON null on success; an error object for an invalid item or value.', 'fr': "JSON null en cas de succès ; un objet d'erreur si l'item ou la valeur est invalide."}
     'item_path: Vollständiger Item-Pfad; value: neuer Wert.': {'de': '=', 'en': 'item_path: full item path; value: new value.', 'fr': "item_path : chemin complet de l'item ; value : nouvelle valeur."}
     'Erfolgs- oder Fehlermeldung.': {'de': '=', 'en': 'Success or error message.', 'fr': "Message de réussite ou d'erreur."}
     'Item-Sets auflisten': {'de': '=', 'en': 'List item sets', 'fr': "Lister les ensembles d'items"}

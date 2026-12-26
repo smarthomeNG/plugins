@@ -235,10 +235,14 @@ def test_rest_item_services_remain_available_through_cherrypy(service):
     assert request(app, '/items/temperature', mode='val') == {'path': 'temperature', 'value': 21}
     assert request(app, '/itemsets') == ['sensors']
     assert request(app, '/itemset/sensors', mode='val') == {'temperature': 21}
-    request(app, '/items/temperature', method='PUT', json_body=23)
+    assert request(app, '/items/temperature', method='PUT', json_body=23) is None
     assert item() == 23
     assert request(app, '/items/temperature', mode='val') == {'path': 'temperature', 'value': 23}
-    request(app, '/items/temperature', method='POST', json_body=24)
+    assert request(app, '/items/temperature', method='POST', json_body=24) is None
+    assert item() == 24
+    assert request(app, '/items/temperature', method='PUT', json_body='invalid') == {
+        'Error': 'Item with item path temperature is type num, value is invalid.'
+    }
     assert item() == 24
 
 

@@ -122,6 +122,7 @@ def test_webif_renders_collapsible_tryout_for_rest_and_simple_endpoints(monkeypa
         ('GET', '/itemsets'),
         ('GET', '/itemset/{set_id}'),
     }
+    assert html.count('Bei Erfolg JSON null; bei ungültigem Item oder Wert ein Fehlerobjekt.') == 2
     assert 'id="rest-service-password"' not in html
     plugin._use_service_auth = True
     assert 'id="rest-service-password"' in interface.index()
