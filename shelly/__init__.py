@@ -40,7 +40,7 @@ class Shelly(MqttPlugin):
     the update functions for the items
     """
 
-    PLUGIN_VERSION = '2.2.0'
+    PLUGIN_VERSION = '2.2.1'
 
     def __init__(self, sh):
         """
@@ -79,6 +79,7 @@ class Shelly(MqttPlugin):
 
         # add subscription to get Gen 1 device announces (gets Gen2 announces, if device is configured correctly)
         self.add_subscription('shellies/announce', 'dict', callback=self.on_mqtt_announce)
+        self.add_subscription('shellies/gen2/+/announce', 'dict', callback=self.on_mqtt_announce)
         # not all Gen1 devices answer to 'shellies/announce', so we need another subscription 'shellies/<shelly_id>/announce'
         self.add_subscription('shellies/+/announce', 'dict', callback=self.on_mqtt_announce)
 
@@ -709,7 +710,10 @@ class Shelly(MqttPlugin):
                     f'on_mqtt_online: topic {topic} = {payload}, qos={qos} -> not yet discovered shelly_id={shelly_id}'
                 )
                 # Gen1 & Gen2 API call for announce data
-                self.publish_topic('shellies/command', 'announce')
+                if topic_split[1] == 'gen2':
+                    self.publish_topic(f'shellies/gen2/{shelly_id}/command', 'announce')
+                else:
+                    self.publish_topic('shellies/command', 'announce')
                 return
 
             self.logger.dbghigh(f'on_mqtt_online: topic {topic} = {payload}, qos={qos} -> shelly_id={shelly_id}')
