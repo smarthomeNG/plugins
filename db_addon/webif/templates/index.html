@@ -301,26 +301,30 @@
 			<td class="py-1" width="150px"><strong>{{ _('Startup Delay') }}</strong></td>
 			<td class="py-1">{{ (p.startup_run_delay) }}s</td>
 		</tr>
-		{% set first = True %}
-        {% if p._db %}
-            {% for key, value in p._db._params.items() %}
-                {% if loop.index % 4 == 0 %}
-                    <tr>
-                    {% endif %}
-                        {# pymysql takes passwd or password, psycopg password; a dsn may contain it #}
-                        {% if key|lower not in ["passwd", "password", "dsn"] %}
-                            <td class="py-1"><strong>{{ key }}</strong></td><td class="py-1">{{ value }}</td>
-                        {% else %}
-                            <td class="py-1"><strong>{{ key }}</strong></td><td class="py-1">{{ '*' * (value|string|length) }}</td>
-                        {% endif %}
-                        {% if loop.index % 3 > 0 and loop.last %}
-                            <td class="py-1" colspan="{{ loop.index % 3 }}"></td>
-                        {% endif %}
-                    {% if loop.index % 4 == 0 and not first %}
-                    </tr>
-                {% endif %}
-            {% endfor %}
-        {% endif %}
+		{# connection parameters, three per row; read and write timeout in the 2nd and 3rd column of a row of their own #}
+		{% if p._db %}
+			{% set params = p._db._params %}
+			{% set timeouts = ['read_timeout', 'write_timeout'] %}
+			{% set rows = params|reject('in', timeouts)|batch(3)|list %}
+			{% if timeouts|select('in', params)|list %}
+				{% set rows = rows + [[none] + timeouts] %}
+			{% endif %}
+			{% for row in rows %}
+				<tr>
+					{% for column in range(3) %}
+						{% set key = row[column] if column < row|length and row[column] in params else none %}
+						{# pymysql takes passwd or password, psycopg password; a dsn may contain it #}
+						{% if key is none %}
+							<td class="py-1"></td><td class="py-1"></td>
+						{% elif key|lower in ["passwd", "password", "dsn"] %}
+							<td class="py-1"><strong>{{ key }}</strong></td><td class="py-1">{{ '*' * (params[key]|string|length) }}</td>
+						{% else %}
+							<td class="py-1"><strong>{{ key }}</strong></td><td class="py-1">{{ params[key] }}</td>
+						{% endif %}
+					{% endfor %}
+				</tr>
+			{% endfor %}
+		{% endif %}
         <tr>
             <td class="py-1"><strong>{{ _('Item in Berechnung') }}</strong></td>
             <td class="py-1 active_item truncate" id="active_queue_item">{{ p.active_queue_item }}</td>

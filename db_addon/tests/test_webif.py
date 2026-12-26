@@ -86,6 +86,29 @@ class TestWebInterface(unittest.TestCase):
         self.assertIn('dbhost', page)
         self.assertNotIn('secret', page)
 
+    def header_rows(self, *parameters):
+        """Names in the three columns of each row of the header table for a connection with *parameters*."""
+        self.plugin._db._params = dict.fromkeys(parameters, 60)
+        table = self.webif.index().split('</table>')[0]
+        rows = []
+        for row in re.findall(r'<tr>(.*?)</tr>', table, re.DOTALL):
+            names = re.findall(r'<td[^>]*>(.*?)</td>', row, re.DOTALL)[0::2]
+            rows.append([re.sub(r'<.*?>', '', name).strip() for name in names])
+        return rows[1:-1]  # without the rows before and after the connection
+
+    def test_connection_parameters_stand_three_per_row_and_the_timeouts_apart(self):
+        # in the order pymysql's parameters get through lib.db
+        rows = self.header_rows(
+            'host', 'user', 'passwd', 'db', 'port', 'connect_timeout', 'read_timeout', 'write_timeout'
+        )
+
+        self.assertEqual(
+            [['host', 'user', 'passwd'], ['db', 'port', 'connect_timeout'], ['', 'read_timeout', 'write_timeout']], rows
+        )
+
+    def test_a_connection_without_timeouts_has_no_row_for_them(self):
+        self.assertEqual([['database', 'check_same_thread', '']], self.header_rows('database', 'check_same_thread'))
+
     def test_the_length_of_the_queue_is_shown(self):
         self.assertRegex(self.webif.index(), r'id="queue_length">\s*3 ')
 
