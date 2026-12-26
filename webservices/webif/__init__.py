@@ -7,6 +7,7 @@ from lib.utils import Utils
 
 
 _ITEM_PATH = '/items/{item_path}'
+_ITEM_WRITE_SUMMARY = 'Wert eines Items setzen'
 
 
 REST_API_ENDPOINTS = (
@@ -30,7 +31,7 @@ REST_API_ENDPOINTS = (
     {
         'method': 'PUT',
         'path': _ITEM_PATH,
-        'summary': 'Wert eines Items setzen',
+        'summary': _ITEM_WRITE_SUMMARY,
         'request': 'JSON-Body mit dem neuen Wert (String, Zahl oder Boolean).',
         'response': 'Bei Erfolg JSON null; bei ungültigem Item oder Wert ein Fehlerobjekt.',
         'path_params': ('item_path',),
@@ -39,7 +40,7 @@ REST_API_ENDPOINTS = (
     {
         'method': 'POST',
         'path': _ITEM_PATH,
-        'summary': 'Wert eines Items setzen',
+        'summary': _ITEM_WRITE_SUMMARY,
         'request': 'JSON-Body mit dem neuen Wert (String, Zahl oder Boolean).',
         'response': 'Bei Erfolg JSON null; bei ungültigem Item oder Wert ein Fehlerobjekt.',
         'path_params': ('item_path',),
@@ -84,7 +85,7 @@ SIMPLE_API_ENDPOINTS = (
     {
         'method': 'GET',
         'path': '/items/{item_path}/{value}',
-        'summary': 'Wert eines Items setzen',
+        'summary': _ITEM_WRITE_SUMMARY,
         'request': 'item_path: Vollständiger Item-Pfad; value: neuer Wert.',
         'response': 'Erfolgs- oder Fehlermeldung.',
         'path_params': ('item_path', 'value'),

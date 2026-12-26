@@ -24,6 +24,7 @@ def test_init_requires_item_manager(monkeypatch, caplog):
     assert plugin._init_complete is False
     assert not registered
     assert 'item manager is not available' in caplog.text
+    assert "Plugin 'webservices': Cannot initialize webservices" in caplog.text
 
     items = SimpleNamespace()
     monkeypatch.setattr(webservices.Items, 'get_instance', staticmethod(lambda: items))
@@ -106,7 +107,8 @@ def test_webif_renders_collapsible_tryout_for_rest_and_simple_endpoints(monkeypa
     assert '3:REST:Simple Webservice:Item-Sets' in html
     assert parser.forms
     assert all(len(details) == 2 and not any(details) for _, details in parser.forms)
-    assert len(parser.outputs) == len(parser.forms) and all(parser.outputs)
+    assert len(parser.outputs) == len(parser.forms)
+    assert all(parser.outputs)
     assert all({'api-tryout-curl', 'api-tryout-result'} <= boxes for boxes in parser.boxes)
     assert parser.messages is not None
     assert parser.messages['data-missing'] == translated_message
