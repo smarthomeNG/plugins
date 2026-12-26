@@ -56,6 +56,15 @@ class TestZigbeeDeviceCommands(CommandTestBase):
         self.assertEqual([], self.change('dev1.zb_forget', 'Fenster_99'))
 
 
+class TestDimmer(CommandTestBase):
+    def test_value_is_sent_within_its_range(self):
+        for value, sent in ((70.0, 70), (150, 100), (-5, 0)):
+            with self.subTest(value=value):
+                self.published.reset_mock()
+
+                self.assertEqual([('cmnd/dev1/Dimmer', sent)], self.change('dev1.brightness', value))
+
+
 class TestNumbers(CommandTestBase):
     def test_float_value_is_sent_as_int(self):
         self.assertEqual([('cmnd/dev1/CT', 300)], self.change('dev1.ct', 300.0))

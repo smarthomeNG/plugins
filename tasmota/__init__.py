@@ -57,7 +57,19 @@ class Tasmota(MqttPlugin):
     ZIGBEE_BRIDGE_IDENTIFIER = ('zigbee_bridge', 'zb-gw03')  # typical friendly names of zigbee bridges
 
     TASMOTA_ATTR_R_W = frozenset(
-        {'relay', 'hsb', 'white', 'ct', 'rf_send', 'rf_key_send', 'zb_permit_join', 'zb_forget', 'zb_ping', 'rf_key'}
+        {
+            'relay',
+            'hsb',
+            'white',
+            'ct',
+            'dimmer',
+            'rf_send',
+            'rf_key_send',
+            'zb_permit_join',
+            'zb_forget',
+            'zb_ping',
+            'rf_key',
+        }
     )
 
     TASMOTA_ZB_ATTR_R_W = frozenset({'power', 'hue', 'sat', 'ct', 'dimmer', 'ct_k'})
@@ -353,6 +365,7 @@ class Tasmota(MqttPlugin):
                     'relay': ('Power', bool, ['OFF', 'ON'], None, None),
                     'hsb': ('HsbColor', list, None, None, None),
                     'white': ('White', int, None, 0, 120),
+                    'dimmer': ('Dimmer', int, None, 0, 100),
                     'ct': ('CT', int, None, 153, 500),
                     'rf_send': ('Backlog', dict, None, None, None),
                     'rf_key_send': ('RfKey', int, None, 1, 16),
