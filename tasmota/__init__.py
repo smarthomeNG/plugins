@@ -685,14 +685,14 @@ class Tasmota(MqttPlugin):
 
             try:
                 (topic_type, tasmota_topic, info_topic) = topic.split('/')
-                self.logger.info(
+                self.logger.debug(
                     f'topic_type={topic_type}, tasmota_topic={tasmota_topic}, info_topic={info_topic}, payload={payload}'
                 )
             except ValueError:
                 self.logger.error(f'received topic {topic} is not in correct format.')
                 return
 
-            self.logger.info(f'Received LWT Message for {tasmota_topic} with value={payload} and retain={retain}')
+            self.logger.debug(f'Received LWT Message for {tasmota_topic} with value={payload} and retain={retain}')
             if payload:
                 if tasmota_topic not in self.tasmota_devices:
                     self.logger.debug('New online device based on LWT Message discovered.')
@@ -772,7 +772,7 @@ class Tasmota(MqttPlugin):
 
             try:
                 (topic_type, tasmota_topic, info_topic) = topic.split('/')
-                self.logger.info(
+                self.logger.debug(
                     f'topic_type={topic_type}, tasmota_topic={tasmota_topic}, info_topic={info_topic}, payload={payload}'
                 )
             except ValueError:
@@ -783,7 +783,7 @@ class Tasmota(MqttPlugin):
                 self.logger.debug('Payload not of type dict. Message will be discarded.')
                 return
 
-            self.logger.info(f'Received Status0 Message for {tasmota_topic} with value={payload} and retain={retain}')
+            self.logger.debug(f'Received Status0 Message for {tasmota_topic} with value={payload} and retain={retain}')
 
             # learn an unknown device; its data comes from this message
             if tasmota_topic not in self.tasmota_devices:
@@ -869,7 +869,7 @@ class Tasmota(MqttPlugin):
 
             # Handling of UptimeSec
             if 'UptimeSec' in status_sts:
-                self.logger.info('Received Message contains UptimeSec information.')
+                self.logger.debug('Received Message contains UptimeSec information.')
                 self._handle_uptime_sec(tasmota_topic, status_sts['UptimeSec'])
 
         except Exception as e:
@@ -893,7 +893,7 @@ class Tasmota(MqttPlugin):
 
             try:
                 (topic_type, tasmota_topic, info_topic) = topic.split('/')
-                self.logger.info(
+                self.logger.debug(
                     f'topic_type={topic_type}, tasmota_topic={tasmota_topic}, info_topic={info_topic}, payload={payload}'
                 )
             except ValueError:
@@ -956,7 +956,7 @@ class Tasmota(MqttPlugin):
 
             try:
                 (topic_type, tasmota_topic, info_topic) = topic.split('/')
-                self.logger.info(
+                self.logger.debug(
                     f'topic_type={topic_type}, tasmota_topic={tasmota_topic}, info_topic={info_topic}, payload={payload}'
                 )
             except ValueError:
@@ -975,67 +975,67 @@ class Tasmota(MqttPlugin):
             if info_topic in ['STATE', 'RESULT']:
                 # Handling of TelePeriod
                 if 'TelePeriod' in payload:
-                    self.logger.info('Received Message decoded as teleperiod message.')
+                    self.logger.debug('Received Message decoded as teleperiod message.')
                     self._handle_teleperiod(tasmota_topic, payload['TelePeriod'])
 
                 # Handling of Module
                 elif 'Module' in payload:
-                    self.logger.info('Received Message decoded as Module message.')
+                    self.logger.debug('Received Message decoded as Module message.')
                     self._handle_module(tasmota_topic, payload['Module'])
 
                 # Handling of Light messages
                 elif any([i in payload for i in self.LIGHT_MSG]):
-                    self.logger.info('Received Message decoded as light message.')
+                    self.logger.debug('Received Message decoded as light message.')
                     self._handle_lights(tasmota_topic, info_topic, payload)
 
                 # Handling of Power messages
                 elif any(item.startswith('POWER') for item in payload.keys()):
-                    self.logger.info('Received Message decoded as power message.')
+                    self.logger.debug('Received Message decoded as power message.')
                     self._handle_power(tasmota_topic, info_topic, payload)
 
                 # Handling of RF messages payload={'Time': '2022-11-21T11:22:55', 'RfReceived': {'Sync': 10120, 'Low': 330, 'High': 980, 'Data': '3602B8', 'RfKey': 'None'}}
                 elif 'RfReceived' in payload:
-                    self.logger.info('Received Message decoded as RF message.')
+                    self.logger.debug('Received Message decoded as RF message.')
                     self._handle_rf(tasmota_topic, info_topic, payload['RfReceived'])
 
                 # Handling of Setting messages
                 elif next(iter(payload)).startswith('SetOption'):
                     # elif any(item.startswith("SetOption") for item in payload.keys()):
-                    self.logger.info('Received Message decoded as Tasmota Setting message.')
+                    self.logger.debug('Received Message decoded as Tasmota Setting message.')
                     self._handle_setting(tasmota_topic, payload)
 
                 # Handling of Zigbee Bridge Config messages
                 elif 'ZbConfig' in payload:
-                    self.logger.info('Received Message decoded as Zigbee Config message.')
+                    self.logger.debug('Received Message decoded as Zigbee Config message.')
                     self._handle_zbconfig(tasmota_topic, payload['ZbConfig'])
 
                 # Handling of Zigbee Bridge Status messages
                 elif any(item.startswith('ZbStatus') for item in payload.keys()):
-                    self.logger.info('Received Message decoded as Zigbee ZbStatus message.')
+                    self.logger.debug('Received Message decoded as Zigbee ZbStatus message.')
                     self._handle_zbstatus(tasmota_topic, payload)
 
                 # Handling of Wi-Fi
                 if 'Wifi' in payload:
-                    self.logger.info('Received Message contains Wifi information.')
+                    self.logger.debug('Received Message contains Wifi information.')
                     self._handle_wifi(tasmota_topic, payload['Wifi'])
 
                 # Handling of Uptime
                 if 'Uptime' in payload:
-                    self.logger.info('Received Message contains Uptime information.')
+                    self.logger.debug('Received Message contains Uptime information.')
                     self._handle_uptime(tasmota_topic, payload['Uptime'])
 
                 # Handling of UptimeSec
                 if 'UptimeSec' in payload:
-                    self.logger.info('Received Message contains UptimeSec information.')
+                    self.logger.debug('Received Message contains UptimeSec information.')
                     self._handle_uptime_sec(tasmota_topic, payload['UptimeSec'])
 
                 # Handling of Button messages
                 if any(item.startswith('Button') for item in payload.keys()):
-                    self.logger.info('Received Message decoded as button message.')
+                    self.logger.debug('Received Message decoded as button message.')
                     self._handle_button(tasmota_topic, info_topic, payload)
 
             elif info_topic == 'SENSOR':
-                self.logger.info('Received Message contains sensor information.')
+                self.logger.debug('Received Message contains sensor information.')
                 self._handle_sensor(tasmota_topic, info_topic, payload)
 
             else:
@@ -1068,7 +1068,7 @@ class Tasmota(MqttPlugin):
 
             try:
                 (topic_type, tasmota_topic, info_topic) = topic.split('/')
-                self.logger.info(
+                self.logger.debug(
                     f'topic_type={topic_type}, tasmota_topic={tasmota_topic}, info_topic={info_topic}, payload={payload}'
                 )
             except ValueError:
@@ -1104,12 +1104,12 @@ class Tasmota(MqttPlugin):
         """
         # Handling of Zigbee Device Messages
         if 'ZbReceived' in payload:
-            self.logger.info('Received Message decoded as Zigbee Sensor message.')
+            self.logger.debug('Received Message decoded as Zigbee Sensor message.')
             self._handle_sensor_zigbee(device, function, payload['ZbReceived'])
 
         # Handling of Energy Sensors
         elif 'ENERGY' in payload:
-            self.logger.info('Received Message decoded as Energy Sensor message.')
+            self.logger.debug('Received Message decoded as Energy Sensor message.')
             self._handle_sensor_energy(device, function, payload['ENERGY'])
 
         # Handling of Environmental Sensors
@@ -1118,12 +1118,12 @@ class Tasmota(MqttPlugin):
 
         # Handling of Analog Sensors
         elif 'ANALOG' in payload:
-            self.logger.info('Received Message decoded as ANALOG Sensor message.')
+            self.logger.debug('Received Message decoded as ANALOG Sensor message.')
             self._handle_sensor_analog(device, function, payload['ANALOG'])
 
         # Handling of Sensors of ESP32
         elif 'ESP32' in payload:
-            self.logger.info('Received Message decoded as ESP32 Sensor message.')
+            self.logger.debug('Received Message decoded as ESP32 Sensor message.')
             self._handle_sensor_esp32(device, function, payload['ESP32'])
 
         # Handling of any other Sensor e.g. all SML devices
@@ -1131,7 +1131,7 @@ class Tasmota(MqttPlugin):
             if len(payload) == 2 and isinstance(
                 payload[list(payload.keys())[1]], dict
             ):  # wenn payload 2 Einträge und der zweite Eintrag vom Typ dict
-                self.logger.info('Received Message decoded as other Sensor message (e.g. smartmeter).')
+                self.logger.debug('Received Message decoded as other Sensor message (e.g. smartmeter).')
                 sensor = list(payload.keys())[1]
                 self._handle_sensor_other(device, sensor, function, payload[sensor])
 
@@ -1411,7 +1411,7 @@ class Tasmota(MqttPlugin):
 
         # payload = {'Sync': 10120, 'Low': 330, 'High': 980, 'Data': '3602B8', 'RfKey': 'None'}
 
-        self.logger.info('Received Message decoded as RF message.')
+        self.logger.debug('Received Message decoded as RF message.')
         self.tasmota_devices[device]['rf']['rf_received'] = payload
         self._set_item_value(device, 'rf_recv', payload['Data'], function)
 
@@ -1441,7 +1441,7 @@ class Tasmota(MqttPlugin):
 
         zbstatus1 = payload.get('ZbStatus1')
         if zbstatus1:
-            self.logger.info(f'Received Message decoded as Zigbee ZbStatus1 message for device {device}.')
+            self.logger.debug(f'Received Message decoded as Zigbee ZbStatus1 message for device {device}.')
             self._handle_zbstatus1(device, zbstatus1)
 
         zbstatus23 = payload.get('ZbStatus2')
@@ -1449,7 +1449,7 @@ class Tasmota(MqttPlugin):
             zbstatus23 = payload.get('ZbStatus3')
 
         if zbstatus23:
-            self.logger.info(f'Received Message decoded as Zigbee ZbStatus2 or ZbStatus3 message for device {device}.')
+            self.logger.debug(f'Received Message decoded as Zigbee ZbStatus2 or ZbStatus3 message for device {device}.')
             self._handle_zbstatus23(device, zbstatus23)
 
     def _handle_zbstatus1(self, device: str, zbstatus1: list) -> None:
@@ -1775,7 +1775,7 @@ class Tasmota(MqttPlugin):
                     continue
 
             # set item value
-            self.logger.info(
+            self.logger.debug(
                 f"Item '{item.property.path}' via item_type '{item_type}' set to value '{item_value}' provided by '{src}'."
             )
             try:
