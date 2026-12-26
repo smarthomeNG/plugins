@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
 # vim: set encoding=utf-8 tabstop=4 softtabstop=4 shiftwidth=4 expandtab
-"""Startup warning when native retention of the database plugin drops raw data db_addon needs."""
+"""Warnings when native retention of the database plugin drops raw data db_addon needs."""
 
+import datetime
 import unittest
+from unittest import mock
 
-from plugins.db_addon.retention import DbAddonFunction, native_retention_warning
+from plugins.database.tests.base import TestDatabaseBase
+from plugins.db_addon.retention import DbAddonFunction, native_retention_warning, reads_dropped_raw_data
+from plugins.db_addon.tests.base import addon_for, get_item
+
+DAY_MS = 86_400_000
 
 
 class TestNativeRetentionWarning(unittest.TestCase):
@@ -36,6 +42,66 @@ class TestNativeRetentionWarning(unittest.TestCase):
     def test_silent_without_meter_reading_functions(self):
         functions = [DbAddonFunction('aussen.serie_minmax_tag_max_30d', 'serie', 'minmax', False)]
         self.assertIsNone(native_retention_warning(True, functions))
+
+
+class TestReadsDroppedRawData(unittest.TestCase):
+    def reads(self, func, start, end, oldest_raw: int | None = 30, oldest_aggregate: int | None = 10):
+        """With days as times; the aggregate has daily buckets."""
+        oldest_raw, oldest_aggregate = (None if day is None else day * DAY_MS for day in (oldest_raw, oldest_aggregate))
+        return reads_dropped_raw_data(func, start * DAY_MS, end * DAY_MS, oldest_raw, oldest_aggregate, DAY_MS)
+
+    def test_period_beginning_before_the_raw_data(self):
+        self.assertTrue(self.reads('max', 20, 40))
+        self.assertTrue(self.reads('entries', 20, 25))
+
+    def test_period_within_the_raw_data(self):
+        self.assertFalse(self.reads('max', 30, 40))
+
+    def test_latest_reading_needs_the_end_of_the_period_only(self):
+        self.assertFalse(self.reads('last_before', 20, 40))
+        self.assertTrue(self.reads('last', 20, 25))
+
+    def test_nothing_dropped(self):
+        # the first bucket begins before the first entry it holds
+        self.assertFalse(self.reads('max', 5, 40, oldest_raw=10))
+        self.assertFalse(self.reads('max', 5, 40, oldest_aggregate=None))
+
+    def test_no_raw_data_left(self):
+        self.assertTrue(self.reads('max', 20, 40, oldest_raw=None))
+
+
+class TestDroppedRawDataWarning(TestDatabaseBase):
+    """The aggregate of the database plugin is simulated, there is none on SQLite."""
+
+    def setUp(self):
+        database = self.plugin()
+        self.addon = addon_for(self, database)
+        self.item = get_item(self, 'main.num')
+        today = datetime.datetime.combine(self.addon.shtime.today(), datetime.time(12))
+        noon = self.addon._datetime_to_timestamp(today)
+        self.create_log(database, 'main.num', [(noon - age * 86400, None, age) for age in (3, 2, 1)])
+        for target, attribute, value in (
+            (database, '_native_cagg_view', 'log_cagg_86400s'),
+            (database, '_native_cagg_oldest', (noon - 20 * 86400) * 1000),
+            (database._maxage, 'interval_seconds_for', 86400),
+        ):
+            patcher = mock.patch.object(target, attribute, return_value=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def maximum(self, start):
+        return self.addon._query_item(func='max', database_item=self.item, timeframe='day', start=start, end=0)
+
+    def test_computes_from_the_raw_data_left_and_warns_once(self):
+        with self.assertLogs(self.addon.logger, 'WARNING') as logs:
+            self.assertEqual(3, self.maximum(10)[0][1])
+            self.maximum(10)
+        self.assertEqual(1, len(logs.output))
+        self.assertIn('item=main.num', logs.output[0])
+
+    def test_silent_for_a_period_within_the_raw_data(self):
+        with self.assertNoLogs(self.addon.logger, 'WARNING'):
+            self.maximum(2)
 
 
 if __name__ == '__main__':

@@ -113,6 +113,11 @@ Hinweise
    `db_addon_ignore_value`) - solche Items liefern für Zeiträume ohne Rohdaten keine Werte. Ist die native Aufbewahrung
    konfiguriert oder in der Datenbank aktiv und gibt es solche Items, schreibt das Plugin beim Start eine Warnung ins Log.
 
+ - Alle übrigen Abfragen, z. B. Temperatursummen, Wertelisten, gruppierte Abfragen und solche mit Ignorier-Wert, lesen
+   nur Rohdaten. Reicht ein Zeitraum weiter zurück als die Rohdaten, die TimescaleDB noch aufbewahrt, wird das Ergebnis
+   aus den verbliebenen Daten berechnet und ist unvollständig. Das Plugin schreibt dann je Datenbank-Item höchstens
+   einmal am Tag eine Warnung ins Log.
+
 
 mysql Datenbank
 ---------------
