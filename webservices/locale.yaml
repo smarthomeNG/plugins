@@ -1,14 +1,85 @@
 plugin_translations:
     # Translations for the plugin specially for the web interface
-    'Modus':                           {'de': '=', 'en': 'Mode'}
-    'Alle Items':                      {'de': '=', 'en': 'All items'}
-    'Nur in Sets definierte Items':    {'de': '=', 'en': 'Only items defined in sets'}
-    'Alle zugreifbaren Items':         {'de': '=', 'en': 'All Accessible Items'}
+    'Modus':                           {'de': '=', 'en': 'Mode', 'fr': 'Mode'}
+    'Alle Items':                      {'de': '=', 'en': 'All items', 'fr': 'Tous les items'}
+    'Nur in Sets definierte Items':    {'de': '=', 'en': 'Only items defined in sets', 'fr': 'Uniquement les items des ensembles'}
+    'Alle zugreifbaren Items':         {'de': '=', 'en': 'All accessible items', 'fr': 'Tous les items accessibles'}
 
     # Alternative format for translations of longer texts:
     'Die folgenden Items und Sets können über die REST und die Simple WebService API gelesen und (bei str, num und bool Items) verändert werden':
         'de': '='
         'en': 'The following items and sets can be read through the REST and the Simple WebService API. Values of str, num, and bool items can also be changed.'
+        'fr': "Les items et ensembles suivants peuvent être lus via les API REST et Simple WebService. Les valeurs des items str, num et bool peuvent aussi être modifiées."
     'Tipp: Durch Anhängen des Parameters "?mode=val|full" kann erzwungen werden, dass das Item / Itemset mit vollen oder einfachen Daten zurückgeliefert wird. Ansonsten greift die Konfiguration im Item via webservices_data.':
         'de': '='
         'en': 'Hint: By adding the parameter "?mode=val|full" to the URL, it can be enforced that the Item / Itemset is returned with full / simple data. Otherwise the configuration within the item (webservices_data) applies.'
+        'fr': "Conseil : le paramètre « ?mode=val|full » détermine si les données retournées sont complètes ou simplifiées. Sinon, le paramètre webservices_data de l'item s'applique."
+
+    'REST API-Referenz': {'de': '=', 'en': 'REST API reference', 'fr': "Référence de l'API REST"}
+    'Simple Webservice API-Referenz': {'de': '=', 'en': 'Simple Webservice API reference', 'fr': "Référence de l'API Simple Webservice"}
+    'Item-Sets': {'de': '=', 'en': 'Item sets', 'fr': "Ensembles d'items"}
+    'Alle Pfade beziehen sich auf': {'de': '=', 'en': 'All paths are relative to', 'fr': 'Tous les chemins sont relatifs à'}
+    'Die Authentifizierung richtet sich nach': {'de': '=', 'en': 'Authentication follows', 'fr': "L'authentification dépend de"}
+    'Service-Benutzer (optional)': {'de': '=', 'en': 'Service user (optional)', 'fr': 'Utilisateur du service (facultatif)'}
+    'Service-Passwort (optional)': {'de': '=', 'en': 'Service password (optional)', 'fr': 'Mot de passe du service (facultatif)'}
+    'Zugangsdaten werden nur für die Anfrage verwendet und nicht gespeichert.': {'de': '=', 'en': 'Credentials are used only for the request and are not saved.', 'fr': "Les identifiants sont utilisés uniquement pour la requête et ne sont pas enregistrés."}
+    'Methode': {'de': '=', 'en': 'Method', 'fr': 'Méthode'}
+    'Pfad': {'de': '=', 'en': 'Path', 'fr': 'Chemin'}
+    'Typ': {'de': '=', 'en': 'Type', 'fr': 'Type'}
+    'Beschreibung und Details': {'de': '=', 'en': 'Description and details', 'fr': 'Description et détails'}
+    'Anfrage': {'de': '=', 'en': 'Request', 'fr': 'Requête'}
+    'Antwort': {'de': '=', 'en': 'Response', 'fr': 'Réponse'}
+    'Bitte auswählen': {'de': '=', 'en': 'Please select', 'fr': 'Veuillez sélectionner'}
+    'Query-Parameter': {'de': '=', 'en': 'Query parameters', 'fr': 'Paramètres de requête'}
+    'JSON-Body': {'de': '=', 'en': 'JSON body', 'fr': 'Corps JSON'}
+    'Ausführen': {'de': '=', 'en': 'Execute', 'fr': 'Exécuter'}
+    'cURL-Beispiel (POSIX-Shell)': {'de': '=', 'en': 'cURL example (POSIX shell)', 'fr': 'Exemple cURL (shell POSIX)'}
+    'Das Service-Passwort wird von cURL abgefragt und nicht angezeigt.': {'de': '=', 'en': 'cURL prompts for the service password; it is not displayed.', 'fr': "cURL demande le mot de passe du service sans l'afficher."}
+    'Bitte das Feld ausfüllen:': {'de': '=', 'en': 'Please fill in the field:', 'fr': 'Veuillez remplir le champ :'}
+    'wirklich ausführen?': {'de': '=', 'en': 'execute this request?', 'fr': 'exécuter cette requête ?'}
+    'Der Request-Body ist kein gültiges JSON.': {'de': '=', 'en': 'The request body is not valid JSON.', 'fr': "Le corps de la requête n'est pas un JSON valide."}
+    'Anfrage läuft ...': {'de': '=', 'en': 'Request in progress ...', 'fr': 'Requête en cours ...'}
+    'Prüfe die Service-Zugangsdaten in der API-Referenz.': {'de': '=', 'en': 'Check the service credentials in the API reference.', 'fr': "Vérifiez les identifiants du service dans la référence de l'API."}
+    'Anfrage fehlgeschlagen:': {'de': '=', 'en': 'Request failed:', 'fr': 'Échec de la requête :'}
+
+    'SmartHomeNG-Status, Version und Laufzeit': {'de': '=', 'en': 'SmartHomeNG status, version and uptime', 'fr': 'État, version et durée de fonctionnement de SmartHomeNG'}
+    'Keine Parameter.': {'de': '=', 'en': 'No parameters.', 'fr': 'Aucun paramètre.'}
+    'Core-Status, Version und Laufzeit.': {'de': '=', 'en': 'Core status, version and uptime.', 'fr': 'État, version et durée de fonctionnement du cœur.'}
+    'Geladene Plugins und deren Status auflisten': {'de': '=', 'en': 'List loaded plugins and their status', 'fr': 'Lister les plugins chargés et leur état'}
+    'Liste mit Plugin-, Instanz-, Versions- und Laufzeitinformationen.': {'de': '=', 'en': 'List of plugin, instance, version and runtime information.', 'fr': "Liste des informations de plugin, d'instance, de version et d'état."}
+    'Status einer Plugin-Instanz abfragen': {'de': '=', 'en': 'Get a plugin instance status', 'fr': "Consulter l'état d'une instance de plugin"}
+    'config_name: Abschnittsname aus etc/plugin.yaml.': {'de': '=', 'en': 'config_name: section name from etc/plugin.yaml.', 'fr': 'config_name : nom de section dans etc/plugin.yaml.'}
+    'Plugin-, Instanz-, Versions- und Laufzeitinformationen.': {'de': '=', 'en': 'Plugin, instance, version and runtime information.', 'fr': "Informations de plugin, d'instance, de version et d'état."}
+    'Geladene Logiken und deren Status auflisten': {'de': '=', 'en': 'List loaded logics and their status', 'fr': 'Lister les logiques chargées et leur état'}
+    'Liste mit Aktivierungsstatus und Zeitplan.': {'de': '=', 'en': 'List of activation status and schedules.', 'fr': "Liste des états d'activation et des horaires."}
+    'Eine aktivierte Logik auslösen': {'de': '=', 'en': 'Trigger an enabled logic', 'fr': 'Déclencher une logique activée'}
+    'logic_name: Name einer geladenen Logik.': {'de': '=', 'en': 'logic_name: name of a loaded logic.', 'fr': "logic_name : nom d'une logique chargée."}
+    'Annahme der Ausführung (HTTP 202).': {'de': '=', 'en': 'Execution accepted (HTTP 202).', 'fr': 'Exécution acceptée (HTTP 202).'}
+    'Scheduler-Einträge auflisten': {'de': '=', 'en': 'List scheduler entries', 'fr': "Lister les entrées de l'ordonnanceur"}
+    'Liste mit Aktivierungsstatus, Priorität und nächster Ausführung.': {'de': '=', 'en': 'List of activation status, priority and next execution.', 'fr': "Liste des états d'activation, priorités et prochaines exécutions."}
+    'Scheduler-Eintrag abfragen': {'de': '=', 'en': 'Get a scheduler entry', 'fr': "Consulter une entrée de l'ordonnanceur"}
+    'entry_name: Vollständiger Name des Scheduler-Eintrags.': {'de': '=', 'en': 'entry_name: full scheduler entry name.', 'fr': "entry_name : nom complet de l'entrée de l'ordonnanceur."}
+    'Aktivierungsstatus, Priorität und nächste Ausführung.': {'de': '=', 'en': 'Activation status, priority and next execution.', 'fr': "État d'activation, priorité et prochaine exécution."}
+    'Scheduler-Eintrag aktivieren oder pausieren': {'de': '=', 'en': 'Enable or pause a scheduler entry', 'fr': "Activer ou suspendre une entrée de l'ordonnanceur"}
+    'JSON: {"active": true} oder {"active": false}.': {'de': '=', 'en': 'JSON: {"active": true} or {"active": false}.', 'fr': 'JSON : {"active": true} ou {"active": false}.'}
+    'Bestätigter neuer Aktivierungsstatus.': {'de': '=', 'en': 'Confirmed new activation status.', 'fr': "Nouvel état d'activation confirmé."}
+    'SmartHomeNG neu starten': {'de': '=', 'en': 'Restart SmartHomeNG', 'fr': 'Redémarrer SmartHomeNG'}
+    'Annahme des Neustarts (HTTP 202).': {'de': '=', 'en': 'Restart accepted (HTTP 202).', 'fr': 'Redémarrage accepté (HTTP 202).'}
+    'Rotierte Logdateien löschen': {'de': '=', 'en': 'Delete rotated log files', 'fr': 'Supprimer les fichiers journaux archivés'}
+    'Anzahl und Namen der gelöschten Dateien.': {'de': '=', 'en': 'Count and names of deleted files.', 'fr': 'Nombre et noms des fichiers supprimés.'}
+    'Alle freigegebenen Items abfragen': {'de': '=', 'en': 'Get all accessible items', 'fr': 'Consulter tous les items accessibles'}
+    'Optional: mode=val oder mode=full.': {'de': '=', 'en': 'Optional: mode=val or mode=full.', 'fr': 'Facultatif : mode=val ou mode=full.'}
+    'Itemwerte und je nach Modus Metadaten.': {'de': '=', 'en': 'Item values and, depending on mode, metadata.', 'fr': 'Valeurs des items et métadonnées selon le mode.'}
+    'Ein Item abfragen': {'de': '=', 'en': 'Get an item', 'fr': 'Consulter un item'}
+    'item_path: Vollständiger Item-Pfad; optional mode=val oder mode=full.': {'de': '=', 'en': 'item_path: full item path; optional mode=val or mode=full.', 'fr': "item_path : chemin complet de l'item ; mode=val ou mode=full facultatif."}
+    'Itemwert und je nach Modus Metadaten.': {'de': '=', 'en': 'Item value and, depending on mode, metadata.', 'fr': "Valeur de l'item et métadonnées selon le mode."}
+    'Wert eines Items setzen': {'de': '=', 'en': 'Set an item value', 'fr': "Définir la valeur d'un item"}
+    'JSON-Body mit dem neuen Wert (String, Zahl oder Boolean).': {'de': '=', 'en': 'JSON body containing the new value (string, number or boolean).', 'fr': 'Corps JSON contenant la nouvelle valeur (chaîne, nombre ou booléen).'}
+    'Aktualisierter Itemwert.': {'de': '=', 'en': 'Updated item value.', 'fr': "Valeur actualisée de l'item."}
+    'item_path: Vollständiger Item-Pfad; value: neuer Wert.': {'de': '=', 'en': 'item_path: full item path; value: new value.', 'fr': "item_path : chemin complet de l'item ; value : nouvelle valeur."}
+    'Erfolgs- oder Fehlermeldung.': {'de': '=', 'en': 'Success or error message.', 'fr': "Message de réussite ou d'erreur."}
+    'Item-Sets auflisten': {'de': '=', 'en': 'List item sets', 'fr': "Lister les ensembles d'items"}
+    'Liste der konfigurierten Item-Set-Namen.': {'de': '=', 'en': 'List of configured item-set names.', 'fr': "Liste des noms d'ensembles d'items configurés."}
+    'Items eines Sets abfragen': {'de': '=', 'en': 'Get items in a set', 'fr': "Consulter les items d'un ensemble"}
+    'set_id: Name des Item-Sets; optional mode=val oder mode=full.': {'de': '=', 'en': 'set_id: item-set name; optional mode=val or mode=full.', 'fr': "set_id : nom de l'ensemble ; mode=val ou mode=full facultatif."}
+    'Werte und je nach Modus Metadaten der Set-Items.': {'de': '=', 'en': 'Values and, depending on mode, metadata of the set items.', 'fr': "Valeurs des items de l'ensemble et métadonnées selon le mode."}

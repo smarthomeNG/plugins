@@ -18,7 +18,127 @@
     </tbody>
 </table>
 {% endblock %}
+{% macro api_reference(title, base_path, endpoints, id_prefix) %}
+    <section class="api-reference mb-4">
+        <h3>{{ _(title) }}</h3>
+        <p>{{ _('Alle Pfade beziehen sich auf') }} <code>{{ base_path }}</code>. {{ _('Die Authentifizierung richtet sich nach') }} <code>use_service_auth</code>.</p>
+        {% if use_service_auth %}
+        <div class="form-row mb-3">
+            <div class="form-group col-md-3">
+                <label for="{{ id_prefix }}-service-user">{{ _('Service-Benutzer (optional)') }}</label>
+                <input class="form-control form-control-sm api-service-user" id="{{ id_prefix }}-service-user" type="text" autocomplete="username">
+            </div>
+            <div class="form-group col-md-3">
+                <label for="{{ id_prefix }}-service-password">{{ _('Service-Passwort (optional)') }}</label>
+                <input class="form-control form-control-sm api-service-password" id="{{ id_prefix }}-service-password" type="password" autocomplete="current-password">
+            </div>
+            <div class="col-md-6 align-self-end">
+                <small class="form-text text-muted">{{ _('Zugangsdaten werden nur für die Anfrage verwendet und nicht gespeichert.') }}</small>
+            </div>
+        </div>
+        {% endif %}
+        <div class="table-responsive">
+            <table class="table table-sm table-striped table-hover" style="table-layout: fixed; min-width: 48rem;">
+                <colgroup>
+                    <col style="width: 6rem;">
+                    <col style="width: 19rem;">
+                    <col>
+                </colgroup>
+                <thead>
+                    <tr>
+                        <th>{{ _('Methode') }}</th>
+                        <th>{{ _('Pfad') }}</th>
+                        <th>{{ _('Beschreibung und Details') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for endpoint in endpoints %}
+                    {% set endpoint_index = loop.index %}
+                    <tr>
+                        <td class="text-nowrap">
+                            {% if endpoint.method == 'GET' %}
+                            <span class="badge bg-success text-white">{{ endpoint.method }}</span>
+                            {% elif endpoint.method == 'DELETE' %}
+                            <span class="badge bg-danger text-white">{{ endpoint.method }}</span>
+                            {% elif endpoint.method == 'PUT' %}
+                            <span class="badge bg-warning text-dark">{{ endpoint.method }}</span>
+                            {% else %}
+                            <span class="badge bg-primary text-white">{{ endpoint.method }}</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-nowrap"><code>{{ endpoint.path }}</code></td>
+                        <td>
+                            <details>
+                                <summary>{{ _(endpoint.summary) }}</summary>
+                                <dl class="row mt-2 mb-0">
+                                    <dt class="col-sm-2">{{ _('Anfrage') }}</dt>
+                                    <dd class="col-sm-10">{{ _(endpoint.request) }}</dd>
+                                    <dt class="col-sm-2">{{ _('Antwort') }}</dt>
+                                    <dd class="col-sm-10">{{ _(endpoint.response) }}</dd>
+                                </dl>
+                                <details class="mt-2">
+                                    <summary>Try it out</summary>
+                                <form class="api-tryout-form mt-3" data-method="{{ endpoint.method }}" data-base-path="{{ base_path }}" data-path="{{ endpoint.path }}" data-mutating="{{ 'true' if endpoint.mutating else 'false' }}">
+                                    {% for path_param in endpoint.path_params %}
+                                    <div class="form-group">
+                                        <label for="{{ id_prefix }}-{{ endpoint_index }}-{{ path_param }}">{{ path_param }}</label>
+                                        {% if path_param in select_options %}
+                                        <select class="form-select" id="{{ id_prefix }}-{{ endpoint_index }}-{{ path_param }}"
+                                                name="path_{{ path_param }}" required>
+                                            <option value="">{{ _('Bitte auswählen') }}</option>
+                                            {% for option in select_options[path_param] %}
+                                            <option value="{{ option }}">{{ option }}</option>
+                                            {% endfor %}
+                                        </select>
+                                        {% else %}
+                                        <input class="form-control" id="{{ id_prefix }}-{{ endpoint_index }}-{{ path_param }}"
+                                               name="path_{{ path_param }}" type="text" required>
+                                        {% endif %}
+                                    </div>
+                                    {% endfor %}
+                                    {% if endpoint.query %}
+                                    <div class="form-group">
+                                        <label for="{{ id_prefix }}-query-{{ endpoint_index }}">{{ _('Query-Parameter') }}</label>
+                                        <input class="form-control" id="{{ id_prefix }}-query-{{ endpoint_index }}" name="query"
+                                               type="text" placeholder="mode=val">
+                                    </div>
+                                    {% endif %}
+                                    {% if endpoint.body_example is defined %}
+                                    <div class="form-group">
+                                        <label for="{{ id_prefix }}-body-{{ endpoint_index }}">{{ _('JSON-Body') }}</label>
+                                        <textarea class="form-control" id="{{ id_prefix }}-body-{{ endpoint_index }}" name="request_body"
+                                                  rows="2" required>{{ endpoint.body_example }}</textarea>
+                                    </div>
+                                    {% endif %}
+                                    <button class="btn btn-primary btn-sm" type="submit">{{ _('Ausführen') }}</button>
+                                    <div class="api-tryout-output mt-3" hidden>
+                                        <div class="api-tryout-curl-section" hidden>
+                                            <strong id="{{ id_prefix }}-curl-label-{{ endpoint_index }}">{{ _('cURL-Beispiel (POSIX-Shell)') }}</strong>
+                                            <pre class="api-tryout-curl border rounded bg-body-tertiary text-body p-2 overflow-auto" aria-labelledby="{{ id_prefix }}-curl-label-{{ endpoint_index }}" style="max-height: 20rem; white-space: pre-wrap; overflow-wrap: anywhere;"></pre>
+                                            <small class="api-tryout-curl-auth text-body-secondary" hidden>{{ _('Das Service-Passwort wird von cURL abgefragt und nicht angezeigt.') }}</small>
+                                        </div>
+                                        <strong id="{{ id_prefix }}-result-label-{{ endpoint_index }}">{{ _('Antwort') }}</strong>
+                                        <pre class="api-tryout-result border rounded bg-body-tertiary text-body p-2 overflow-auto" aria-labelledby="{{ id_prefix }}-result-label-{{ endpoint_index }}" aria-live="polite" style="max-height: 20rem; white-space: pre-wrap; overflow-wrap: anywhere;"></pre>
+                                    </div>
+                                </form>
+                                </details>
+                            </details>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+{% endmacro %}
+
 {% block bodytab1 %}
+<div class="container-fluid">
+    {{ api_reference('REST API-Referenz', '/rest', rest_api_endpoints, 'rest') }}
+</div>
+{% endblock %}
+
+{% block bodytab3 %}
 <div class="container-fluid">
     <div class="mb-2">
         <p>
@@ -37,14 +157,14 @@
                 Simple
             </th>
             <th class="p-1 m-1">
-                Type
+                {{ _('Typ') }}
             </th>
         </tr>
         {% for key, value in item_sets.items() %}
-            <tr>
-                <td style="border-bottom: 1px solid #ccc; padding: 5px; font-weight:bold; background:#ccc;"><a class="text-shng" href="http://{{ip}}:{{servicesport}}/rest/itemset/{{key}}/">Item-Set: {{key}}</a></td>
-                <td style="border-bottom: 1px solid #ccc; padding: 5px; font-weight:bold; background:#ccc;"><a class="text-shng" href="http://{{ip}}:{{servicesport}}/ws/itemset/{{key}}/">Item-Set: {{key}}</a></td>
-                <td style="border-bottom: 1px solid #ccc; padding: 5px; font-weight:bold; background:#ccc;"></td>
+            <tr class="table-secondary">
+                <td class="p-1 fw-bold"><a class="text-shng" href="http://{{ip}}:{{servicesport}}/rest/itemset/{{key|urlencode}}/">Item-Set: {{key}}</a></td>
+                <td class="p-1 fw-bold"><a class="text-shng" href="http://{{ip}}:{{servicesport}}/ws/itemset/{{key|urlencode}}/">Item-Set: {{key}}</a></td>
+                <td></td>
             </tr>
             {% for item in value %}
                 <tr>
@@ -60,14 +180,14 @@
                 </tr>
             {% endfor %}
         {% endfor %}
-        <tr>
-            <td style="border-bottom: 1px solid #ccc; padding: 5px; font-weight:bold; background:#ccc;"><a class="text-shng" href="http://{{ip}}:{{servicesport}}/rest/items/">{{ _('Alle zugreifbaren Items') }}</a></td>
-            <td style="border-bottom: 1px solid #ccc; padding: 5px; font-weight:bold; background:#ccc;"><a class="text-shng" href="http://{{ip}}:{{servicesport}}/ws/items/">{{ _('Alle zugreifbaren Items') }}</a></td>
-            <td style="border-bottom: 1px solid #ccc; padding: 5px; font-weight:bold; background:#ccc;"></td>
+        <tr class="table-secondary">
+            <td class="p-1 fw-bold"><a class="text-shng" href="http://{{ip}}:{{servicesport}}/rest/items/">{{ _('Alle zugreifbaren Items') }}</a></td>
+            <td class="p-1 fw-bold"><a class="text-shng" href="http://{{ip}}:{{servicesport}}/ws/items/">{{ _('Alle zugreifbaren Items') }}</a></td>
+            <td></td>
         </tr>
         {% for item in item_data %}
         <tr>
-            <td class="p-1 m-0"">
+            <td class="p-1 m-0">
                 <a class="text-shng" href="http://{{ip}}:{{servicesport}}/rest/items/{{item.property.path}}/">{{item.property.path}}</a>
             </td>
             <td class="p-1 m-0">
@@ -79,5 +199,130 @@
         </tr>
         {% endfor %}
     </table>
+</div>
+<div id="api-messages" hidden
+     data-missing="{{ _('Bitte das Feld ausfüllen:') }}"
+     data-confirm="{{ _('wirklich ausführen?') }}"
+     data-invalid-json="{{ _('Der Request-Body ist kein gültiges JSON.') }}"
+     data-running="{{ _('Anfrage läuft ...') }}"
+     data-auth-hint="{{ _('Prüfe die Service-Zugangsdaten in der API-Referenz.') }}"
+     data-failed="{{ _('Anfrage fehlgeschlagen:') }}"></div>
+<script>
+const apiMessages = document.getElementById('api-messages').dataset;
+function shellQuote(value) {
+    return "'" + value.replace(/'/g, "'\"'\"'") + "'";
+}
+
+document.addEventListener('submit', async function (event) {
+    const form = event.target;
+    if (!form.matches('.api-tryout-form')) {
+        return;
+    }
+
+    event.preventDefault();
+    const result = form.querySelector('.api-tryout-result');
+    const output = form.querySelector('.api-tryout-output');
+    const curlSection = form.querySelector('.api-tryout-curl-section');
+    function showError(message) {
+        output.hidden = false;
+        curlSection.hidden = true;
+        result.textContent = message;
+    }
+    const method = form.dataset.method;
+    let path;
+
+    try {
+        path = form.dataset.path.replace(/\{([^}]+)\}/g, function (_match, name) {
+            const value = form.elements['path_' + name].value.trim();
+            if (!value) {
+                throw new Error(apiMessages.missing + ' ' + name);
+            }
+            return encodeURIComponent(value);
+        });
+    } catch (error) {
+        showError(error.message);
+        return;
+    }
+
+    const basePath = form.dataset.basePath;
+    const url = new URL(basePath + path, window.location.origin);
+    const query = form.elements.query;
+    if (query && query.value.trim()) {
+        url.search = query.value.trim().replace(/^\?/, '');
+    }
+    const writesSimpleItem = basePath === '/ws' && (path === '/items' || path.startsWith('/items/')) &&
+        url.searchParams.has('value');
+    if ((method !== 'GET' || form.dataset.mutating === 'true' || writesSimpleItem) &&
+        !window.confirm(method + ' ' + url.pathname + url.search + ' ' + apiMessages.confirm)) {
+        return;
+    }
+
+    const options = {
+        method: method,
+        credentials: 'same-origin',
+        headers: {'Accept': 'application/json'}
+    };
+    const reference = form.closest('.api-reference');
+    const userField = reference.querySelector('.api-service-user');
+    const passwordField = reference.querySelector('.api-service-password');
+    const username = userField ? userField.value : '';
+    const password = passwordField ? passwordField.value : '';
+    if (username || password) {
+        const credentials = new TextEncoder().encode(username + ':' + password);
+        const binaryCredentials = Array.from(credentials, function (byte) {
+            return String.fromCharCode(byte);
+        }).join('');
+        options.headers.Authorization = 'Basic ' + btoa(binaryCredentials);
+    }
+    const requestBody = form.elements.request_body;
+    if (requestBody) {
+        try {
+            JSON.parse(requestBody.value);
+        } catch (_error) {
+            showError(apiMessages.invalidJson);
+            return;
+        }
+        options.headers['Content-Type'] = 'application/json';
+        options.body = requestBody.value;
+    }
+
+    const curl = [
+        'curl', '--request', shellQuote(method), '--url', shellQuote(url.href),
+        '--header', shellQuote('Accept: application/json')
+    ];
+    if (username || password) {
+        curl.push('--user', shellQuote(username));
+    }
+    if (requestBody) {
+        curl.push('--header', shellQuote('Content-Type: application/json'), '--data-raw', shellQuote(requestBody.value));
+    }
+    form.querySelector('.api-tryout-curl').textContent = curl.join(' ');
+    form.querySelector('.api-tryout-curl-auth').hidden = !(username || password);
+    output.hidden = false;
+    curlSection.hidden = false;
+    result.textContent = apiMessages.running;
+    try {
+        const response = await fetch(url, options);
+        const responseText = await response.text();
+        let responseBody;
+        try {
+            responseBody = JSON.stringify(JSON.parse(responseText), null, 2);
+        } catch (_error) {
+            responseBody = responseText;
+        }
+        const authHint = response.status === 401
+            ? '\n' + apiMessages.authHint
+            : '';
+        result.textContent = 'HTTP ' + response.status + ' ' + response.statusText + authHint + '\n' + responseBody;
+    } catch (error) {
+        result.textContent = apiMessages.failed + ' ' + error.message;
+    }
+});
+</script>
+{% endblock %}
+
+{% block bodytab2 %}
+<div class="container-fluid">
+    {{ api_reference('Simple Webservice API-Referenz', '/ws', simple_api_endpoints, 'simple') }}
 </div>
 {% endblock %}
