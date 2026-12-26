@@ -2037,7 +2037,7 @@ class DatabaseAddOn(SmartPlugin):
         periods = range(start, 0, -1)
 
         # periods whose raw data native retention dropped come from the continuous aggregate, one by one
-        if self._db_plugin._native_cagg_view(database_item) is not None:
+        if self._db_plugin and self._db_plugin._native_cagg_view(database_item) is not None:
             series = []
             for i in periods:
                 value = self._handle_verbrauch(
@@ -2125,7 +2125,7 @@ class DatabaseAddOn(SmartPlugin):
         periods = range(start, 0, -1)
 
         # periods whose raw data native retention dropped come from the continuous aggregate, one by one
-        if self._db_plugin._native_cagg_view(database_item) is not None:
+        if self._db_plugin and self._db_plugin._native_cagg_view(database_item) is not None:
             series = []
             for i in periods:
                 value = self._handle_zaehlerstand(
@@ -2159,7 +2159,7 @@ class DatabaseAddOn(SmartPlugin):
         return series
 
     def _query_readings(
-        self, database_item: Item, boundaries: list, ignore_value_list: list = None
+        self, database_item: Item, boundaries: list, ignore_value_list: Union[list, None] = None
     ) -> Union[dict, None]:
         """
         Read the latest reading up to each of *boundaries* with a single query, data gaps have none
@@ -2173,7 +2173,7 @@ class DatabaseAddOn(SmartPlugin):
         if not item_id:
             self.logger.error(f'DB ItemId for item={database_item.property.path} not found. Query cancelled.')
             return None
-        if self._db_plugin._buffer_mgr.pending_count(database_item):
+        if self._db_plugin and self._db_plugin._buffer_mgr.pending_count(database_item):
             self._db_plugin._dump(items=[database_item])
 
         where = 'item_id = :item_id AND val_num IS NOT NULL'
@@ -2185,7 +2185,7 @@ class DatabaseAddOn(SmartPlugin):
         branch = (
             '(SELECT {n} AS n, time, val_num FROM log WHERE {where} AND time <= :ts_{n} ORDER BY time DESC LIMIT 1)'
         )
-        if self.db_driver.lower() == 'sqlite3':
+        if str(self.db_driver).lower() == 'sqlite3':
             branch = f'SELECT * FROM {branch} AS reading_{{n}}'
         query = ' UNION ALL '.join(branch.format(n=n, where=where) for n in range(len(boundaries)))
         params = {'item_id': item_id, **{f'ts_{n}': ts for n, ts in enumerate(boundaries)}}

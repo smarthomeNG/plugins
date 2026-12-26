@@ -9,6 +9,7 @@ import datetime
 import os
 import unittest
 from collections.abc import Callable
+from typing import Any
 from unittest import mock
 
 from plugins.database.tests.base import TestDatabaseBase
@@ -23,6 +24,9 @@ class ReadingSeriesCases:
 
     assertEqual: Callable[..., None]  # of the TestCase each subclass mixes in
     assertIsNone: Callable[..., None]
+    subTest: Callable[..., Any]
+    create_item: Callable[..., Any]
+    sh: Any
 
     #: days ago -> reading; the first one is 20 days ago
     READINGS = {20: 3, 19: 5, 18: 8, 15: 20, 14: 21, 12: None, 11: 40, 10: 0, 9: 4, 5: 30.257, 4: 31, 1: 50, 0: 52}
