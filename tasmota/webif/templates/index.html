@@ -308,12 +308,15 @@ Activate that function if needed, otherwise just remove the line to increase per
 			const EnergyTableId = 'energytable1'
 			const EnvironTableId = 'environtable1'
 			const OtherSensorTableId = 'othersensortable1'
+			// a device with several sensors of a type numbers them, e.g. DS18B20-2
+			const envSensorTypes = {{ p.ENV_SENSOR | tojson }};
 
+			for (const sensor in sensors) {
+				const data = sensors[sensor];
 
-			if (Object.keys(sensors).length > 0) {
-				if (sensors.ENERGY) {
+				if (sensor === 'ENERGY') {
 					console.log("Create table row @" + EnergyTableId + " for " + device);
-				
+
 					// Define row content
 					var newRowContentDevice = [
 						'', 
@@ -346,105 +349,56 @@ Activate that function if needed, otherwise just remove the line to increase per
 	
 					shngUpdateTable(EnergyTableId, device, newRowContentDevice, newRowCellIdsDevice);
 				}
-				else if (sensors.DS18B20) {
+				else if (envSensorTypes.includes(sensor.split(/[-_]/)[0])) {
 					console.log("Create table row @" + EnvironTableId + " for " + device);
-		
+
 					// Define row content
 					var newRowContentDevice = [
-						'', 
-						`<a class="text-shng" href="http://${device_ip}" target="_blank">${device}</a>`, 
-						formatValueWithUnit(sensors.DS18B20.temperature, '°C'), 
-						"-",
-						"-",
-						sensors.DS18B20.id || "-", 
+						'',
+						`<a class="text-shng" href="http://${device_ip}" target="_blank">${device}</a>`,
+						sensor,
+						formatValueWithUnit(data.temperature, '°C'),
+						formatValueWithUnit(data.humidity, '%rH'),
+						formatValueWithUnit(data.dewpoint, '°C'),
+						data.pressure ?? "-",
+						data.id || "-",
 					];
-	
+
 					// Define cell ids content
 					var newRowCellIdsDevice = [
 						'',
 						device,
-						device + '_DS18B20_temp',
-						'',
-						'',
-						device + '_DS18B20_id',
+						device + '_' + sensor,
+						device + '_' + sensor + '_temp',
+						device + '_' + sensor + '_hum',
+						device + '_' + sensor + '_dew',
+						device + '_' + sensor + '_pressure',
+						device + '_' + sensor + '_id',
 					];
-	
-					shngUpdateTable(EnvironTableId, device, newRowContentDevice, newRowCellIdsDevice);
-				}
-				else if (sensors.AM2301) {
-					console.log("Create table row @" + EnvironTableId + " for " + device);
-		
-					// Define row content
-					var newRowContentDevice = [
-						'', 
-						`<a class="text-shng" href="http://${device_ip}" target="_blank">${device}</a>`, 
-						formatValueWithUnit(sensors.AM2301.temperature, '°C'),
-						formatValueWithUnit(sensors.AM2301.humidity, '%rH'), 
-						formatValueWithUnit(sensors.AM2301.dewpoint, '°C'), 
-						"-",
-					];
-	
-					// Define cell ids content
-					var newRowCellIdsDevice = [
-						'',
-						device,
-						device + '_AM2301_temp',
-						device + '_AM2301_hum',
-						device + '_AM2301_dew',
-						'',
-					];
-	
-					shngUpdateTable(EnvironTableId, device, newRowContentDevice, newRowCellIdsDevice);
-				}
-				else if (sensors.SHT3X) {
-					console.log("Create table row @" + EnvironTableId + " for " + device);
-		
-					// Define row content
-					var newRowContentDevice = [
-						'', 
-						`<a class="text-shng" href="http://${device_ip}" target="_blank">${device}</a>`, 
-						formatValueWithUnit(sensors.SHT3X.temperature, '°C'),
-						formatValueWithUnit(sensors.SHT3X.humidity, '%rH'), 
-						formatValueWithUnit(sensors.SHT3X.dewpoint, '°C'), 
-						"-",
-					];
-	
-					// Define cell ids content
-					var newRowCellIdsDevice = [
-						'',
-						device,
-						device + '_SHT3X_temp',
-						device + '_SHT3X_hum',
-						device + '_SHT3X_dew',
-						'',
-					];
-					
-					shngUpdateTable(EnvironTableId, device, newRowContentDevice, newRowCellIdsDevice);
+
+					// a row per sensor, found by the cell of the sensor name
+					shngUpdateTable(EnvironTableId, 2, newRowContentDevice, newRowCellIdsDevice);
 				}
 				else {
+					console.log("Create table row @" + OtherSensorTableId + " for " + device);
 
-					for (sensor in sensors) {
+					// Define row content
+					var newRowContentDevice = [
+						'',
+						`<a class="text-shng" href="http://${device_ip}" target="_blank">${device}</a>`,
+						sensor,
+						JSON.stringify(data) || "-",
+					];
 
-						console.log("Create table row @" + OtherSensorTableId + " for " + device);
-		
-						// Define row content
-						var newRowContentDevice = [
-							'', 
-							`<a class="text-shng" href="http://${device_ip}" target="_blank">${device}</a>`,
-							sensor,
-							JSON.stringify(sensors[sensor]) || "-",
-						];
-		
-						// Define cell ids content
-						var newRowCellIdsDevice = [
-							'',
-							device,
-							device + '_' + sensor,
-							device + '_' + sensor + '_details',
-						];
-						
-						shngUpdateTable(OtherSensorTableId, 2, newRowContentDevice, newRowCellIdsDevice);
-					}
+					// Define cell ids content
+					var newRowCellIdsDevice = [
+						'',
+						device,
+						device + '_' + sensor,
+						device + '_' + sensor + '_details',
+					];
+
+					shngUpdateTable(OtherSensorTableId, 2, newRowContentDevice, newRowCellIdsDevice);
 				}
 			}
 		}
@@ -1042,9 +996,11 @@ Activate that function if needed, otherwise just remove the line to increase per
 					columns: [
 						{ title: '', className: "plus"},
 						{ title: '{{ _('Device') }}', responsivePriority: 1 },
+						{ title: '{{ _('Sensor') }}', responsivePriority: 1 },
 						{ title: '{{ _('Temperatur') }}' },
 						{ title: '{{ _('Luftfeuchtigkeit') }}'},
 						{ title: '{{ _('Taupunkt') }}' },
+						{ title: '{{ _('Luftdruck') }}' },
 						{ title: '{{ _('1w-ID') }}' },
 					],
 					order: [[1, 'asc']]

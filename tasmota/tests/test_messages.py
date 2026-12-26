@@ -327,3 +327,18 @@ class TestStop(MessageTestBase):
             sorted(call.args[0] for call in added.call_args_list),
             sorted(call.args[0] for call in removed.call_args_list),
         )
+
+
+class TestSensorTables(MessageTestBase):
+    """Which sensor tables the web interface shows."""
+
+    def test_numbered_and_pressure_sensors_are_environmental_sensors(self):
+        self.tasmota.on_mqtt_message(
+            'tele/dev1/SENSOR', {'DS18B20-1': {'Temperature': 18.0}, 'BME280': {'Pressure': 1013.2}}, 0, False
+        )
+
+        for topic in ('dev1', ''):
+            with self.subTest(topic=topic):
+                self.assertEqual(
+                    (True, False), (self.tasmota.has_env_sensor(topic), self.tasmota.has_other_sensor(topic))
+                )

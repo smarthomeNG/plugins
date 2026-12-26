@@ -2123,13 +2123,14 @@ class Tasmota(MqttPlugin):
         """
 
         if tasmota_topic:
-            return any(
-                sensor in self.ENV_SENSOR for sensor in self.tasmota_devices.get(tasmota_topic, {}).get('sensors', [])
-            )
+            devices = [self.tasmota_devices.get(tasmota_topic, {})]
+        else:
+            devices = list(self.tasmota_devices.values())
 
         return any(
-            any(sensor in self.ENV_SENSOR for sensor in device.get('sensors', []))
-            for device in self.tasmota_devices.values()
+            self._env_sensor_type(sensor) in self.ENV_SENSOR
+            for device in devices
+            for sensor in device.get('sensors', [])
         )
 
     def has_ds18b20_sensor(self, tasmota_topic: str = ''):
@@ -2153,13 +2154,14 @@ class Tasmota(MqttPlugin):
         """
 
         if tasmota_topic:
-            return any(
-                sensor not in self.SENSORS for sensor in self.tasmota_devices.get(tasmota_topic, {}).get('sensors', [])
-            )
+            devices = [self.tasmota_devices.get(tasmota_topic, {})]
+        else:
+            devices = list(self.tasmota_devices.values())
 
         return any(
-            any(sensor not in self.SENSORS for sensor in device.get('sensors', []))
-            for device in self.tasmota_devices.values()
+            self._env_sensor_type(sensor) not in self.SENSORS
+            for device in devices
+            for sensor in device.get('sensors', [])
         )
 
 
