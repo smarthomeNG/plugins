@@ -385,8 +385,8 @@ item_attributes:
             - Zählerstand am Tagesende der letzten 30 Tage
             - Zählerstand am Wochenende der letzten 30 Wochen
             - Zählerstand am Monatsende der letzten 18 Monate
-            - monatliche Wärmesumme der letzten 24 Monate (noch nicht umgesetzt, das Item erhält keinen Wert)
-            - monatliche Kältesumme der letzten 24 Monate (noch nicht umgesetzt, das Item erhält keinen Wert)
+            - monatliche Wärmesumme der letzten 24 Monate
+            - monatliche Kältesumme der letzten 24 Monate
             - Tagesmittelwert für den aktuellen Tag
             - Stundenmittelwert für den aktuellen Tag
             - Stundenmittelwert für den aktuellen Tag
