@@ -3,7 +3,9 @@ Messages from tasmota devices, as the plugin turns them into device data and ite
 """
 
 import os
+import re
 from datetime import timedelta
+from pathlib import Path
 from unittest import mock
 
 from .base import TasmotaTestBase
@@ -418,7 +420,17 @@ class TestStop(MessageTestBase):
 
 
 class TestSensorTables(MessageTestBase):
-    """Which sensor tables the web interface shows."""
+    """Which sensor tables the web interface shows, and what they read."""
+
+    def test_energy_columns_read_the_stored_values(self):
+        energy = {key: 1 for key in self.tasmota.ENERGY_SENSOR_KEYS}
+
+        self.tasmota.on_mqtt_message('tele/dev1/SENSOR', {'ENERGY': energy}, 0, False)
+
+        page = Path(__file__).parent.parent / 'webif' / 'templates' / 'index.html'
+        columns = set(re.findall(r'sensors\.ENERGY\.(\w+)', page.read_text(encoding='utf-8')))
+        self.assertIn('voltage', columns)
+        self.assertEqual(set(), columns - set(self.tasmota.tasmota_devices['dev1']['sensors']['ENERGY']))
 
     def test_numbered_and_pressure_sensors_are_environmental_sensors(self):
         self.tasmota.on_mqtt_message(

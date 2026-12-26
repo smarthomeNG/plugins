@@ -338,12 +338,12 @@ Activate that function if needed, otherwise just remove the line to increase per
 						formatValueWithUnit(sensors.ENERGY.voltage, 'V'), 
 						formatValueWithUnit(sensors.ENERGY.current, 'A'), 
 						formatValueWithUnit(sensors.ENERGY.power, 'W'), 
-						formatValueWithUnit(sensors.ENERGY.apparent_power, 'VA'), 
-						formatValueWithUnit(sensors.ENERGY.reactive_power, 'VA'), 
+						formatValueWithUnit(sensors.ENERGY.apparentpower, 'VA'), 
+						formatValueWithUnit(sensors.ENERGY.reactivepower, 'VA'), 
 						formatValueWithUnit(sensors.ENERGY.today, 'kWh'), 
 						formatValueWithUnit(sensors.ENERGY.yesterday, 'kWh'), 
 						formatValueWithUnit(sensors.ENERGY.total, 'kWh'), 
-						sensors.ENERGY.total_starttime || "-", 
+						sensors.ENERGY.totalstarttime || "-", 
 					];
 	
 					// Define cell ids content
