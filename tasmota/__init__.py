@@ -658,6 +658,11 @@ class Tasmota(MqttPlugin):
                                              'Voltage': 0, 'Current': 0.0}}, 'ver': 1}
                 """
 
+                # a retained message holds the values of the last announcement of the device, which may be long
+                # ago; an online device reports the current ones in the reply to the interview
+                if retain:
+                    return
+
                 # get payload with Sensor information
                 sensor_payload = payload.get('sn')
 

@@ -141,6 +141,27 @@ class TestStatus0Sensors(MessageTestBase):
         self.assertEqual(19.0, self.value('dev1.temp'))
 
 
+class TestDiscoverySensors(MessageTestBase):
+    DEVICE_ID = '2CF432CC2FC5'
+
+    def sensors(self, retain: bool) -> None:
+        """Pass the sensor part of the discovery of dev1."""
+        self.tasmota.tasmota_devices['dev1']['device_id'] = self.DEVICE_ID
+        payload = {'sn': {'Time': '2022-11-19T13:35:59', 'AM2301': {'Temperature': 19.3}}, 'ver': 1}
+        self.tasmota.on_mqtt_discovery_message(f'tasmota/discovery/{self.DEVICE_ID}/sensors', payload, 0, retain)
+
+    def test_retained_values_are_from_the_past_and_not_used(self):
+        self.sensors(retain=True)
+
+        self.assertEqual(0, self.value('dev1.temp'))
+        self.assertEqual({}, self.tasmota.tasmota_devices['dev1']['sensors'])
+
+    def test_values_of_a_device_announcing_itself_are_used(self):
+        self.sensors(retain=False)
+
+        self.assertEqual(19.3, self.value('dev1.temp'))
+
+
 class TestLights(MessageTestBase):
     def test_dimmer_and_white_0_are_set(self):
         for path in ('dev1.dimmer', 'dev1.white'):
