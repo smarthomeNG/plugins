@@ -314,3 +314,16 @@ class TestSetOption(MessageTestBase):
             self.result({option: value})
 
         self.assertEqual('set', self.tasmota.tasmota_devices['dev1']['zigbee']['status'])
+
+
+class TestStop(MessageTestBase):
+    def test_stop_removes_all_schedulers(self):
+        with mock.patch.object(self.tasmota, 'scheduler_add') as added:
+            with mock.patch.object(self.tasmota, 'scheduler_remove') as removed:
+                self.tasmota.run()
+                self.tasmota.stop()
+
+        self.assertEqual(
+            sorted(call.args[0] for call in added.call_args_list),
+            sorted(call.args[0] for call in removed.call_args_list),
+        )

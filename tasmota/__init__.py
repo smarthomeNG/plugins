@@ -181,6 +181,7 @@ class Tasmota(MqttPlugin):
         self.alive = False
         self.logger.debug('Stop method called')
         self.scheduler_remove('check_online_status')
+        self.scheduler_remove('add_tasmota_subscriptions')
 
         # stop subscription to all topics
         self.stop_subscriptions()
