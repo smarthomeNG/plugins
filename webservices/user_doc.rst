@@ -6,13 +6,21 @@
 webservices
 ===========
 
-Das Webservices Plugin stellt ein REST basiertes API für SmartHomeNG bereit.
-Es werden PUT und GET Kommandos unterstützt.
+Das Webservices Plugin stellt Schnittstellen zum Abfragen und Ändern von Itemwerten bereit.
+Das Webinterface enthält eine REST-API-Referenz mit Methoden, Pfaden und
+Anfrage-/Antwortinformationen. Über **Try it out** können Anfragen direkt im Browser ausgeführt
+werden; schreibende oder anderweitig zustandsändernde Anfragen müssen bestätigt werden. Für jede
+ausgeführte Anfrage werden die Antwort und ein cURL-Beispiel für eine POSIX-Shell angezeigt.
+Das Service-Passwort wird nicht im Beispiel angezeigt; cURL fragt es bei Bedarf ab. REST und
+das einfache Webservice-Interface haben jeweils einen eigenen Tab mit einklappbaren Testformularen.
+Das einfache Interface kann Itemwerte auch über GET-Anfragen ändern. Im Tab **Item-Sets** sind
+alle konfigurierten Sets mit ihren Items sichtbar. Die Auswahlfelder der Testformulare enthalten
+beim Laden des Webinterfaces verfügbare Items und Sets.
 
 Anforderungen
 -------------
 
-Das Plugin benötigt CherryPy um zu laufen, sowie ein konfiguriertes http Modul in SmartHomeNG.
+Das Plugin benötigt SmartHomeNG 2.0.0 oder neuer, CherryPy sowie ein konfiguriertes http Modul.
 Grundsätzlich ist das http Modul in SmartHomeNG bereits konfiguriert. Die Konfiguration kann über das
 Admin Interface geändert werden oder durch direkte Änderung in der Datei ``etc/module.yaml`` jeweils mit anschließendem
 Neustart von SmartHomeNG.
@@ -145,6 +153,7 @@ Zugriffen, die im Folgenden beschrieben werden.
             Zeichenketten oder Boolesche Werte als Zeichenkettendarstellung müssen in doppelte Hochkommata eingeschlossen werden "...".
 
             Es muss sichergestellt sein, das im **HTTP HEADER** der ``Content-Type: application/json`` gesetzt ist.
+            Bei Erfolg ist die Antwort ``null`` (JSON); bei einem ungültigen Item oder Wert wird ein Fehlerobjekt zurückgegeben.
 
             ``http://\<SmartHomeNG IP\>:\<http_modul_services_port\>/rest/items/\<item_pfad\>``
 
@@ -153,6 +162,7 @@ Zugriffen, die im Folgenden beschrieben werden.
          .. tab-item:: Itemwert ändern (HTTP POST)
 
             Ein HTTP POST Request an die URL setzt den Wert eines Items genauso, wie beim HTTP PUT. Dabei werden nur Items der Typen String, Numerisch und Boolean.
+            Bei Erfolg ist die Antwort ``null`` (JSON); bei einem ungültigen Item oder Wert wird ein Fehlerobjekt zurückgegeben.
             Der HTTP POST Request legt derzeit noch keine neuen Items an, wie man das bei REST eigentlich erwarten würde.
             Für boolsche Werte können Ganzzahlwerte  0 und 1 benutzt werden oder aber auch "yes", "no", "y", "n", "true" für **Wahr** oder
             "false", "t", "f", "on", "off" für **Falsch** genutzt werden.
@@ -201,4 +211,10 @@ Im unteren Teil werden die Items angezeigt, die per REST Interface abgefragt wer
 
 .. image:: assets/webif1.jpg
    :class: screenshot
+
+Item-Sets auflisten
+-------------------
+
+``GET /rest/itemsets`` liefert eine alphabetisch sortierte JSON-Liste der konfigurierten
+Item-Set-Namen. Die Authentifizierung richtet sich nach ``use_service_auth``.
 

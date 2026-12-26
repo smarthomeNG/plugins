@@ -1,0 +1,305 @@
+import io
+import json
+import logging
+from datetime import datetime
+from types import SimpleNamespace
+from urllib.parse import urlencode
+from wsgiref.util import setup_testing_defaults
+
+import cherrypy
+import pytest
+
+import lib.item.item
+import lib.item.items
+import lib.logic
+import lib.scheduler
+import lib.shtime
+from lib.item.item import Item
+from lib.item.items import Items
+from lib.plugin import Plugins
+from plugins.webservices import RESTWebServicesInterface, SimpleWebServiceInterface, WebServices
+from tests.common import register_shng_log_levels
+from tests.mock.core import MockSmartHome
+
+
+@pytest.fixture
+def service(monkeypatch):
+    register_shng_log_levels()
+    for module, name in (
+        (lib.item.item, '_items_instance'),
+        (lib.item.item, 'items_count'),
+        (lib.item.items, '_items_instance'),
+        (lib.logic, '_logics_instance'),
+        (lib.scheduler, '_scheduler_instance'),
+        (lib.shtime, '_shtime_instance'),
+    ):
+        monkeypatch.setattr(module, name, getattr(module, name))
+    for name in (
+        '_Items__items',
+        '_Items__item_dict',
+        '_children',
+        'plugin_attributes',
+        'plugin_attribute_prefixes',
+        'plugin_prefixes_tuple',
+    ):
+        monkeypatch.setattr(Items, name, getattr(Items, name))
+
+    monkeypatch.setattr(lib.item.item, '_items_instance', None)
+    monkeypatch.setattr(MockSmartHome, 'with_modules_from', lambda self, conf: None)
+    monkeypatch.setattr(MockSmartHome, 'with_plugins_from', lambda self, conf: None)
+    monkeypatch.setattr(Plugins, 'get_instance', staticmethod(lambda: SimpleNamespace(return_plugins=lambda: [])))
+    sh = MockSmartHome()
+    plugin = object.__new__(WebServices)
+    plugin.items = sh.items
+    plugin._sh = sh
+    plugin._mode = 'all'
+    plugin.mod_http = SimpleNamespace(
+        get_local_ip_address=lambda: '127.0.0.1', get_local_port=lambda: 8383, get_local_servicesport=lambda: 8384
+    )
+    interface = SimpleWebServiceInterface('', plugin)
+    return sh, plugin, interface, cherrypy.Application(interface, script_name='')
+
+
+def add_item(sh, path, item_type, value, **attributes):
+    item = Item(sh, sh.items, path, {'type': item_type, 'value': value, **attributes})
+    sh.items.add_item(path, item)
+    return item
+
+
+def request(app, path='/items', method='GET', json_body=None, **params):
+    environ = {}
+    setup_testing_defaults(environ)
+    body = json.dumps(json_body).encode() if json_body is not None else b''
+    environ.update(
+        PATH_INFO=path,
+        QUERY_STRING=urlencode(params),
+        REQUEST_METHOD=method,
+        CONTENT_LENGTH=str(len(body)),
+        **{'wsgi.input': io.BytesIO(body)},
+    )
+    if json_body is not None:
+        environ['CONTENT_TYPE'] = 'application/json'
+    response = {}
+
+    def start_response(status, headers, exc_info=None):
+        response['status'] = status
+        response['headers'] = dict(headers)
+
+    result = app(environ, start_response)
+    try:
+        body = b''.join(result)
+    finally:
+        result.close()
+    assert response['status'].startswith('200 ')
+    assert response['headers']['Content-Type'].startswith('application/json')
+    return json.loads(body)
+
+
+@pytest.mark.parametrize(
+    ('set_id', 'item_sets', 'expected'),
+    [
+        ('sensors', 'sensors', True),
+        ('sensors', 'lights', False),
+        ('sensors', ['lights', 'sensors'], True),
+        ('sensors', ['lights'], False),
+        ('sensors', [], False),
+        ('sensors', None, False),
+    ],
+)
+def test_check_set(service, set_id, item_sets, expected):
+    assert service[2].check_set(set_id, item_sets) is expected
+
+
+def test_assemble_item_data_history_scheduler_and_config(service):
+    sh, _, interface, _ = service
+    item = add_item(sh, 'temperature', 'num', 21, Zebra='last', alpha='first')
+    item(23, caller='pytest')
+    item.add_logic_trigger('heating_logic')
+    item.add_method_trigger(lambda: None)
+    sh.scheduler._scheduler['unrelated'] = {'cycle': 1, 'cron': None}
+    sh.scheduler._scheduler['temperature'] = {'cycle': 60, 'cron': ['0 6 * *']}
+
+    assert interface.assemble_item_data(item, 'val') == {'path': 'temperature', 'value': 23}
+    data = interface.assemble_item_data(item)
+    assert data['path'] == 'temperature'
+    assert data['type'] == 'num'
+    assert data['value'] == 23
+    assert data['previous_value'] == 21
+    assert data['changed_by'] == 'pytest'
+    assert data['cycle'] == '60'
+    assert data['crontab'] == "['0 6 * *']"
+    assert list(data['config']) == ['alpha', 'Zebra']
+    assert data['logics'] == ['heating_logic']
+    assert len(data['triggers']) == 1
+    assert data['triggers'][0]
+    assert interface.assemble_item_data(item, 'unknown') is None
+
+
+def test_assemble_item_data_foo_datetime_and_unsupported_items(service):
+    sh, _, interface, _ = service
+    sunrise = add_item(sh, 'env.location.sunrise', 'foo', None)
+    sunrise(datetime(2026, 1, 1, 7, 0))
+    sunrise(datetime(2026, 1, 1, 7, 30))
+    data = interface.assemble_item_data(sunrise)
+    assert data['value'] == '2026-01-01 07:30:00'
+    assert data['previous_value'] == '2026-01-01 07:00:00'
+    assert interface.assemble_item_data(sunrise, 'val') == {
+        'path': 'env.location.sunrise',
+        'value': '2026-01-01 07:30:00',
+    }
+    assert interface.assemble_item_data(None) is None
+    assert interface.assemble_item_data(add_item(sh, 'other', 'foo', None)) is None
+    assert interface.assemble_item_data(add_item(sh, 'list_item', 'list', [])) is None
+
+
+def test_items_list_filtering_and_modes_through_cherrypy(service):
+    sh, plugin, _, app = service
+    add_item(sh, 'zeta', 'str', 'hello', webservices_set='sensors', webservices_data='val')
+    add_item(sh, 'Alpha', 'num', 21)
+    add_item(sh, 'unsupported', 'list', [])
+    plugin._mode = 'all'
+
+    data = request(app)
+    assert list(data) == ['Alpha', 'zeta']
+    assert data['Alpha']['value'] == 21
+    assert data['Alpha']['url'] == 'http://127.0.0.1:8384/ws/items/Alpha'
+    assert data['zeta'] == {'path': 'zeta', 'value': 'hello'}
+    assert request(app, mode='val') == {
+        'Alpha': {'path': 'Alpha', 'value': 21},
+        'zeta': {'path': 'zeta', 'value': 'hello'},
+    }
+    assert request(app, mode='full')['zeta']['type'] == 'str'
+
+    plugin._mode = 'set'
+    assert list(request(app)) == ['zeta']
+    assert request(app, method='POST') == {'Error': 'POST requests not allowed for this URL'}
+
+
+@pytest.mark.parametrize(
+    ('item_type', 'initial', 'new_value', 'expected'),
+    [('num', 1, '42', 42), ('str', 'old', 'new', 'new'), ('bool', False, 'true', True)],
+)
+def test_items_read_and_write_through_cherrypy(service, item_type, initial, new_value, expected):
+    sh, _, _, app = service
+    item = add_item(sh, 'target', item_type, initial, webservices_data='val')
+
+    assert request(app, '/items/target') == {'path': 'target', 'value': initial}
+    assert request(app, '/items/target', mode='full')['type'] == item_type
+    assert request(app, '/items/target', value=new_value) == {
+        'Success': f'Item with item path target set to {new_value}.'
+    }
+    assert item() == expected
+    assert request(app, '/items/target', mode='val') == {'path': 'target', 'value': expected}
+
+
+def test_items_errors_and_read_only_foo_through_cherrypy(service):
+    sh, plugin, _, app = service
+    add_item(sh, 'private', 'num', 1)
+    add_item(sh, 'unsupported', 'list', [], webservices_set='sensors')
+    sunrise = add_item(sh, 'env.location.sunrise', 'foo', None, webservices_set='sensors')
+    sunrise(datetime(2026, 1, 1, 7, 30))
+    plugin._mode = 'set'
+
+    assert request(app, '/items/missing') == {'Error': 'No item with item path missing found.'}
+    assert request(app, '/items/private') == {
+        'Error': 'Item with path private not allowed for access via Webservice plugin.'
+    }
+    assert 'type list' in request(app, '/items/unsupported')['Error']
+    assert request(app, '/items/env.location.sunrise', value='ignored', mode='val') == {
+        'path': 'env.location.sunrise',
+        'value': '2026-01-01 07:30:00',
+    }
+    assert sunrise() == datetime(2026, 1, 1, 7, 30)
+
+
+@pytest.mark.parametrize('value', [' hello ', '   '])
+def test_simple_item_write_preserves_string_whitespace(service, value):
+    sh, _, _, app = service
+    item = add_item(sh, 'message', 'str', 'before')
+
+    assert request(app, '/items/message/' + value) == {'Success': f'Item with item path message set to {value}.'}
+    assert item() == value
+
+
+def test_itemset_uses_scalar_and_list_membership_through_cherrypy(service):
+    sh, _, _, app = service
+    add_item(sh, 'temperature', 'num', 21, webservices_set='sensors', webservices_data='val')
+    add_item(sh, 'humidity', 'num', 40, webservices_set=['sensors', 'climate'])
+    add_item(sh, 'light', 'bool', True, webservices_set='lights')
+
+    data = request(app, '/itemset/sensors')
+    assert data['temperature'] == 21
+    assert data['humidity']['value'] == 40
+    assert data['humidity']['url'] == 'http://127.0.0.1:8383/ws/items/humidity'
+    assert 'light' not in data
+    assert request(app, '/itemset/sensors', mode='val') == {'humidity': 40, 'temperature': 21}
+    assert request(app, '/itemset/missing', mode='val') == {}
+
+
+def test_rest_item_services_remain_available_through_cherrypy(service):
+    sh, plugin, _, _ = service
+    item = add_item(sh, 'temperature', 'num', 21, webservices_set='sensors')
+    app = cherrypy.Application(RESTWebServicesInterface('', plugin), script_name='')
+
+    assert request(app, '/items', mode='val') == {'temperature': {'path': 'temperature', 'value': 21}}
+    assert request(app, '/items/temperature', mode='val') == {'path': 'temperature', 'value': 21}
+    assert request(app, '/itemsets') == ['sensors']
+    assert request(app, '/itemset/sensors', mode='val') == {'temperature': 21}
+    assert request(app, '/items/temperature', method='PUT', json_body=23) is None
+    assert item() == 23
+    assert request(app, '/items/temperature', mode='val') == {'path': 'temperature', 'value': 23}
+    assert request(app, '/items/temperature', method='POST', json_body=24) is None
+    assert item() == 24
+    assert request(app, '/items/temperature', method='PUT', json_body='invalid') == {
+        'Error': 'Item with item path temperature is type num, value is invalid.'
+    }
+    assert item() == 24
+
+
+def test_service_logs_include_plugin_name(service, caplog):
+    sh, plugin, _, simple_app = service
+    plugin._set_shortname('webservices')
+    add_item(sh, 'temperature', 'num', 21)
+    rest_app = cherrypy.Application(RESTWebServicesInterface('', plugin), script_name='')
+
+    with caplog.at_level(logging.DEBUG, logger='plugins.webservices'):
+        request(simple_app, '/items', mode='val')
+        request(rest_app, '/items/temperature', method='PUT', json_body=23)
+
+    messages = [record.getMessage() for record in caplog.records if record.name == 'plugins.webservices']
+    assert "Plugin 'webservices': GET" in messages
+    assert "Plugin 'webservices': 23" in messages
+    assert "Plugin 'webservices': Item with item path temperature set to 23." in messages
+
+
+@pytest.mark.parametrize(
+    ('method', 'path'),
+    [
+        ('GET', '/status'),
+        ('GET', '/logics'),
+        ('GET', '/plugins'),
+        ('GET', '/plugins/example'),
+        ('POST', '/logic/example/trigger'),
+        ('GET', '/scheduler'),
+        ('PUT', '/scheduler/example'),
+        ('POST', '/restart'),
+        ('DELETE', '/logs/rotated'),
+    ],
+)
+def test_removed_core_endpoints_return_404(service, method, path):
+    _, plugin, _, _ = service
+    app = cherrypy.Application(RESTWebServicesInterface('', plugin), script_name='')
+    environ = {}
+    setup_testing_defaults(environ)
+    environ.update(PATH_INFO=path, REQUEST_METHOD=method, CONTENT_LENGTH='0', **{'wsgi.input': io.BytesIO()})
+    statuses = []
+
+    def start_response(status, headers, exc_info=None):
+        statuses.append(status)
+
+    result = app(environ, start_response)
+    try:
+        b''.join(result)
+    finally:
+        result.close()
+    assert statuses[0].startswith('404 ')

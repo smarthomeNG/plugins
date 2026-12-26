@@ -25,28 +25,35 @@ from collections import OrderedDict
 import collections
 import json
 import html
-import os
 import cherrypy
 
-from lib.model.smartplugin import SmartPlugin, SmartPluginWebIf
+from lib.model.smartplugin import SmartPlugin
 from lib.item import Items
 from lib.module import Modules
-from lib.utils import Utils
+from .webif import WebInterface
 
 
 class WebServices(SmartPlugin):
-    PLUGIN_VERSION = '1.6.5'
+    PLUGIN_VERSION = '2.0.0'
+    ALLOW_MULTIINSTANCE = False
     ALLOWED_FOO_PATHS = ['env.location.moonrise', 'env.location.moonset', 'env.location.sunrise', 'env.location.sunset']
 
     def __init__(self, sh, *args, **kwargs):
-        self.logger.debug("Plugin '{}': '__init__'".format(self.get_fullname()))
+        self.logger.debug("Plugin '%s': '__init__'", self.get_fullname())
 
         # Call init code of parent class (SmartPlugin or MqttPlugin)
         super().__init__()
 
         self._use_service_auth = self.get_parameter_value('use_service_auth')
         self._mode = self.get_parameter_value('mode')
-        self.items = Items.get_instance()
+        items = Items.get_instance()
+        if items is None:
+            self.logger.error(
+                "Plugin '%s': Cannot initialize webservices: item manager is not available", self.get_fullname()
+            )
+            self._init_complete = False
+            return
+        self.items = items
 
         if not self.init_webinterfaces():
             self._init_complete = False
@@ -54,13 +61,27 @@ class WebServices(SmartPlugin):
     def get_mode(self):
         return self._mode
 
+    def _get_item_sets(self):
+        """Return the items belonging to each configured webservice set."""
+        item_sets = {}
+        for item in self.items.return_items():
+            if not self.has_iattr(item.conf, 'webservices_set'):
+                continue
+            names = self.get_iattr_value(item.conf, 'webservices_set')
+            for name in names if isinstance(names, list) else [names]:
+                if isinstance(name, str) and name:
+                    item_sets.setdefault(name, []).append(item)
+                else:
+                    self.logger.warning(
+                        "Plugin '%s': Ignoring invalid webservices_set value %r on %s", self.get_fullname(), name, item
+                    )
+        return item_sets
+
     def init_webinterfaces(self):
-        try:
-            self.mod_http = Modules.get_instance().get_module('http')  # try/except to handle disabled http module
-        except Exception:
-            self.mod_http = None
+        modules = Modules.get_instance()
+        self.mod_http = modules.get_module('http') if modules is not None else None
         if self.mod_http is None:
-            self.logger.error("Plugin '{}': Not initializing the web interface".format(self.get_fullname()))
+            self.logger.error("Plugin '%s': Not initializing the web interface", self.get_fullname())
             return False
 
         webif_dir = self.path_join(self.get_plugin_dir(), 'webif')
@@ -111,84 +132,18 @@ class WebServices(SmartPlugin):
         """
         Run method for the plugin
         """
-        self.logger.debug("Plugin '{}': run method called".format(self.get_fullname()))
+        self.logger.debug("Plugin '%s': run method called", self.get_fullname())
         self.alive = True
 
     def stop(self):
         """
         Stop method for the plugin
         """
-        self.logger.debug("Plugin '{}': stop method called".format(self.get_fullname()))
+        self.logger.debug("Plugin '%s': stop method called", self.get_fullname())
         self.alive = False
 
 
-# ------------------------------------------
-#    Webinterface of the plugin
-# ------------------------------------------
-
-
-class WebInterface(SmartPluginWebIf):
-    def __init__(self, webif_dir, plugin):
-        """
-        Initialization of instance of class WebInterface
-
-        :param webif_dir: directory where the webinterface of the plugin resides
-        :param plugin: instance of the plugin
-        :type webif_dir: str
-        :type plugin: object
-        """
-        self.logger = logging.getLogger(__name__)
-        self.webif_dir = webif_dir
-        self.plugin = plugin
-
-        self.tplenv = self.init_template_environment()
-
-    @cherrypy.expose
-    def index(self, reload=None):
-        """
-        Build index.html for cherrypy
-
-        Render the template and return the html file to be delivered to the browser
-
-        :return: contents of the template after being rendered
-        """
-        items_filtered = []
-        item_sets = {}
-        items_sorted = sorted(self.plugin.items.return_items(), key=lambda k: str.lower(k['_path']), reverse=False)
-        for item in items_sorted:
-            if self.plugin.get_mode() == 'all' or self.plugin.has_iattr(item.conf, 'webservices_set'):
-                if item.type() in ['str', 'bool', 'num'] or (
-                    item.type() in ['foo'] and item._path in self.plugin.ALLOWED_FOO_PATHS
-                ):
-                    items_filtered.append(item)
-                    if self.plugin.has_iattr(item.conf, 'webservices_set'):
-                        if isinstance(self.plugin.get_iattr_value(item.conf, 'webservices_set'), list):
-                            for item_set in self.plugin.get_iattr_value(item.conf, 'webservices_set'):
-                                if item_set not in item_sets:
-                                    item_sets[item_set] = []
-                                item_sets[item_set].append(item)
-                        else:
-                            item_set = self.plugin.get_iattr_value(item.conf, 'webservices_set')
-                            if item_set not in item_sets:
-                                item_sets[item_set] = []
-                            item_sets[item_set].append(item)
-
-        tmpl = self.tplenv.get_template('index.html')
-        return tmpl.render(
-            p=self.plugin,
-            item_data=items_filtered,
-            ip=Utils.get_local_ipv4_address(),
-            port=self.plugin.mod_http.get_local_port(),
-            servicesport=self.plugin.mod_http.get_local_servicesport(),
-            tabcount=1,
-            tab1title='WebServices',
-            item_sets=item_sets,
-        )
-
-
 class WebServiceInterface:
-    exposed = True
-
     def __init__(self, webif_dir, plugin):
         self.webif_dir = webif_dir
         self.logger = logging.getLogger(__name__)
@@ -292,7 +247,7 @@ class SimpleWebServiceInterface(WebServiceInterface):
         REST function for items
         """
         if set_id is not None:
-            self.logger.debug(cherrypy.request.method)
+            self.logger.debug("Plugin '%s': %s", self.plugin.get_fullname(), cherrypy.request.method)
             if cherrypy.request.method not in 'GET':
                 return {'Error': '%s requests not allowed for this URL' % cherrypy.request.method}
 
@@ -330,7 +285,7 @@ class SimpleWebServiceInterface(WebServiceInterface):
         Simple WS functions for item
         """
         if item_path is None:
-            self.logger.debug(cherrypy.request.method)
+            self.logger.debug("Plugin '%s': %s", self.plugin.get_fullname(), cherrypy.request.method)
             if cherrypy.request.method not in 'GET':
                 return {'Error': '%s requests not allowed for this URL' % cherrypy.request.method}
 
@@ -388,6 +343,15 @@ class SimpleWebServiceInterface(WebServiceInterface):
 
 class RESTWebServicesInterface(WebServiceInterface):
     @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def itemsets(self):
+        """Return the names of configured webservice item sets."""
+        if cherrypy.request.method != 'GET':
+            cherrypy.response.status = 405
+            return {'Error': '%s requests not allowed for this URL' % cherrypy.request.method}
+        return sorted(self.plugin._get_item_sets(), key=str.casefold)
+
+    @cherrypy.expose
     @cherrypy.tools.json_in()
     @cherrypy.tools.json_out()
     def itemset(self, set_id=None, mode=None):
@@ -395,7 +359,7 @@ class RESTWebServicesInterface(WebServiceInterface):
         REST function for items
         """
         if set_id is not None:
-            self.logger.debug(cherrypy.request.method)
+            self.logger.debug("Plugin '%s': %s", self.plugin.get_fullname(), cherrypy.request.method)
             if cherrypy.request.method not in 'GET':
                 return {'Error': '%s requests not allowed for this URL' % cherrypy.request.method}
 
@@ -434,7 +398,7 @@ class RESTWebServicesInterface(WebServiceInterface):
         REST function for items
         """
         if item_path is None:
-            self.logger.debug(cherrypy.request.method)
+            self.logger.debug("Plugin '%s': %s", self.plugin.get_fullname(), cherrypy.request.method)
             if cherrypy.request.method not in 'GET':
                 return {'Error': '%s requests not allowed for this URL' % cherrypy.request.method}
 
@@ -469,18 +433,28 @@ class RESTWebServicesInterface(WebServiceInterface):
             if self.plugin.get_mode() == 'all' or self.plugin.has_iattr(item.conf, 'webservices_set'):
                 if cherrypy.request.method == 'PUT' or cherrypy.request.method == 'POST':
                     data = cherrypy.request.json
-                    self.logger.debug(data)
+                    self.logger.debug("Plugin '%s': %s", self.plugin.get_fullname(), data)
                     if 'num' in item.type():
                         if self.plugin.is_int(data) or self.plugin.is_float(data):
                             item(data)
-                            self.logger.debug('Item with item path %s set to %s.' % (item_path, data))
+                            self.logger.debug(
+                                "Plugin '%s': Item with item path %s set to %s.",
+                                self.plugin.get_fullname(),
+                                item_path,
+                                data,
+                            )
                         else:
                             return {'Error': 'Item with item path %s is type num, value is %s.' % (item_path, data)}
                     elif 'bool' in item.type():
                         if self.plugin.is_int(data):
                             if data == 0 or data == 1:
                                 item(data)
-                                self.logger.debug('Item with item path %s set to %s.' % (item_path, data))
+                                self.logger.debug(
+                                    "Plugin '%s': Item with item path %s set to %s.",
+                                    self.plugin.get_fullname(),
+                                    item_path,
+                                    data,
+                                )
                             else:
                                 return {
                                     'Error': 'Item with item path %s is type bool, only 0 and 1 are accepted as integers, '
@@ -490,14 +464,24 @@ class RESTWebServicesInterface(WebServiceInterface):
                             try:
                                 data = self.plugin.to_bool(data)
                                 item(data)
-                                self.logger.debug('Item with item path %s set to %s.' % (item_path, data))
+                                self.logger.debug(
+                                    "Plugin '%s': Item with item path %s set to %s.",
+                                    self.plugin.get_fullname(),
+                                    item_path,
+                                    data,
+                                )
                             except Exception:
                                 return {
                                     'Error': 'Item with item path %s is type bool, value is %s.' % (item_path, data)
                                 }
                     elif 'str' in item.type():
                         item(data)
-                        self.logger.debug('Item with item path %s set to %s.' % (item_path, data))
+                        self.logger.debug(
+                            "Plugin '%s': Item with item path %s set to %s.",
+                            self.plugin.get_fullname(),
+                            item_path,
+                            data,
+                        )
                     else:
                         return {
                             'Error': 'Only str, num and bool items are supported by the REST PUT interface. Item with item path %s is %s'
