@@ -38,9 +38,9 @@ class Tasmota(MqttPlugin):
 
     PLUGIN_VERSION = '2.0.2'
 
-    LIGHT_MSG = ['HSBColor', 'Dimmer', 'Color', 'CT', 'Scheme', 'Fade', 'Speed', 'LedTable', 'White']
+    LIGHT_MSG = frozenset({'HSBColor', 'Dimmer', 'Color', 'CT', 'Scheme', 'Fade', 'Speed', 'LedTable', 'White'})
 
-    RF_MSG = ['RfSync', 'RfLow', 'RfHigh', 'RfCode']
+    RF_MSG = frozenset({'RfSync', 'RfLow', 'RfHigh', 'RfCode'})
 
     ZIGBEE_BRIDGE_DEFAULT_OPTIONS = {
         'SetOption89': 'OFF',
@@ -56,20 +56,11 @@ class Tasmota(MqttPlugin):
 
     ZIGBEE_BRIDGE_IDENTIFIER = ('zigbee_bridge', 'zb-gw03')  # typical friendly names of zigbee bridges
 
-    TASMOTA_ATTR_R_W = [
-        'relay',
-        'hsb',
-        'white',
-        'ct',
-        'rf_send',
-        'rf_key_send',
-        'zb_permit_join',
-        'zb_forget',
-        'zb_ping',
-        'rf_key',
-    ]
+    TASMOTA_ATTR_R_W = frozenset(
+        {'relay', 'hsb', 'white', 'ct', 'rf_send', 'rf_key_send', 'zb_permit_join', 'zb_forget', 'zb_ping', 'rf_key'}
+    )
 
-    TASMOTA_ZB_ATTR_R_W = ['power', 'hue', 'sat', 'ct', 'dimmer', 'ct_k']
+    TASMOTA_ZB_ATTR_R_W = frozenset({'power', 'hue', 'sat', 'ct', 'dimmer', 'ct_k'})
 
     ENV_SENSOR = ['DS18B20', 'AM2301', 'SHT3X', 'BMP280', 'DHT11']
 
@@ -106,7 +97,7 @@ class Tasmota(MqttPlugin):
 
     ESP32_SENSOR_KEYS = {'Temperature': 'esp32_temp'}
 
-    SENSORS = [*ENV_SENSOR, 'ENERGY']
+    SENSORS = frozenset((*ENV_SENSOR, 'ENERGY'))
 
     def __init__(self, sh):
         """
@@ -134,6 +125,7 @@ class Tasmota(MqttPlugin):
         self.tasmota_zb_bridge_topics = set()  # to hold all defined topics representing a zigbee bridge
         self.tasmota_zigbee_devices = {}  # to hold tasmota zigbee device information for web interface
         self.topics_of_retained_messages = []  # to hold all topics of retained messages
+        self._zigbee_bridge_topic = ''  # first device with zigbee data
 
         self.alive = None
 
@@ -848,7 +840,7 @@ class Tasmota(MqttPlugin):
                 return
 
             # Handling Lights and Dimmer
-            if any([i in status_sts for i in self.LIGHT_MSG]):
+            if not self.LIGHT_MSG.isdisjoint(status_sts):
                 self._handle_lights(tasmota_topic, info_topic, status_sts)
 
             # Handling of Power
@@ -984,7 +976,7 @@ class Tasmota(MqttPlugin):
                     self._handle_module(tasmota_topic, payload['Module'])
 
                 # Handling of Light messages
-                elif any([i in payload for i in self.LIGHT_MSG]):
+                elif not self.LIGHT_MSG.isdisjoint(payload):
                     self.logger.debug('Received Message decoded as light message.')
                     self._handle_lights(tasmota_topic, info_topic, payload)
 
@@ -2025,10 +2017,12 @@ class Tasmota(MqttPlugin):
         return list(self.tasmota_devices.keys())
 
     def get_tasmota_device_w_zigbee(self) -> str:
-        for tasmota_topic in self.tasmota_devices:
-            if self.tasmota_devices[tasmota_topic]['zigbee']:
-                return tasmota_topic
-        return ''
+        if not self._zigbee_bridge_topic:
+            for tasmota_topic, device in self.tasmota_devices.items():
+                if device['zigbee']:
+                    self._zigbee_bridge_topic = tasmota_topic
+                    break
+        return self._zigbee_bridge_topic
 
     def _has_capability(self, func, tasmota_topic: str = ''):
         """
