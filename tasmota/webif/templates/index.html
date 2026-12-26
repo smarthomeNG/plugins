@@ -204,7 +204,7 @@ Activate that function if needed, otherwise just remove the line to increase per
 				var newRowContentDevice = [
 					'', 
 					`<a class="text-shng" href="http://${device_data.ip}" target="_blank">${device}</a>`, 
-					device_data.online || "-", 
+					device_data.online ?? "-", 
 					device_data.friendly_name || "-", 
 					device_data.mac || "-", 
 					device_data.ip || "-", 
@@ -212,7 +212,7 @@ Activate that function if needed, otherwise just remove the line to increase per
 					getSensorList(device_data), 
 					device_data.fw_ver || "-", 
 					device_data.module || "-", 
-					device_data.wifi_signal || "-", 
+					device_data.wifi_signal ?? "-", 
 					`
 					<button id="ping" type="button" class="btn actionbutton btn-shng btn-sm" title="{{ _('Statusabfrage auslösen') }}" 
 							onclick="$('#button_id').val('tasmota_status');$('#button').val('${device}');$('#button_pressed').submit();">
@@ -417,10 +417,10 @@ Activate that function if needed, otherwise just remove the line to increase per
 					lights.hsb || "-",
 					formatValueWithUnit(lights.dimmer, '%'), 
 					lights.color || "-",
-					lights.ct || "-",
+					lights.ct ?? "-",
 					lights.scheme ?? "-",
 					lights.fade ?? "-",
-					lights.speed || "-",
+					lights.speed ?? "-",
 					lights.ledtable ?? "-",
 				];
 
@@ -486,8 +486,8 @@ Activate that function if needed, otherwise just remove the line to increase per
 					zigbee_device_data.ieeeaddr || "-", 
 					zigbee_device_data.manufacturer || "-", 
 					zigbee_device_data.modelid || "-", 
-					zigbee_device_data.linkquality || "-", 
-					zigbee_device_data.batterypercentage || "-", 
+					zigbee_device_data.linkquality ?? "-", 
+					zigbee_device_data.batterypercentage ?? "-", 
 					zigbee_device_data.lastseenepoch || "-",
 					`
 					<button id="ping" type="button" class="btn actionbutton btn-shng btn-sm" title="{{ _('Statusabfrage auslösen') }}" 
@@ -565,7 +565,7 @@ Activate that function if needed, otherwise just remove the line to increase per
 					var newRowContent = [
 						'',
 						info,
-						info_data || "-", 
+						info_data ?? "-", 
 					];
 					
 					// Define cell ids content
@@ -588,9 +588,9 @@ Activate that function if needed, otherwise just remove the line to increase per
 				var newRowContent = [
 					'',
 					'Durchschnittlich Messages je Minute empfangen',
-					tableData.msg_rcv_1min || "-",
-					tableData.msg_rcv_5min || "-",
-					tableData.msg_rcv_15min || "-",
+					tableData.msg_rcv_1min ?? "-",
+					tableData.msg_rcv_5min ?? "-",
+					tableData.msg_rcv_15min ?? "-",
 				];
 				
 				// Define cell ids content
@@ -613,9 +613,9 @@ Activate that function if needed, otherwise just remove the line to increase per
 				var newRowContent = [
 					'',
 					'Durchschnittlich Messages je Minute gesendet',
-					tableData.msg_snt_1min || "-",
-					tableData.msg_snt_5min || "-",
-					tableData.msg_snt_15min || "-",
+					tableData.msg_snt_1min ?? "-",
+					tableData.msg_snt_5min ?? "-",
+					tableData.msg_snt_15min ?? "-",
 				];
 				
 				// Define cell ids content
