@@ -274,10 +274,17 @@ document.addEventListener('submit', async function (event) {
     }
 
     const basePath = form.dataset.basePath;
-    const url = new URL(basePath + path, window.location.origin);
+    const valueField = form.elements.path_value;
+    const useValueQuery = basePath === '/ws' && valueField &&
+        (valueField.value === '.' || valueField.value === '..');
+    const requestPath = useValueQuery ? path.slice(0, path.lastIndexOf('/')) : path;
+    const url = new URL(basePath + requestPath, window.location.origin);
     const query = form.elements.query;
     if (query && query.value.trim()) {
         url.search = query.value.trim().replace(/^\?/, '');
+    }
+    if (useValueQuery) {
+        url.searchParams.set('value', valueField.value);
     }
     const writesSimpleItem = basePath === '/ws' && (path === '/items' || path.startsWith('/items/')) &&
         url.searchParams.has('value');
