@@ -162,6 +162,27 @@ class TestDiscoverySensors(MessageTestBase):
         self.assertEqual(19.3, self.value('dev1.temp'))
 
 
+class TestRetainedTelemetry(MessageTestBase):
+    def telemetry(self, retain: bool) -> None:
+        """Pass the sensor telemetry of dev1."""
+        self.tasmota.on_mqtt_message('tele/dev1/SENSOR', {'AM2301': {'Temperature': 19.3}}, 0, retain)
+
+    def test_retained_telemetry_does_not_bring_an_offline_device_online(self):
+        self.tasmota.on_mqtt_lwt_message('tele/dev1/LWT', False, 0, True)
+
+        self.telemetry(retain=True)
+
+        self.assertFalse(self.value('dev1.online'))
+        self.assertNotIn('last_seen', self.tasmota.tasmota_devices['dev1'])
+        self.assertEqual(19.3, self.value('dev1.temp'))
+
+    def test_telemetry_of_the_device_marks_it_online(self):
+        self.telemetry(retain=False)
+
+        self.assertTrue(self.value('dev1.online'))
+        self.assertIn('last_seen', self.tasmota.tasmota_devices['dev1'])
+
+
 class TestLights(MessageTestBase):
     def test_dimmer_and_white_0_are_set(self):
         for path in ('dev1.dimmer', 'dev1.white'):

@@ -50,6 +50,10 @@ dev1:
         type: num
         tasmota_topic: dev1
         tasmota_attr: temp
+    online:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_attr: online
     hum:
         type: num
         tasmota_topic: dev1

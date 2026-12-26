@@ -1068,6 +1068,10 @@ class Tasmota(MqttPlugin):
             else:
                 self.logger.warning(f"Received Message '{payload}' not handled within plugin.")
 
+            # a retained message is a replay of the broker and says nothing about the device being there
+            if retain:
+                return
+
             # setting new online-timeout
             self._mark_device_seen(tasmota_topic)
 
