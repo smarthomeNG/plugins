@@ -50,6 +50,18 @@ class TestButtons(TasmotaTestBase):
 
 
 class TestPageData(TestButtons.__base__):
+    def test_data_of_the_page_contains_no_tags(self):
+        plugin = self.plugin()
+        plugin.tasmota_devices['dev1']['friendly_name'] = '<img src=x onerror=alert(1)>'
+        web = WebInterface.__new__(WebInterface)
+        web.plugin = plugin
+        web.logger = plugin.logger
+
+        response = web.get_data_html(dataSet='devices_info')
+
+        self.assertNotIn('<', response)
+        self.assertEqual('<img src=x onerror=alert(1)>', json.loads(response)['devices_info']['dev1']['friendly_name'])
+
     def test_page_reads_only_data_of_the_response(self):
         plugin = self.plugin()
         web = WebInterface.__new__(WebInterface)

@@ -135,7 +135,8 @@ class WebInterface(SmartPluginWebIf):
 
         # return it as json the web page
         try:
-            return json.dumps(data, default=str)
+            # opened directly, the response is shown as HTML: keep texts from MQTT from forming tags
+            return json.dumps(data, default=str).replace('<', '\\u003c')
         except Exception as e:
             self.logger.error('get_data_html exception: {}'.format(e))
             return {}
