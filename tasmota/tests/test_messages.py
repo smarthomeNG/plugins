@@ -298,3 +298,19 @@ class TestOnlineStatus(MessageTestBase):
 
     def test_silent_device_goes_offline(self):
         self.assertFalse(self.online_after(timedelta(hours=2), timedelta(seconds=400)))
+
+
+class TestSetOption(MessageTestBase):
+    def test_option_of_a_normal_device_does_not_make_it_a_zigbee_bridge(self):
+        self.result({'SetOption83': 'ON'})
+
+        self.assertFalse(self.tasmota.has_zigbee('dev1'))
+        self.assertEqual('', self.tasmota.get_tasmota_device_w_zigbee())
+
+    def test_options_of_a_zigbee_bridge_complete_its_setup(self):
+        self.tasmota.tasmota_devices['dev1']['zigbee']['status'] = 'discovered'
+
+        for option, value in self.tasmota.ZIGBEE_BRIDGE_DEFAULT_OPTIONS.items():
+            self.result({option: value})
+
+        self.assertEqual('set', self.tasmota.tasmota_devices['dev1']['zigbee']['status'])

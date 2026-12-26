@@ -1572,6 +1572,9 @@ class Tasmota(MqttPlugin):
 
         # handle Setting listed in Zigbee Bridge Settings (wenn erster Key des Payload-Dict in Zigbee_Bridge_Default_Setting...)
         if next(iter(payload)) in self.ZIGBEE_BRIDGE_DEFAULT_OPTIONS:
+            # any device may report one of these options, only a zigbee bridge has a setup to complete
+            if not self.tasmota_devices[device]['zigbee'] and device not in self.tasmota_zb_bridge_topics:
+                return
             if not self.tasmota_devices[device]['zigbee'].get('setting'):
                 self.tasmota_devices[device]['zigbee']['setting'] = {}
             self.tasmota_devices[device]['zigbee']['setting'].update(payload)
