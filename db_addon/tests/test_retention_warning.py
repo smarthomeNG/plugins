@@ -70,8 +70,10 @@ class TestReadsDroppedRawData(unittest.TestCase):
         self.assertTrue(self.reads('max', 20, 40, oldest_raw=None))
 
 
-class TestDroppedRawDataWarning(TestDatabaseBase):
-    """The aggregate of the database plugin is simulated, there is none on SQLite."""
+class TestDroppedRawData(TestDatabaseBase):
+    """A meter whose raw data goes back 3 days only, rising from 100 to 102, read at noon. The older data in the
+    aggregate of the database plugin is simulated, there is none on SQLite.
+    """
 
     def setUp(self):
         database = self.plugin()
@@ -79,7 +81,7 @@ class TestDroppedRawDataWarning(TestDatabaseBase):
         self.item = get_item(self, 'main.num')
         today = datetime.datetime.combine(self.addon.shtime.today(), datetime.time(12))
         noon = self.addon._datetime_to_timestamp(today)
-        self.create_log(database, 'main.num', [(noon - age * 86400, None, age) for age in (3, 2, 1)])
+        self.create_log(database, 'main.num', [(noon - age * 86400, None, 103 - age) for age in (3, 2, 1)])
         for target, attribute, value in (
             (database, '_native_cagg_view', 'log_cagg_86400s'),
             (database, '_native_cagg_oldest', (noon - 20 * 86400) * 1000),
@@ -94,7 +96,7 @@ class TestDroppedRawDataWarning(TestDatabaseBase):
 
     def test_computes_from_the_raw_data_left_and_warns_once(self):
         with self.assertLogs(self.addon.logger, 'WARNING') as logs:
-            self.assertEqual(3, self.maximum(10)[0][1])
+            self.assertEqual(102, self.maximum(10)[0][1])
             self.maximum(10)
         self.assertEqual(1, len(logs.output))
         self.assertIn('item=main.num', logs.output[0])
@@ -102,6 +104,38 @@ class TestDroppedRawDataWarning(TestDatabaseBase):
     def test_silent_for_a_period_within_the_raw_data(self):
         with self.assertNoLogs(self.addon.logger, 'WARNING'):
             self.maximum(2)
+
+    def period(self, start, end):
+        return {'database_item': self.item, 'timeframe': 'day', 'start': start, 'end': end}
+
+    def test_no_value_for_a_period_whose_data_is_gone(self):
+        self.assertEqual([[None, None]], self.addon._query_item(func='max', **self.period(10, 8)))
+
+    def test_nothing_found_in_data_which_is_still_there_is_no_data(self):
+        result = self.addon._query_item(func='max', **self.period(2, 2), ignore_value_list=['< 0'])
+        self.assertEqual([[0, 0]], result)
+
+    def test_no_meter_reading_from_data_which_is_gone(self):
+        self.assertIsNone(self.addon._handle_zaehlerstand(self.period(10, 10)))
+        self.assertEqual(100, self.addon._handle_zaehlerstand(self.period(3, 3)))
+
+    def test_no_consumption_without_the_start_reading(self):
+        self.assertIsNone(self.addon._handle_verbrauch(self.period(10, 0)))
+        self.assertEqual(2, self.addon._handle_verbrauch(self.period(3, 0)))
+
+    def test_series_have_no_value_for_the_periods_whose_data_is_gone(self):
+        for handler, start, expected in (
+            (self.addon._handle_zaehlerstand_serie, 5, [None, None, 100, 101, 102]),
+            (self.addon._handle_verbrauch_serie, 4, [None, None, 1, 1]),
+        ):
+            with self.subTest(handler=handler.__name__):
+                result = handler({'database_item': self.item, 'timeframe': 'day', 'start': start})
+                self.assertEqual(expected, [value for _, value in result])
+
+    def test_a_series_is_not_set_if_a_query_fails(self):
+        with mock.patch.object(self.addon, '_query_log_timestamp', return_value=None):
+            params = {'database_item': self.item, 'timeframe': 'day', 'start': 2}
+            self.assertIsNone(self.addon._handle_zaehlerstand_serie(params))
 
 
 if __name__ == '__main__':

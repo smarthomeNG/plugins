@@ -48,7 +48,7 @@ from lib.shtime import Shtime
 from lib.plugin import Plugins
 from .webif import WebInterface
 from .item_attributes_master import ITEM_ATTRIBUTES
-from .retention import DbAddonFunction, native_retention_warning, reads_dropped_raw_data
+from .retention import DbAddonFunction, native_retention_warning, raw_data_dropped, reads_dropped_raw_data
 import lib.db
 
 HOUR = 'hour'
@@ -2104,7 +2104,7 @@ class DatabaseAddOn(SmartPlugin):
             self.logger.debug(f'{last_value=}')
 
         if last_value is None:
-            self.logger.info(f'No meter reading of item={query_params["database_item"].property.path}, query failed.')
+            self.logger.info(f'No meter reading of item={query_params["database_item"].property.path} available.')
             return None
 
         if isinstance(last_value, float):
@@ -2137,9 +2137,13 @@ class DatabaseAddOn(SmartPlugin):
                         'ignore_value_list': ignore_value_list,
                     }
                 )
+                begins = self._get_start_end_as_timestamp(timeframe, i, i)[0]
+                # a period whose raw data is gone has no value, anything else is a failed query
                 if value is None:
-                    return None
-                series.append([self._get_start_end_as_timestamp(timeframe, i, i)[0], value])
+                    bounds = self._retention_bounds(database_item, self._get_itemid(database_item))
+                    if bounds is None or not raw_data_dropped(begins, *bounds):
+                        return None
+                series.append([begins, value])
             return series
 
         begin = {k: self._get_start_end_as_timestamp(timeframe, k, k)[0] for k in range(start + 1)}
@@ -2880,10 +2884,24 @@ class DatabaseAddOn(SmartPlugin):
         if warning:
             self.logger.warning(warning)
 
-    def _warn_about_dropped_raw_data(
-        self, func: str, database_item: Item, item_id: int, ts_start: int, ts_end: int
-    ) -> None:
-        """Log a warning, once a day per database item, if a query of the raw data needs entries which
+    def _retention_bounds(self, database_item: Item, item_id: int) -> Union[tuple, None]:
+        """What raw_data_dropped() needs to know about database_item: time of its oldest raw entry, start of the
+        oldest bucket of its aggregate and width of the buckets. None without an aggregate.
+
+        _get_oldest_data() has to be called before, it reads the oldest bucket.
+        """
+        db_plugin = self._db_plugin
+        if db_plugin is None or db_plugin._native_cagg_view(database_item) is None:
+            return None
+        # the raw entry is read anew, retention may have dropped entries since the cached value was read
+        return (
+            self._read_log_oldest(item_id),
+            self.item_cache.get(database_item, {}).get('oldest_aggregate'),
+            db_plugin._maxage.interval_seconds_for(database_item) * 1000,
+        )
+
+    def _check_dropped_raw_data(self, func: str, database_item: Item, item_id: int, ts_start: int, ts_end: int) -> bool:
+        """Before a query of the raw data: log a warning, once a day per database item, if it needs entries which
         native retention has dropped. The result is computed from the entries left.
 
         :param func: query function.
@@ -2891,24 +2909,21 @@ class DatabaseAddOn(SmartPlugin):
         :param item_id: its database ID.
         :param ts_start: begin of the queried period in milliseconds.
         :param ts_end: end of the queried period in milliseconds.
+        :return: True if the period begins in dropped data: finding nothing then means not knowing the value
         """
-        db_plugin = self._db_plugin
+        bounds = self._retention_bounds(database_item, item_id)
+        if bounds is None:
+            return False
         cached = self.item_cache.get(database_item, {})
-        if db_plugin is None or cached.get('retention_warned') or db_plugin._native_cagg_view(database_item) is None:
-            return
-        # read anew, retention may have dropped entries since the cached value was read
-        oldest_raw = self._read_log_oldest(item_id)
-        interval_ms = db_plugin._maxage.interval_seconds_for(database_item) * 1000
-        # _get_oldest_data() has read the oldest bucket before
-        if not reads_dropped_raw_data(func, ts_start, ts_end, oldest_raw, cached.get('oldest_aggregate'), interval_ms):
-            return
-        cached['retention_warned'] = True
-        left = f'before {self._timestamp_to_timestring(oldest_raw)}' if oldest_raw is not None else 'altogether'
-        self.logger.warning(
-            f'Native retention of the database plugin has dropped the raw data of '
-            f'item={database_item.property.path} {left}. Values of periods reaching further back are computed '
-            f'from the raw data left, so they are incomplete.'
-        )
+        if not cached.get('retention_warned') and reads_dropped_raw_data(func, ts_start, ts_end, *bounds):
+            cached['retention_warned'] = True
+            left = f'before {self._timestamp_to_timestring(bounds[0])}' if bounds[0] is not None else 'altogether'
+            self.logger.warning(
+                f'Native retention of the database plugin has dropped the raw data of '
+                f'item={database_item.property.path} {left}. Periods reaching further back are computed from the '
+                f'raw data left, so their values are incomplete or missing.'
+            )
+        return raw_data_dropped(ts_start, *bounds)
 
     def _native_retention_active(self) -> bool:
         """True if native retention is configured in the database plugin, or a retention
@@ -3243,6 +3258,7 @@ class DatabaseAddOn(SmartPlugin):
             self._db_plugin._dump(items=[database_item])
 
         query_result = None
+        begins_dropped = False
         # the aggregates hold no rows to apply ignore_value_list to
         if not group and not group2 and not ignore_value_list:
             # the database plugin knows 'last_before' by its old name
@@ -3257,7 +3273,7 @@ class DatabaseAddOn(SmartPlugin):
                 query_result = [(ts_end, native_result[0])]
 
         if query_result is None:
-            self._warn_about_dropped_raw_data(func, database_item, item_id, ts_start, ts_end)
+            begins_dropped = self._check_dropped_raw_data(func, database_item, item_id, ts_start, ts_end)
             query_result = self._query_log_timestamp(**query_params)
 
         if self.debug_log.prepare:
@@ -3269,6 +3285,10 @@ class DatabaseAddOn(SmartPlugin):
                 f"Error occurred during '_query_log_timestamp' of item={database_item.property.path}. Aborting..."
             )
             return error_result
+
+        # nothing found in data which is partly gone is no value, not 0
+        if begins_dropped:
+            nodata_result = error_result
 
         if len(query_result) == 0:
             self.logger.info(

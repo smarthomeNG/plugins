@@ -115,8 +115,9 @@ Hinweise
 
  - Alle übrigen Abfragen, z. B. Temperatursummen, Wertelisten, gruppierte Abfragen und solche mit Ignorier-Wert, lesen
    nur Rohdaten. Reicht ein Zeitraum weiter zurück als die Rohdaten, die TimescaleDB noch aufbewahrt, wird das Ergebnis
-   aus den verbliebenen Daten berechnet und ist unvollständig. Das Plugin schreibt dann je Datenbank-Item höchstens
-   einmal am Tag eine Warnung ins Log.
+   aus den verbliebenen Daten berechnet und ist unvollständig. Findet sich darin nichts, gibt es keinen Wert statt 0;
+   ebenso hat ein Verbrauch keinen Wert, dessen Anfangsstand entfernt ist. Das Plugin schreibt dann je Datenbank-Item
+   höchstens einmal am Tag eine Warnung ins Log.
 
 
 mysql Datenbank

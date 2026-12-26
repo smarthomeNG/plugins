@@ -35,7 +35,17 @@ class TestConsumptionAfterRawDataDropped(TimescaleLiveTestBase):
         result = self.addon._query_item(
             func='last', database_item=item, timeframe='day', start=50, end=50, ignore_value_list=['!= 0']
         )
-        self.assertEqual([[0, 0]], result)
+        self.assertEqual([[None, None]], result)
+
+    def test_filtered_meter_values_of_dropped_periods_are_missing(self):
+        params = {'database_item': get_item(self, 'main.maxage'), 'timeframe': 'day', 'ignore_value_list': ['!= 0']}
+        self.assertIsNone(self.addon._handle_zaehlerstand({**params, 'start': 50, 'end': 50}))
+        self.assertIsNone(self.addon._handle_verbrauch({**params, 'start': 51, 'end': 50}))
+        # the start reading of this period is gone, the end reading is not
+        self.assertIsNone(self.addon._handle_verbrauch({**params, 'start': 55, 'end': 0}))
+        series = self.addon._handle_zaehlerstand_serie({**params, 'start': 55})
+        self.assertIsNone(series[0][1])
+        self.assertIsNotNone(series[-1][1])
 
     def test_periods_reaching_into_dropped_data_are_computed_with_a_warning(self):
         item = get_item(self, 'main.maxage')
