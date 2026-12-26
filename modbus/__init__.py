@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 # vim: set encoding=utf-8 tabstop=4 softtabstop=4 shiftwidth=4 expandtab
 #########################################################################
-# Copyright 2022 De Filippis Ivan
-# Copyright 2022 Ronny Schulz
-# Copyright 2023-2025 Bernd Meiners
+# Copyright 2026 Sebastian Helms
 #########################################################################
 # This file is part of SmartHomeNG.
 #
