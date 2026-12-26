@@ -202,7 +202,7 @@ class Tasmota(MqttPlugin):
 
         if self.has_iattr(item.conf, 'tasmota_topic'):
             tasmota_topic = self.get_iattr_value(item.conf, 'tasmota_topic')
-            self.logger.info(f'parsing item: {item.property.path} with tasmota_topic={tasmota_topic}')
+            self.logger.debug(f'parsing item: {item.property.path} with tasmota_topic={tasmota_topic}')
 
             tasmota_attr = self.get_iattr_value(item.conf, 'tasmota_attr')
             tasmota_relay = self.get_iattr_value(item.conf, 'tasmota_relay')
@@ -217,12 +217,12 @@ class Tasmota(MqttPlugin):
 
             # check for being Zigbee Bridge
             if tasmota_zb_device == 'bridge':
-                self.logger.info(f'Tasmota Device with Topic {tasmota_topic} defined as Zigbee Bridge')
+                self.logger.debug(f'Tasmota Device with Topic {tasmota_topic} defined as Zigbee Bridge')
                 self.tasmota_zb_bridge_topics.add(tasmota_topic)
 
             # handle tasmota
             if tasmota_attr:
-                self.logger.info(f'Item={item.property.path} identified for Tasmota with tasmota_attr={tasmota_attr}')
+                self.logger.debug(f'Item={item.property.path} identified for Tasmota with tasmota_attr={tasmota_attr}')
                 tasmota_attr = tasmota_attr.lower()
 
                 rf_key, rf_action = self._parse_rf_details(item, tasmota_rf_details)
@@ -249,7 +249,7 @@ class Tasmota(MqttPlugin):
 
             # handle tasmota zigbee
             elif tasmota_zb_device and tasmota_zb_attr:
-                self.logger.info(
+                self.logger.debug(
                     f'Item={item.property.path} identified for Tasmota Zigbee with tasmota_zb_device={tasmota_zb_device} and tasmota_zb_attr={tasmota_zb_attr}'
                 )
                 tasmota_zb_attr = tasmota_zb_attr.lower()
@@ -277,7 +277,7 @@ class Tasmota(MqttPlugin):
 
             # handle tasmota zigbee groups
             elif tasmota_zb_group and tasmota_zb_attr:
-                self.logger.info(
+                self.logger.debug(
                     f'Item={item.property.path} identified for Tasmota Zigbee with tasmota_zb_group={tasmota_zb_group} and tasmota_zb_attr={tasmota_zb_attr}'
                 )
                 tasmota_zb_attr = tasmota_zb_attr.lower()
@@ -293,7 +293,7 @@ class Tasmota(MqttPlugin):
 
             # handle tasmota smartmeter
             elif tasmota_sml_device and tasmota_sml_attr:
-                self.logger.info(
+                self.logger.debug(
                     f'Item={item.property.path} identified for Tasmota SML with tasmota_sml_device={tasmota_sml_device} and tasmota_sml_attr={tasmota_sml_attr}'
                 )
                 tasmota_sml_attr = tasmota_sml_attr.lower()
@@ -381,7 +381,7 @@ class Tasmota(MqttPlugin):
 
             # handle tasmota_attr
             if function == 'standard' and tasmota_attr in self.TASMOTA_ATTR_R_W:
-                self.logger.info(
+                self.logger.debug(
                     f'{item.property.path}, item has been changed in SmartHomeNG outside of this plugin in {caller} with value {item()}'
                 )
 
@@ -489,7 +489,7 @@ class Tasmota(MqttPlugin):
 
             # handle tasmota_zb_attr
             elif function in ('zigbee', 'zigbee_group'):
-                self.logger.info(
+                self.logger.debug(
                     f'update_item: item={item.property.path} with tasmota_zb_attr={tasmota_attr} has been changed from {caller} with value={item()}'
                 )
 
@@ -1632,7 +1632,7 @@ class Tasmota(MqttPlugin):
 
         """
 
-        self.logger.info('check_online_status: Checking online status of connected devices')
+        self.logger.debug('check_online_status: Checking online status of connected devices')
         now = self.shtime.now().replace(tzinfo=None)
         for tasmota_topic in self.tasmota_devices:
             if self.tasmota_devices[tasmota_topic].get('online') is True and self.tasmota_devices[tasmota_topic].get(
