@@ -89,7 +89,6 @@ class WebInterface(SmartPluginWebIf):
             plugin_shortname=self.plugin.get_shortname(),
             plugin_version=self.plugin.get_version(),
             plugin_info=self.plugin.get_info(),
-            maintenance=True if self.plugin.log_level < 20 else False,
         )
 
     @staticmethod

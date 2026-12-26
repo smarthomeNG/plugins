@@ -15,7 +15,10 @@ from plugins.db_addon import webif
 from plugins.db_addon.tests.base import addon_for, get_item
 
 # the parts of the framework's page which the plugin's template fills
-BASE_PAGE = '{% block headtable %}{% endblock %}{% block buttons %}{% endblock %}{% block bodytab1 %}{% endblock %}'
+BASE_PAGE = ''.join(
+    f'{{% block {block} %}}{{% endblock %}}'
+    for block in ('pluginscripts', 'headtable', 'buttons', 'bodytab1', 'bodytab2')
+)
 
 
 class TestWebInterface(unittest.TestCase):
@@ -108,6 +111,16 @@ class TestWebInterface(unittest.TestCase):
 
     def test_a_connection_without_timeouts_has_no_row_for_them(self):
         self.assertEqual([['database', 'check_same_thread', '']], self.header_rows('database', 'check_same_thread'))
+
+    def test_the_maintenance_table_is_set_up_at_every_log_level(self):
+        # the framework's style sheet hides the table until DataTable() has set it up
+        for level in (10, 20):
+            with self.subTest(log_level=level):
+                self.plugin.log_level = level
+                page = self.webif.index()
+
+                self.assertIn('<table id="mtable2"', page)
+                self.assertIn("$('#mtable2').DataTable(", page)
 
     def test_the_length_of_the_queue_is_shown(self):
         self.assertRegex(self.webif.index(), r'id="queue_length">\s*3 ')

@@ -238,7 +238,6 @@
             targets: [9], "className": "aktion"
           }].concat($.fn.dataTable.defaults.columnDefs)});
 
-        {% if maintenance %}
           mtable2 = $('#mtable2').DataTable( {
             columnDefs: [
             {
@@ -253,7 +252,6 @@
               title: '{{ _('content') }}',
               targets: [2], "className": "content"
             }].concat($.fn.dataTable.defaults.columnDefs)});
-        {% endif %}
       }
       catch (e) {
         console.warn("Datatable JS not loaded, showing standard table without reorder option " + e);
