@@ -1778,7 +1778,12 @@ class Tasmota(MqttPlugin):
             self.logger.info(
                 f"Item '{item.property.path}' via item_type '{item_type}' set to value '{item_value}' provided by '{src}'."
             )
-            item(item_value, self.get_shortname(), src)
+            try:
+                item(item_value, self.get_shortname(), src)
+            except Exception as e:
+                self.logger.warning(
+                    f"Could not set item '{item.property.path}' to '{item_value}': {e.__class__.__name__}: {e}"
+                )
 
     def _handle_new_discovered_device(self, tasmota_topic: str):
 

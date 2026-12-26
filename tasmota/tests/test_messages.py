@@ -210,3 +210,17 @@ class TestDeviceOffline(MessageTestBase):
 
         self.assertEqual('dev1', self.tasmota.get_tasmota_device_w_zigbee())
         self.assertEqual({}, self.tasmota.tasmota_devices['dev1']['lights'])
+
+
+class TestFailingItem(MessageTestBase):
+    def test_failing_item_is_logged_and_the_next_one_is_still_set(self):
+        broken = mock.MagicMock(side_effect=RuntimeError('boom'), conf={})
+        broken.property.path = 'dev1.broken'
+        items = [broken, self.item_at('dev1.power')]
+
+        with mock.patch.object(self.tasmota, 'get_items_for_mapping', return_value=items):
+            with self.assertLogs('plugins.tasmota', 'WARNING') as logs:
+                self.tasmota._set_item_value('dev1', 'relay.1', True, 'POWER')
+
+        self.assertIs(True, self.value('dev1.power'))
+        self.assertIn("Could not set item 'dev1.broken' to 'True': RuntimeError: boom", logs.output[0])
