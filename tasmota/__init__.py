@@ -1031,7 +1031,7 @@ class Tasmota(MqttPlugin):
                     self._handle_rf_answer(tasmota_topic, payload)
 
                 # Handling of Setting messages
-                elif next(iter(payload)).startswith('SetOption'):
+                elif next(iter(payload), '').startswith('SetOption'):
                     # elif any(item.startswith("SetOption") for item in payload.keys()):
                     self.logger.debug('Received Message decoded as Tasmota Setting message.')
                     self._handle_setting(tasmota_topic, payload)

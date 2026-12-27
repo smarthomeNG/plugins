@@ -54,6 +54,14 @@ class TestWifi(MessageTestBase):
         self.assertNotIn('wifi_signal', self.tasmota.tasmota_devices['dev1'])
 
 
+class TestEmptyMessage(MessageTestBase):
+    def test_empty_result_only_shows_the_device_online(self):
+        with self.assertNoLogs(self.tasmota.logger, 'ERROR'):
+            self.result({})
+
+        self.assertIs(True, self.value('dev1.online'))
+
+
 class TestRf(MessageTestBase):
     def test_received_rf_key_sets_its_item(self):
         self.result({'RfReceived': {'Sync': 10120, 'Low': 330, 'High': 980, 'Data': '3602B8', 'RfKey': 16}})
