@@ -25,8 +25,8 @@ parameters:
         type: str
         default: '%prefix%/%topic%/'
         description:
-            de: 'Vollständiges Topic (Prefix und Topic) zur Kommunikation mit den Tasmota Devices'
-            en: 'Full topic (prefix und topic) for communication with tasmota devices'
+            de: 'Vollständiges Topic zur Kommunikation mit den Tasmota Devices, wie in deren MQTT Konfiguration eingestellt. Es muss %prefix% und %topic% je einmal enthalten, andere Platzhalter (z.B. %id%) werden nicht unterstützt. Groß-/Kleinschreibung wird beachtet'
+            en: 'Full topic for communication with tasmota devices, as set in their MQTT configuration. It has to contain %prefix% and %topic% once each, other placeholders (e.g. %id%) are not supported. It is case-sensitive'
 
     telemetry_period:
         type: int

@@ -23,6 +23,7 @@
 
 from __future__ import annotations
 import json
+import re
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -123,16 +124,14 @@ class Tasmota(MqttPlugin):
 
         # get the parameters for the plugin (as defined in metadata plugin.yaml):
         self.telemetry_period = self.get_parameter_value('telemetry_period')
-        self.full_topic = self.get_parameter_value('full_topic').lower()
+        self.full_topic = self._valid_full_topic(self.get_parameter_value('full_topic'))
+        self._topic_pattern = re.compile(
+            re.escape(self.full_topic).replace('%prefix%', '(?P<prefix>[^/]+)').replace('%topic%', '(?P<topic>[^/]+)')
+            + '(?P<detail>[^/]+)'
+        )
         self.invalidate_on_disconnect = bool(self.get_parameter_value('invalidate_on_disconnect'))
         self.invalidate_on_timeout = bool(self.get_parameter_value('invalidate_on_timeout'))
         self.invalidate_timeout_factor = float(self.get_parameter_value('invalidate_timeout_factor') or 2.0)
-
-        # crate full_topic
-        if self.full_topic.find('%prefix%') == -1 or self.full_topic.find('%topic%') == -1:
-            self.full_topic = '%prefix%/%topic%/'
-        if self.full_topic[-1] != '/':
-            self.full_topic += '/'
 
         # Define properties
         self.tasmota_devices = {}  # to hold tasmota device information for web interface
@@ -633,7 +632,7 @@ class Tasmota(MqttPlugin):
                     # start device interview
                     self._interview_device(tasmota_topic)
 
-                    if payload['ft'] != self.full_topic:
+                    if payload.get('ft', '').rstrip('/') != self.full_topic.rstrip('/'):
                         self.logger.warning(
                             f'Device {device_name} discovered, but FullTopic of device does not match plugin setting!'
                         )
@@ -701,16 +700,12 @@ class Tasmota(MqttPlugin):
 
         try:
             self.logger.dbgmed(f'topic {topic} = {payload}')
-            self._handle_retained_message(topic, retain)
 
-            try:
-                (topic_type, tasmota_topic, info_topic) = topic.split('/')
-                self.logger.debug(
-                    f'topic_type={topic_type}, tasmota_topic={tasmota_topic}, info_topic={info_topic}, payload={payload}'
-                )
-            except ValueError:
-                self.logger.error(f'received topic {topic} is not in correct format.')
+            parts = self._split_topic(topic, payload)
+            if parts is None:
                 return
+            tasmota_topic, info_topic = parts
+            self._handle_retained_message(topic, retain)
 
             self.logger.debug(f'Received LWT Message for {tasmota_topic} with value={payload} and retain={retain}')
             if payload:
@@ -788,16 +783,12 @@ class Tasmota(MqttPlugin):
 
         try:
             self.logger.dbgmed(f'topic {topic} = {payload}')
-            self._handle_retained_message(topic, retain)
 
-            try:
-                (topic_type, tasmota_topic, info_topic) = topic.split('/')
-                self.logger.debug(
-                    f'topic_type={topic_type}, tasmota_topic={tasmota_topic}, info_topic={info_topic}, payload={payload}'
-                )
-            except ValueError:
-                self.logger.error(f'received topic {topic} is not in correct format.')
+            parts = self._split_topic(topic, payload)
+            if parts is None:
                 return
+            tasmota_topic, info_topic = parts
+            self._handle_retained_message(topic, retain)
 
             if not isinstance(payload, dict):
                 self.logger.debug('Payload not of type dict. Message will be discarded.')
@@ -914,16 +905,12 @@ class Tasmota(MqttPlugin):
 
         try:
             self.logger.dbgmed(f'topic {topic} = {payload}')
-            self._handle_retained_message(topic, retain)
 
-            try:
-                (topic_type, tasmota_topic, info_topic) = topic.split('/')
-                self.logger.debug(
-                    f'topic_type={topic_type}, tasmota_topic={tasmota_topic}, info_topic={info_topic}, payload={payload}'
-                )
-            except ValueError:
-                self.logger.error(f'received topic {topic} is not in correct format.')
+            parts = self._split_topic(topic, payload)
+            if parts is None:
                 return
+            tasmota_topic, info_topic = parts
+            self._handle_retained_message(topic, retain)
 
             if not isinstance(payload, dict):
                 self.logger.debug('Payload not of type dict. Message will be discarded.')
@@ -977,16 +964,12 @@ class Tasmota(MqttPlugin):
 
         try:
             self.logger.dbgmed(f'topic {topic} = {payload}')
-            self._handle_retained_message(topic, retain)
 
-            try:
-                (topic_type, tasmota_topic, info_topic) = topic.split('/')
-                self.logger.debug(
-                    f'topic_type={topic_type}, tasmota_topic={tasmota_topic}, info_topic={info_topic}, payload={payload}'
-                )
-            except ValueError:
-                self.logger.error(f'received topic {topic} is not in correct format.')
+            parts = self._split_topic(topic, payload)
+            if parts is None:
                 return
+            tasmota_topic, info_topic = parts
+            self._handle_retained_message(topic, retain)
 
             if not isinstance(payload, dict):
                 self.logger.debug('Payload not of type dict. Message will be discarded.')
@@ -1100,16 +1083,12 @@ class Tasmota(MqttPlugin):
 
         try:
             self.logger.dbgmed(f'topic {topic} = {payload}')
-            self._handle_retained_message(topic, retain)
 
-            try:
-                (topic_type, tasmota_topic, info_topic) = topic.split('/')
-                self.logger.debug(
-                    f'topic_type={topic_type}, tasmota_topic={tasmota_topic}, info_topic={info_topic}, payload={payload}'
-                )
-            except ValueError:
-                self.logger.error(f'received topic {topic} is not in correct format.')
+            parts = self._split_topic(topic, payload)
+            if parts is None:
                 return
+            tasmota_topic, info_topic = parts
+            self._handle_retained_message(topic, retain)
 
             device = self.tasmota_devices.get(tasmota_topic)
             if not device:
@@ -1646,6 +1625,41 @@ class Tasmota(MqttPlugin):
     #   MQTT Settings & Config
     ############################################################
 
+    def _valid_full_topic(self, full_topic: str) -> str:
+        """
+        Return ``full_topic`` with lowercase placeholders and a trailing slash
+
+        The rest is kept as it is, MQTT topics are case-sensitive.
+
+        :param full_topic: value of the plugin parameter
+        :return:           full topic, the default if ``full_topic`` is not usable
+        """
+        valid = re.sub('%(prefix|topic)%', lambda placeholder: placeholder.group().lower(), full_topic, flags=re.I)
+        fixed_part = valid.replace('%prefix%', '', 1).replace('%topic%', '', 1)
+        if '%' in fixed_part or '%prefix%' not in valid or '%topic%' not in valid:
+            self.logger.warning(
+                f"full_topic '{full_topic}' is not usable, it needs %prefix% and %topic% once each and no other placeholder. Using '%prefix%/%topic%/'."
+            )
+            return '%prefix%/%topic%/'
+        return valid if valid.endswith('/') else f'{valid}/'
+
+    def _split_topic(self, topic: str, payload) -> tuple[str, str] | None:
+        """
+        Split the topic of a received message according to ``full_topic``
+
+        :param topic:   MQTT topic
+        :param payload: MQTT message payload, for the log only
+        :return:        tasmota topic of the device and detail (e.g. STATE), None for a topic of something else
+        """
+        match = self._topic_pattern.fullmatch(topic)
+        if not match:
+            self.logger.debug(f"Topic {topic} does not match full_topic '{self.full_topic}', message ignored.")
+            return None
+        self.logger.debug(
+            f'topic_type={match["prefix"]}, tasmota_topic={match["topic"]}, info_topic={match["detail"]}, payload={payload}'
+        )
+        return match['topic'], match['detail']
+
     def add_tasmota_subscriptions(self):
         self.logger.info('Further tasmota_subscriptions for regular/cyclic messages will be added')
 
@@ -1701,7 +1715,7 @@ class Tasmota(MqttPlugin):
         build the topic in Tasmota style and add the subscription to mqtt
 
         :param prefix:          prefix of topic to subscribe to
-        :param topic:           unique part of topic to subscribe to
+        :param topic:           unique part of topic to subscribe to, '+' for all devices
         :param detail:          detail of topic to subscribe to
         :param payload_type:    payload type of the topic (for this subscription to the topic)
         :param bool_values:     bool values (for this subscription to the topic)
@@ -1710,7 +1724,11 @@ class Tasmota(MqttPlugin):
 
         """
 
-        tpc = self.full_topic.replace('%prefix%', prefix)
+        full_topic = self.full_topic
+        if topic == '+':
+            # a wildcard takes a whole level: tasmota_%topic% needs + and not tasmota_+
+            full_topic = re.sub('[^/]*%topic%[^/]*', '%topic%', full_topic)
+        tpc = full_topic.replace('%prefix%', prefix)
         tpc = tpc.replace('%topic%', topic)
         tpc += detail
         self.add_subscription(tpc, payload_type, bool_values=bool_values, callback=callback)
