@@ -7,11 +7,11 @@
 tasmota
 =======
 
-Das Plugin dienst zur Steuerung von Tasmota Devices über MQTT. Zur Aktivierung von MQTT für die Tasmota Devices
+Das Plugin dient zur Steuerung von Tasmota Devices über MQTT. Zur Aktivierung von MQTT für die Tasmota Devices
 bitte die Dokumentation des jeweiligen Devices zu Rate ziehen.
 
 Unterstützte Funktionen sind:
-    * Relays eines Tasmota Devices (bis zu 4)
+    * Relais eines Tasmota Devices (bis zu 4)
     * Tasten eines Tasmota Devices (bis zu 4)
     * DS18B20 Temperatursensoren
     * AM2301 Sensoren für Temperatur und Luftfeuchte
@@ -26,8 +26,8 @@ Unterstützte Funktionen sind:
 
 .. attention::
 
-    Das Plugin kommuniziert über MQTT und benötigt das mqtt neues Modul, welches die Kommunikation mit dem MQTT Broker
-    durchführt. Dieses Modul muß geladen und konfiguriert sein, damit das Plugin funktioniert.
+    Das Plugin kommuniziert über MQTT und benötigt das Modul ``mqtt``, welches die Kommunikation mit dem MQTT Broker
+    durchführt. Dieses Modul muss geladen und konfiguriert sein, damit das Plugin funktioniert.
 
 
 Konfiguration
@@ -97,16 +97,16 @@ Dabei definiert
 
     - ``tasmota_topic`` die Tasmota-Topic des Gerätes, an dem der SML-Lesekopf angeschlossen ist.
     - ``tasmota_sml_device`` den Namen des SML-Lesekopfes (Sensorname)
-    - ``tasmota_sml_attr`` den Namen des Keys aus dem Werte-Dictionary, dass dem Item zugewiesen werden soll.
+    - ``tasmota_sml_attr`` den Namen des Keys aus dem Werte-Dictionary, das dem Item zugewiesen werden soll.
 
-Die/Eine MQTT Message zum Beispiel oben.
+Eine MQTT Message zum Beispiel oben:
 
 .. code-block:: text
 
     ``tele/tasmota_sml2mqtt/SENSOR = {"Time":"2023-01-27T17:20:45","MT631":{"Total_in":0001.000}}``
 
-Den Namen des SML-Devices (hier MT631), die Keys für das gelieferte Dictionary (Zuweisung des Werte) etc. wird direkt im
-Tasmota-Script zum Konfiguration des SML-Devices definiert.
+Den Namen des SML-Devices (hier MT631), die Keys für das gelieferte Dictionary (Zuweisung der Werte) etc. werden direkt im
+Tasmota-Script zur Konfiguration des SML-Devices definiert.
 
 .. code-block:: text
 
@@ -120,7 +120,7 @@ Tasmota-Script zum Konfiguration des SML-Devices definiert.
     1,77070100100700ff@1,aktueller Verbrauch,W,Power_curr,2
     #
 
-Der Sendezykus der Werte über ebenfalls in der Konfiguration des Scripts mit <precision> definiert.
+Der Sendezyklus der Werte wird ebenfalls in der Konfiguration des Scripts mit <precision> definiert.
 "number of decimal places. Add 16 to transmit the data immediately. Otherwise it is transmitted on TelePeriod only."
 Siehe hierzu: https://tasmota.github.io/docs/Smart-Meter-Interface/#meter-metrics
 
@@ -130,6 +130,29 @@ Siehe hierzu: https://tasmota.github.io/docs/Smart-Meter-Interface/#meter-metric
     1,1-0:1.8.0*255(@1,consumption,KWh,Total_in,20 precision of 4, transmitted immediately (4 + 16 = 20)
 
 Vollständige Informationen zur Konfiguration und die Beschreibung der Item-Attribute sind unter **plugin.yaml** zu finden.
+
+Full Topic der Devices
+----------------------
+
+Der Plugin-Parameter ``full_topic`` muss der Einstellung "Full Topic" in der MQTT Konfiguration der Tasmota Devices
+entsprechen. Standard ist bei beiden ``%prefix%/%topic%/``. Weicht ein Device davon ab, schreibt das Plugin eine Warnung
+ins Log.
+
+    * ``%prefix%`` und ``%topic%`` müssen je einmal vorkommen. Reihenfolge und weitere Bestandteile sind frei, z.B.
+      ``Home/%topic%/%prefix%/``.
+    * Andere Platzhalter (z.B. ``%id%``) werden nicht unterstützt. Das Plugin warnt dann im Log und verwendet den Standard.
+    * Groß- und Kleinschreibung wird beachtet.
+
+Online-Status eines Devices
+---------------------------
+
+Das Attribut ``online`` zeigt, ob ein Device erreichbar ist:
+
+    * Meldet das Device per LWT "Offline", gilt es sofort als offline.
+    * Bleibt diese Meldung aus, gilt es als offline, wenn es zwei Telemetrie-Perioden (``telemetry_period``) + 5 Sekunden
+      lang nichts gesendet hat. Eine einzelne verlorene Nachricht genügt also nicht. Geprüft wird einmal je
+      Telemetrie-Periode; bei 300 Sekunden dauert es daher etwa 10 bis 15 Minuten.
+    * Sendet das Device wieder, gilt es sofort als online.
 
 Datenlücken bei Ausfall eines Devices
 -------------------------------------
@@ -177,7 +200,7 @@ Item wählt seinen Kanal mit ``tasmota_relay``. Ohne das Attribut erhält es die
 Bekannte tasmota-Attribute
 --------------------------
 
-Die folgenden Attribute (Werte für das Item-Attribut ``tasmota-attr``) sind bisher bekannt und unterstützt:
+Die folgenden Attribute (Werte für das Item-Attribut ``tasmota_attr``) sind bisher bekannt und unterstützt:
 
     * "relay": Schalten des Relais -> bool, r/w
     * "button": Drücken einer Taste -> str, r/o
@@ -200,11 +223,11 @@ Die folgenden Attribute (Werte für das Item-Attribut ``tasmota-attr``) sind bis
     * "hsb": Hue, Saturation, Brightness (HSB) bei RGBW Tasmota Devices (H801) -> list, r/w
     * "white": Helligkeit des Weißkanals in % bei RGBW Tasmota Devices (H801) -> num, r/w
     * "ct": Farbtemperatur in Mired (153 kaltweiß - 500 warmweiß) bei Tasmota Devices mit einstellbarer Farbtemperatur -> num, r/w
-    * "dimmer": Dimmwert in % Tasmota Devices -> num, r/w
+    * "dimmer": Dimmwert in % bei Tasmota Devices -> num, r/w
     * "rf_recv": Empfangene RF Daten bei Tasmota Device mit RF Sendemöglichkeit (SONOFF RF Bridge) -> str, r/o
     * "rf_send": Zu sendende RF Daten bei Tasmota Device mit RF Sendemöglichkeit (SONOFF RF Bridge) -> dict {'RfSync': 12220, 'RfLow': 440, 'RfHigh': 1210, 'RfCode':'#F06104'}, r/w
-    * "rf_key_send": Zu sendender RF-Key Tasmota Device mit RF Sendemöglichkeit (SONOFF RF Bridge) -> num [1-16], r/w
-    * "rf_key_recv": Empfangener RF-Key Tasmota Device mit RF Sendemöglichkeit (SONOFF RF Bridge), 0 bei Signalen ohne RF-Key -> num [0-16], r/o
+    * "rf_key_send": Zu sendender RF-Key bei Tasmota Device mit RF Sendemöglichkeit (SONOFF RF Bridge) -> num [1-16], r/w
+    * "rf_key_recv": Empfangener RF-Key bei Tasmota Device mit RF Sendemöglichkeit (SONOFF RF Bridge), 0 bei Signalen ohne RF-Key -> num [0-16], r/o
     * "rf_key": Empfang und Senden des RF-Keys aus ``tasmota_rf_details`` (SONOFF RF Bridge) -> bool, r/w. Gesendet wird nur, wenn das Item den Wert erhält, den auch der Empfang setzt (``True``, bei ``<key>=false`` ``False``, bei ``<key>=toggle`` jede Änderung); ein Zurücksetzen, z.B. per ``autotimer``, sendet nichts.
     * "zb_permit_join": Schaltet das Pairing an der ZigBee Bridge ein/aus -> bool, r/w
     * "zb_forget": Löscht das Zigbee-Gerät aus dem Item Wert aus der Liste bekannter Geräte in der Zigbee-Bridge -> str, r/w
@@ -216,7 +239,7 @@ Die folgenden Attribute (Werte für das Item-Attribut ``tasmota-attr``) sind bis
     * "esp32_temp": Temperatur des ESP32
 
 
-Die folgenden ZigBee-Attribute (Werte für das Item-Attribute ``tasmota-zb-attr``) sind bisher bekannt und unterstützt:
+Die folgenden ZigBee-Attribute (Werte für das Item-Attribut ``tasmota_zb_attr``) sind bisher bekannt und unterstützt:
 
     * "device": Geräte_ID Kurzform -> str, r/o
     * "power": Schalter true/false -> bool, r/w
@@ -229,9 +252,9 @@ Die folgenden ZigBee-Attribute (Werte für das Item-Attribute ``tasmota-zb-attr`
     * "humidity": Feuchtigkeit -> num, r/o
     * "reachable": Erreichbarkeit -> bool, r/o
     * "batterypercentage": Batteriefüllung in % -> num, r/o
-    * "batterylastseenepoch": Letzte Batteriemeldung -> datetime, r/o
+    * "batterylastseenepoch": Letzte Batteriemeldung -> datetime mit Zeitzone, r/o
     * "lastseen": Letzter Kontakt vor xx Sekunden -> num, r/o
-    * "lastseenepoch": Letzter Kontakt -> datetime, r/o
+    * "lastseenepoch": Letzter Kontakt -> datetime mit Zeitzone, r/o
     * "linkquality": Verbindungsqualität -> num, r/o
     * "ieeeaddr": IEEE-Adresse -> str, r/o
     * "modelid": Model-ID -> str, r/o
@@ -250,7 +273,7 @@ Die folgenden ZigBee-Attribute (Werte für das Item-Attribute ``tasmota-zb-attr`
     * "batteryvoltage": Batteriespannung
     * "shutterclose": Rollo schließen
     * "shutteropen": Rollo öffnen
-    * "endpoint": Endlage erreicht
+    * "endpoint": Endpunkt des Zigbee Devices, der die Meldung gesendet hat -> num, r/o
     * "huemove": Farbbewegung Hue
     * "0300!0a": 0300!0a
     * "0300!01": 0300!01
@@ -265,7 +288,10 @@ Die folgenden ZigBee-Attribute (Werte für das Item-Attribute ``tasmota-zb-attr`
     * "0008!05": 0008!05
 
 
-Weitere Attribute sind - z.B. bei neuen Geräten - möglich. In vielen Fällen können diese ohne weiter Änderungen genutzt werden; wenn dies in Einzelfällen nicht funktioniert, bitten wir um Information an die Entwickler.
+Die Zeitangaben "lastseenepoch" und "batterylastseenepoch" enthalten immer die Zeitzone von SmartHomeNG. In Logiken sind sie
+deshalb mit ``sh.shtime.now()`` zu vergleichen, nicht mit ``datetime.now()`` ohne Zeitzone.
+
+Weitere Attribute sind - z.B. bei neuen Geräten - möglich. In vielen Fällen können diese ohne weitere Änderungen genutzt werden; wenn dies in Einzelfällen nicht funktioniert, bitten wir um Information an die Entwickler.
 
 
 Web Interface des Plugins
@@ -283,13 +309,13 @@ Das Webinterface zeigt die Items an, für die ein Tasmota Device konfiguriert is
 Tasmota Devices
 ---------------
 
-Das Webinterface zeigt Informationen zu den konfigurierten Tasmota Devices an, sowie etwa hinzugekommen Devices die
-in SmartHomeNG noch nicht konfiguriert (mit einem Item vebunden) sind.
+Das Webinterface zeigt Informationen zu den konfigurierten Tasmota Devices an, sowie etwa hinzugekommene Devices, die
+in SmartHomeNG noch nicht konfiguriert (mit einem Item verbunden) sind.
 
 .. image:: user_doc/assets/webif_tab2.jpg
    :class: screenshot
 
-Ein Klick auf das Tasmota Topic öffnet Konfigurationsseite des Devices.
+Ein Klick auf das Tasmota Topic öffnet die Konfigurationsseite des Devices.
 
 
 Tasmota Details
@@ -305,8 +331,8 @@ Informationen bereitstellt.
 Tasmota Zigbee Devices
 ----------------------
 
-Das Webinterface zeigt Informationen der ZigbeeDevices, die das jeweilige Device bereitstellt.
-Dabei werden im jeweilgen Feld "Content Data" die verfügbaren Daten anzeigt. Um diese einem Item zuzuweisen,
+Das Webinterface zeigt Informationen der Zigbee Devices, die das jeweilige Device bereitstellt.
+Dabei werden im jeweiligen Feld "Content Data" die verfügbaren Daten angezeigt. Um diese einem Item zuzuweisen,
 muss die 'Device ID' als Wert für das Attribut 'tasmota_zb_device' und ein Key des Dictionary in der Spalte
 'Content Data' als Wert für das Attribut 'tasmota_zb_attr' verwendet werden.
 
@@ -326,4 +352,4 @@ Das Webinterface zeigt Informationen zum genutzten MQTT Broker an.
 Tasmota Maintenance
 -------------------
 
-Wenn der LogLevel des Plugin "DEBUG" oder "DEVELOP" ist, erscheint ein weiterer Tab mit weiteren Informationen zum Plugin.
+Wenn der LogLevel des Plugins "DEBUG" oder "DEVELOP" ist, erscheint ein weiterer Tab mit weiteren Informationen zum Plugin.
