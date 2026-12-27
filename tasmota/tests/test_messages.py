@@ -501,3 +501,97 @@ class TestSensorTables(MessageTestBase):
                 self.assertEqual(
                     (True, False), (self.tasmota.has_env_sensor(topic), self.tasmota.has_other_sensor(topic))
                 )
+
+
+class TestUnusualMessages(MessageTestBase):
+    """Messages that differ from the ones of a common device are handled without an exception."""
+
+    def test_answer_to_a_button_setting_is_no_button_press(self):
+        for payload in ({'ButtonDebounce': 50}, {'ButtonRetain': 'OFF'}, {'Button1': 'unexpected'}):
+            with self.subTest(payload=payload), self.assertNoLogs(self.tasmota.logger, 'ERROR'):
+                self.result(payload)
+
+                self.assertEqual({}, self.tasmota.tasmota_devices['dev1']['button'])
+
+    def test_rf_data_of_a_receiver_without_keys(self):
+        with self.assertNoLogs(self.tasmota.logger, 'ERROR'):
+            self.result({'RfReceived': {'Data': '0x7028D', 'Bits': 24, 'Protocol': 1, 'Pulse': 238}})
+
+        self.assertEqual('0x7028D', self.tasmota.tasmota_devices['dev1']['rf']['rf_received']['Data'])
+
+    def test_status_part_with_a_key_like_rf_is_no_rf_message(self):
+        with self.assertNoLogs(self.tasmota.logger, 'ERROR'):
+            self.status0({**STATUS0, 'StatusSTS': {'RestartReason': 'x', 'Uptime': '0T01:00:00'}})
+
+        self.assertEqual('0T01:00:00', self.tasmota.tasmota_devices['dev1']['uptime'])
+
+    def test_discovery_without_device_name(self):
+        payload = {'t': 'dev1', 'ft': '%prefix%/%topic%/'}
+        self.tasmota.tasmota_zb_bridge_topics.add('dev1')
+
+        with self.assertNoLogs(self.tasmota.logger, 'ERROR'):
+            self.tasmota.on_mqtt_discovery_message('tasmota/discovery/84CCA8AA1B0E/config', payload, 0, True)
+
+        self.assertEqual('discovered', self.tasmota.tasmota_devices['dev1']['zigbee'].get('status'))
+
+    def test_zigbee_light_without_colour_temperature(self):
+        with self.assertNoLogs(self.tasmota.logger, 'ERROR'):
+            self.tasmota.on_mqtt_message(
+                'tele/dev1/SENSOR', {'ZbReceived': {'Fenster_01': {'CT': 0, 'Contact': 1}}}, 0, False
+            )
+
+        self.assertEqual(1, self.value('dev1.window'))
+
+    def test_last_contact_of_a_zigbee_device_has_a_timezone(self):
+        for payload in ({'Contact': 1}, {'LastSeenEpoch': 1668953504, 'BatteryLastSeenEpoch': 1668953504}):
+            with self.subTest(payload=payload):
+                self.tasmota.on_mqtt_message('tele/dev1/SENSOR', {'ZbReceived': {'Fenster_01': payload}}, 0, False)
+
+                seen = self.tasmota.tasmota_zigbee_devices['Fenster_01']['lastseenepoch']
+                self.assertIsNotNone(seen.tzinfo)
+
+    def test_network_key_of_a_zigbee_bridge_is_not_stored(self):
+        self.result({'ZbConfig': {'Channel': 11, 'PanID': '0x0C84', 'KeyL': '0xAAA8', 'KeyH': '0xBBB8'}})
+
+        self.assertEqual({'Channel': 11, 'PanID': '0x0C84'}, self.tasmota.tasmota_devices['dev1']['zigbee']['zbconfig'])
+
+
+class TestNewDeviceMeanwhile(MessageTestBase):
+    """The MQTT thread may add a device while the plugin goes through the known ones."""
+
+    def test_checks_of_all_devices_survive_a_new_device(self):
+        def add_device(*args, **kwargs):
+            self.tasmota.tasmota_devices.setdefault('dev9', {'zigbee': {}})
+
+        self.state({'Uptime': '0T00:10:00'})
+        later = self.tasmota.shtime.now() + timedelta(seconds=10000)
+        for name in ('_set_device_offline', '_invalidate_device_items'):
+            self.tasmota.tasmota_devices.pop('dev9', None)
+            with self.subTest(name=name), mock.patch.object(self.tasmota, name, side_effect=add_device):
+                with mock.patch.object(self.tasmota.shtime, 'now', return_value=later):
+                    self.tasmota.check_online_status()
+
+    def test_poll_of_zigbee_devices_survives_a_new_device(self):
+        def add_device(*args, **kwargs):
+            self.tasmota.tasmota_zigbee_devices['new'] = {}
+            return True
+
+        self.tasmota.tasmota_zigbee_devices['Fenster_01'] = {}
+        with mock.patch.object(self.tasmota, '_poll_zigbee_device', side_effect=add_device):
+            self.assertTrue(self.tasmota._poll_zigbee_devices('dev1'))
+
+
+class TestDocumentation(MessageTestBase):
+    def test_attributes_set_by_the_plugin_are_documented(self):
+        doc = (Path(__file__).parent.parent / 'user_doc.rst').read_text(encoding='utf-8')
+        documented = set(re.findall(r'^    \* "(\w+)":', doc.split('Bekannte tasmota-Attribute')[1], re.M))
+        plugin = self.tasmota
+        attributes = {
+            *plugin.TASMOTA_ATTR_R_W,
+            *plugin.ENERGY_SENSOR_KEYS.values(),
+            *plugin.ENV_SENSOR_KEYS.values(),
+            *plugin.ANALOG_SENSOR_KEYS.values(),
+            *plugin.ESP32_SENSOR_KEYS.values(),
+        }
+
+        self.assertEqual(set(), attributes - documented)

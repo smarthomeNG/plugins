@@ -637,7 +637,7 @@ class Tasmota(MqttPlugin):
 
                     # if zigbee bridge, process those
                     if (
-                        any(x in device_name.lower() for x in self.ZIGBEE_BRIDGE_IDENTIFIER)
+                        any(x in (device_name or '').lower() for x in self.ZIGBEE_BRIDGE_IDENTIFIER)
                         or tasmota_topic in self.tasmota_zb_bridge_topics
                     ):
                         self.logger.info(f'Zigbee Bridge discovered as device {device_name}')
@@ -671,7 +671,7 @@ class Tasmota(MqttPlugin):
 
                 # find matching tasmota_topic
                 tasmota_topic = None
-                for entry in self.tasmota_devices:
+                for entry in list(self.tasmota_devices):
                     if self.tasmota_devices[entry].get('device_id') == device_id:
                         tasmota_topic = entry
                         break
@@ -870,8 +870,8 @@ class Tasmota(MqttPlugin):
                 self._handle_power(tasmota_topic, info_topic, status_sts)
 
             # Handling of RF messages
-            if any(item.startswith('R') for item in status_sts.keys()):
-                self._handle_rf(tasmota_topic, info_topic, status_sts)
+            if 'RfReceived' in status_sts:
+                self._handle_rf(tasmota_topic, info_topic, status_sts['RfReceived'])
 
             # Handling of Wi-Fi
             if 'Wifi' in status_sts:
@@ -1043,7 +1043,7 @@ class Tasmota(MqttPlugin):
                     self._handle_uptime_sec(tasmota_topic, payload['UptimeSec'])
 
                 # Handling of Button messages
-                if any(item.startswith('Button') for item in payload.keys()):
+                if any(self._is_button_press(key, value) for key, value in payload.items()):
                     self.logger.debug('Received Message decoded as button message.')
                     self._handle_button(tasmota_topic, info_topic, payload)
 
@@ -1181,20 +1181,15 @@ class Tasmota(MqttPlugin):
                 zigbee_device_dict.update({'sat': _254_to_100(zigbee_device_dict['sat'])})
             if 'hue' in zigbee_device_dict:
                 zigbee_device_dict.update({'hue': _254_to_360(zigbee_device_dict['hue'])})
-            if 'ct' in zigbee_device_dict:
+            if zigbee_device_dict.get('ct'):
                 zigbee_device_dict['ct_k'] = _mired_to_kelvin(zigbee_device_dict['ct'])
 
             # Korrektur des LastSeenEpoch von Timestamp zu datetime
-            if 'lastseenepoch' in zigbee_device_dict:
-                zigbee_device_dict.update(
-                    {'lastseenepoch': datetime.fromtimestamp(zigbee_device_dict['lastseenepoch'])}
-                )
-            else:
-                zigbee_device_dict.update({'lastseenepoch': self.shtime.now()})
-            if 'batterylastseenepoch' in zigbee_device_dict:
-                zigbee_device_dict.update(
-                    {'batterylastseenepoch': datetime.fromtimestamp(zigbee_device_dict['batterylastseenepoch'])}
-                )
+            now = self.shtime.now()
+            zigbee_device_dict.setdefault('lastseenepoch', now.timestamp())
+            for key in ('lastseenepoch', 'batterylastseenepoch'):
+                if key in zigbee_device_dict:
+                    zigbee_device_dict[key] = datetime.fromtimestamp(zigbee_device_dict[key], tz=now.tzinfo)
 
             # Udpate des Sub-Dicts
             self.tasmota_zigbee_devices[zigbee_device].update(zigbee_device_dict)
@@ -1398,6 +1393,11 @@ class Tasmota(MqttPlugin):
             item_relay = f'relay.{relay_index}'
             self._set_item_value(device, item_relay, power_dict[power], function)
 
+    @staticmethod
+    def _is_button_press(key: str, value) -> bool:
+        """Whether a part of a message reports a pressed button; settings like ``ButtonDebounce`` do not."""
+        return re.fullmatch(r'Button\d*', key) is not None and isinstance(value, dict)
+
     def _handle_button(self, device: str, function: str, payload: dict) -> None:
         """
         Extracts Button action out of payload and updates plugin dict
@@ -1409,7 +1409,7 @@ class Tasmota(MqttPlugin):
         """
         # payload = {'Button1': {'Action': 'SINGLE'}}
 
-        button_dict = {key: val for key, val in payload.items() if key.startswith('Button')}
+        button_dict = {key: val for key, val in payload.items() if self._is_button_press(key, val)}
         self.tasmota_devices[device]['button'].update(button_dict)
         for button in button_dict:
             button_index = 1 if len(button) == 6 else str(button[6:])
@@ -1445,6 +1445,9 @@ class Tasmota(MqttPlugin):
         self.tasmota_devices[device]['rf']['rf_received'] = payload
         self._set_item_value(device, 'rf_recv', payload['Data'], function)
 
+        # only an RF bridge has keys, a plain receiver reports e.g. {'Data': '0x7028D', 'Bits': 24, 'Protocol': 1}
+        if 'RfKey' not in payload:
+            return
         rf_key = 0 if payload['RfKey'] == 'None' else int(payload['RfKey'])
         self._set_item_value(device, 'rf_key_recv', rf_key, function)
         self._set_item_value(device, f'rf_key.{rf_key}', True, function)
@@ -1473,7 +1476,10 @@ class Tasmota(MqttPlugin):
 
         """
         # stat/SONOFF_ZB1/RESULT = {"ZbConfig":{"Channel":11,"PanID":"0x0C84","ExtPanID":"0xCCCCCCCCAAA8CC84","KeyL":"0xAAA8CC841B1F40A1","KeyH":"0xAAA8CC841B1F40A1","TxRadio":20}}
-        self.tasmota_devices[device]['zigbee']['zbconfig'] = payload
+        # the network key is a secret, the web interface shows all device data
+        self.tasmota_devices[device]['zigbee']['zbconfig'] = {
+            key: value for key, value in payload.items() if key not in ('KeyL', 'KeyH')
+        }
 
     def _handle_zbstatus(self, device: str, payload: dict) -> None:
         """
@@ -1680,7 +1686,8 @@ class Tasmota(MqttPlugin):
 
         self.logger.debug('check_online_status: Checking online status of connected devices')
         now = self.shtime.now().replace(tzinfo=None)
-        for tasmota_topic in self.tasmota_devices:
+        # copies: the MQTT thread may add a device meanwhile
+        for tasmota_topic in list(self.tasmota_devices):
             if self.tasmota_devices[tasmota_topic].get('online') is True and self.tasmota_devices[tasmota_topic].get(
                 'online_timeout'
             ):
@@ -1694,7 +1701,7 @@ class Tasmota(MqttPlugin):
         """Mark the items of devices silent for ``invalidate_timeout_factor`` telemetry periods invalid."""
         now = self.shtime.now().replace(tzinfo=None)
         max_silence = timedelta(seconds=self.invalidate_timeout_factor * self.telemetry_period)
-        for tasmota_topic, device in self.tasmota_devices.items():
+        for tasmota_topic, device in list(self.tasmota_devices.items()):
             last_seen = device.get('last_seen')
             if last_seen is not None and now - last_seen > max_silence:
                 self._invalidate_device_items(tasmota_topic, 'timeout', on_timeout=True)
@@ -1998,7 +2005,7 @@ class Tasmota(MqttPlugin):
 
         result = True
         self.logger.info(f'Polling information of all discovered Zigbee devices for Zigbee-Bridge {zb_bridge}')
-        for zb_device in self.tasmota_zigbee_devices:
+        for zb_device in list(self.tasmota_zigbee_devices):
             res = self._poll_zigbee_device(zb_device, zb_bridge)
             self.logger.info(f'poll of {zb_device}: {res}')
             if not res:
@@ -2082,7 +2089,7 @@ class Tasmota(MqttPlugin):
 
     def get_tasmota_device_w_zigbee(self) -> str:
         if not self._zigbee_bridge_topic:
-            for tasmota_topic, device in self.tasmota_devices.items():
+            for tasmota_topic, device in list(self.tasmota_devices.items()):
                 if device['zigbee']:
                     self._zigbee_bridge_topic = tasmota_topic
                     break
@@ -2102,7 +2109,7 @@ class Tasmota(MqttPlugin):
         if tasmota_topic:
             return bool(self.tasmota_devices.get(tasmota_topic, {}).get(func, False))
 
-        return any(device.get(func, False) for device in self.tasmota_devices.values())
+        return any(device.get(func, False) for device in list(self.tasmota_devices.values()))
 
     def has_zigbee(self, tasmota_topic: str = ''):
         return self._has_capability('zigbee', tasmota_topic)
@@ -2133,7 +2140,7 @@ class Tasmota(MqttPlugin):
         if tasmota_topic:
             return sensor in self.tasmota_devices.get(tasmota_topic, {}).get('sensors', {})
 
-        return any(sensor in device.get('sensors', {}) for device in self.tasmota_devices.values())
+        return any(sensor in device.get('sensors', {}) for device in list(self.tasmota_devices.values()))
 
     def has_energy_sensor(self, tasmota_topic: str = ''):
         return self._has_sensor('ENERGY', tasmota_topic)
