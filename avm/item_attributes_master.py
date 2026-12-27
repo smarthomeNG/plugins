@@ -19,13 +19,17 @@
 #  along with this plugin. If not, see <http://www.gnu.org/licenses/>.
 # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # #
 
+from pathlib import Path
+
 import ruamel.yaml
 
-FILENAME_ATTRIBUTES = 'item_attributes.py'
+PLUGIN_DIR = Path(__file__).resolve().parent
 
-FILENAME_PLUGIN = 'plugin.yaml'
+FILENAME_ATTRIBUTES = PLUGIN_DIR / 'item_attributes.py'
 
-DOC_FILE_NAME = 'user_doc.rst'
+FILENAME_PLUGIN = PLUGIN_DIR / 'plugin.yaml'
+
+DOC_FILE_NAME = PLUGIN_DIR / 'user_doc.rst'
 
 ATTRIBUTE = 'avm_data_type'
 
@@ -114,7 +118,7 @@ AVM_DATA_TYPES = {
             'type': 'str',
             'deprecated': False,
             'supported_by_repeater': True,
-            'description': 'Hersteller',
+            'description': 'Hersteller; als Item nicht nutzbar, da "manufacturer" immer als AHA-Attribut ausgewertet wird',
         },
         'product_class': {
             'interface': 'tr064',
@@ -184,7 +188,7 @@ AVM_DATA_TYPES = {
             'type': 'bool',
             'deprecated': False,
             'supported_by_repeater': True,
-            'description': 'Startet das Gerät neu',
+            'description': 'Startet das Gerät neu, wenn das Item auf True gesetzt wird. Für wiederholtes Auslösen "enforce_updates: true" setzen oder das Item zurücksetzen',
         },
         'myfritz_status': {
             'interface': 'tr064',
@@ -381,7 +385,7 @@ AVM_DATA_TYPES = {
             'group': 'tam',
             'sub_group': None,
             'access': 'ro',
-            'type': 'str ',
+            'type': 'str',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Name des TAM',
@@ -391,27 +395,27 @@ AVM_DATA_TYPES = {
             'group': 'tam',
             'sub_group': None,
             'access': 'ro',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
-            'description': 'Anzahl der alten Nachrichten',
+            'description': 'Anzahl der neuen Nachrichten',
         },
         'tam_old_message_number': {
             'interface': 'tr064',
             'group': 'tam',
             'sub_group': None,
             'access': 'ro',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
-            'description': 'Anzahl der neuen Nachrichten',
+            'description': 'Anzahl der alten Nachrichten',
         },
         'tam_total_message_number': {
             'interface': 'tr064',
             'group': 'tam',
             'sub_group': None,
             'access': 'ro',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Gesamtanzahl der Nachrichten',
@@ -451,7 +455,7 @@ AVM_DATA_TYPES = {
             'group': 'wan',
             'sub_group': 'connection',
             'access': 'ro',
-            'type': 'str',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'WAN Verbindungszeit',
@@ -911,7 +915,7 @@ AVM_DATA_TYPES = {
             'group': 'deflection',
             'sub_group': 'single',
             'access': 'ro',
-            'type': 'str',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Phonebook_ID der Zielrufnummer (Only valid if Type==fromPB); Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item',
@@ -924,7 +928,7 @@ AVM_DATA_TYPES = {
             'type': 'bool',
             'deprecated': True,
             'supported_by_repeater': False,
-            'description': 'Steckdose schalten; siehe "switch_state"',
+            'description': 'Steckdose schalten; siehe "switch_state"; benötigt "avm_ain" im Item oder bis zu 5 Ebenen darüber',
         },
         'hkr_device': {
             'interface': 'tr064',
@@ -993,7 +997,7 @@ AVM_DATA_TYPES = {
             'group': 'device',
             'sub_group': None,
             'access': 'ro',
-            'type': 'str ',
+            'type': 'str',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Geräte -ID',
@@ -1003,7 +1007,7 @@ AVM_DATA_TYPES = {
             'group': 'device',
             'sub_group': None,
             'access': 'ro',
-            'type': 'str ',
+            'type': 'str',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Hersteller',
@@ -1013,7 +1017,7 @@ AVM_DATA_TYPES = {
             'group': 'device',
             'sub_group': None,
             'access': 'ro',
-            'type': 'str ',
+            'type': 'str',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Produktname',
@@ -1023,7 +1027,7 @@ AVM_DATA_TYPES = {
             'group': 'device',
             'sub_group': None,
             'access': 'ro',
-            'type': 'str ',
+            'type': 'str',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Firmware Version',
@@ -1043,7 +1047,7 @@ AVM_DATA_TYPES = {
             'group': 'device',
             'sub_group': None,
             'access': 'ro',
-            'type': 'str ',
+            'type': 'str',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Gerätename',
@@ -1073,7 +1077,7 @@ AVM_DATA_TYPES = {
             'group': 'hkr',
             'sub_group': None,
             'access': 'wo',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Soll-Temperatur Setzen',
@@ -1083,7 +1087,7 @@ AVM_DATA_TYPES = {
             'group': 'hkr',
             'sub_group': None,
             'access': 'rw',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Soll-Temperatur (Status und Setzen)',
@@ -1093,7 +1097,7 @@ AVM_DATA_TYPES = {
             'group': 'hkr',
             'sub_group': None,
             'access': 'ro',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Ist-Temperatur',
@@ -1103,7 +1107,7 @@ AVM_DATA_TYPES = {
             'group': 'hkr',
             'sub_group': None,
             'access': 'ro',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Eingestellte reduzierte Temperatur',
@@ -1113,7 +1117,7 @@ AVM_DATA_TYPES = {
             'group': 'hkr',
             'sub_group': None,
             'access': 'ro',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Eingestellte Komfort-Temperatur',
@@ -1123,7 +1127,7 @@ AVM_DATA_TYPES = {
             'group': 'hkr',
             'sub_group': None,
             'access': 'ro',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Eingestellter Temperatur-Offset',
@@ -1153,7 +1157,7 @@ AVM_DATA_TYPES = {
             'group': 'hkr',
             'sub_group': None,
             'access': 'ro',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Zeitliches Ende der "Window Open" Funktion',
@@ -1193,7 +1197,7 @@ AVM_DATA_TYPES = {
             'group': 'hkr',
             'sub_group': None,
             'access': 'ro',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Zeitliches Ende der Boost Funktion',
@@ -1233,7 +1237,7 @@ AVM_DATA_TYPES = {
             'group': 'hkr',
             'sub_group': None,
             'access': 'ro',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Batterie-Status in %',
@@ -1263,7 +1267,7 @@ AVM_DATA_TYPES = {
             'group': 'hkr',
             'sub_group': None,
             'access': 'ro',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Fehlercodes die der HKR liefert',
@@ -1293,7 +1297,7 @@ AVM_DATA_TYPES = {
             'group': 'level',
             'sub_group': None,
             'access': 'wo',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Level/Niveau von 0 bis 255 (Setzen)',
@@ -1303,7 +1307,7 @@ AVM_DATA_TYPES = {
             'group': 'level',
             'sub_group': None,
             'access': 'rw',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Level/Niveau von 0 bis 255 (Setzen & Status)',
@@ -1313,7 +1317,7 @@ AVM_DATA_TYPES = {
             'group': 'level',
             'sub_group': None,
             'access': 'wo',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Level/Niveau in Prozent von 0% bis 100% (Setzen)',
@@ -1323,7 +1327,7 @@ AVM_DATA_TYPES = {
             'group': 'level',
             'sub_group': None,
             'access': 'rw',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Level/Niveau in Prozent von 0% bis 100% (Setzen & Status)',
@@ -1333,7 +1337,7 @@ AVM_DATA_TYPES = {
             'group': 'color',
             'sub_group': None,
             'access': 'wo',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Hue mit Wertebereich von 0° bis 359° (Setzen)',
@@ -1343,7 +1347,7 @@ AVM_DATA_TYPES = {
             'group': 'color',
             'sub_group': None,
             'access': 'rw',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Hue mit Wertebereich von 0° bis 359° (Status und Setzen)',
@@ -1353,7 +1357,7 @@ AVM_DATA_TYPES = {
             'group': 'color',
             'sub_group': None,
             'access': 'wo',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Saturation mit Wertebereich von 0 bis 255 (Setzen)',
@@ -1363,7 +1367,7 @@ AVM_DATA_TYPES = {
             'group': 'color',
             'sub_group': None,
             'access': 'rw',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Saturation mit Wertebereich von 0 bis 255 (Status und Setzen)',
@@ -1373,7 +1377,7 @@ AVM_DATA_TYPES = {
             'group': 'color',
             'sub_group': None,
             'access': 'wo',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Farbtemperatur mit Wertebereich von 2700K bis 6500K (Setzen)',
@@ -1383,7 +1387,7 @@ AVM_DATA_TYPES = {
             'group': 'color',
             'sub_group': None,
             'access': 'rw',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Farbtemperatur mit Wertebereich von 2700K bis 6500K (Status und Setzen)',
@@ -1393,7 +1397,7 @@ AVM_DATA_TYPES = {
             'group': 'color',
             'sub_group': None,
             'access': 'rw',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Hue mit Wertebereich von 0° bis 359° (Status und Setzen)',
@@ -1403,7 +1407,7 @@ AVM_DATA_TYPES = {
             'group': 'color',
             'sub_group': None,
             'access': 'rw',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Saturation mit Wertebereich von 0 bis 255 (Status und Setzen)',
@@ -1413,7 +1417,7 @@ AVM_DATA_TYPES = {
             'group': 'color',
             'sub_group': None,
             'access': 'rw',
-            'type': 'list ',
+            'type': 'list',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Farbwerte als Liste [Hue, Saturation] (Status und Setzen)',
@@ -1423,7 +1427,7 @@ AVM_DATA_TYPES = {
             'group': 'color',
             'sub_group': None,
             'access': 'rw',
-            'type': 'list ',
+            'type': 'list',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Farbwerte und Helligkeit als Liste [Hue (0-359), Saturation (0-255), Level (0-255)] (Status und Setzen)',
@@ -1433,7 +1437,7 @@ AVM_DATA_TYPES = {
             'group': 'color',
             'sub_group': None,
             'access': 'ro',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Aktueller Farbmodus (1-HueSaturation-Mode; 4-Farbtemperatur-Mode)',
@@ -1443,7 +1447,7 @@ AVM_DATA_TYPES = {
             'group': 'color',
             'sub_group': None,
             'access': 'ro',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Unterstützer Farbmodus (1-HueSaturation-Mode; 4-Farbtemperatur-Mode)',
@@ -1483,7 +1487,7 @@ AVM_DATA_TYPES = {
             'group': 'switch',
             'sub_group': None,
             'access': 'ro',
-            'type': 'str ',
+            'type': 'str',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Zeitschaltung oder manuell schalten',
@@ -1503,7 +1507,7 @@ AVM_DATA_TYPES = {
             'group': 'powermeter',
             'sub_group': None,
             'access': 'ro',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Leistung in W (Aktualisierung alle 2 min)',
@@ -1513,7 +1517,7 @@ AVM_DATA_TYPES = {
             'group': 'powermeter',
             'sub_group': None,
             'access': 'ro',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'absoluter Verbrauch seit Inbetriebnahme in Wh',
@@ -1523,7 +1527,7 @@ AVM_DATA_TYPES = {
             'group': 'powermeter',
             'sub_group': None,
             'access': 'ro',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Spannung in V (Aktualisierung alle 2 min)',
@@ -1533,7 +1537,7 @@ AVM_DATA_TYPES = {
             'group': 'humidity',
             'sub_group': None,
             'access': 'ro',
-            'type': 'num ',
+            'type': 'num',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'Relative Luftfeuchtigkeit in % (FD440)',
@@ -1553,7 +1557,7 @@ AVM_DATA_TYPES = {
             'group': 'blind',
             'sub_group': None,
             'access': 'ro',
-            'type': 'str ',
+            'type': 'str',
             'deprecated': False,
             'supported_by_repeater': False,
             'description': 'automatische Zeitschaltung oder manuell fahren',
@@ -1635,7 +1639,7 @@ def get_attrs(ifaces: list = ATTRIBUTES_LIST, sub_dict: dict = {}) -> list:
 
 def export_item_attributs_py():
 
-    print(f'A) Start creating {FILENAME_ATTRIBUTES}!')
+    print(f'A) Start creating {FILENAME_ATTRIBUTES.name}!')
 
     ATTRS = dict()
     ATTRS['ALL_ATTRIBUTES_SUPPORTED_BY_REPEATER'] = get_attrs(sub_dict={'supported_by_repeater': True})
@@ -1672,16 +1676,16 @@ def export_item_attributs_py():
     ATTRS['MYFRITZ_ATTRIBUTES'] = get_attrs(['tr064'], {'group': 'myfritz'})
 
     # create file and write header
-    f = open(FILENAME_ATTRIBUTES, 'w')
+    f = open(FILENAME_ATTRIBUTES, 'w', encoding='utf-8')
     f.write(FILE_HEADER)
     f.close()
 
     # write avm_data_types
     for attr, alist in ATTRS.items():
-        with open(FILENAME_ATTRIBUTES, 'a') as f:
+        with open(FILENAME_ATTRIBUTES, 'a', encoding='utf-8') as f:
             print(f'{attr} = {alist!r}', file=f)
 
-    print(f'   {FILENAME_ATTRIBUTES} successfully created!')
+    print(f'   {FILENAME_ATTRIBUTES.name} successfully created!')
 
 
 def create_plugin_yaml_avm_data_type_valids(ifaces: list = ATTRIBUTES_LIST):
@@ -1725,7 +1729,7 @@ def update_plugin_yaml_avm_data_type():
     """Update ´'valid_list' and 'valid_list_description' of 'avm_data_type´ in plugin.yaml"""
 
     print()
-    print(f"B) Start updating Attribute '{ATTRIBUTE}' in {FILENAME_PLUGIN}!")
+    print(f"B) Start updating Attribute '{ATTRIBUTE}' in {FILENAME_PLUGIN.name}!")
 
     yaml = ruamel.yaml.YAML()
     yaml.indent(mapping=4, sequence=4, offset=4)
@@ -1744,15 +1748,17 @@ def update_plugin_yaml_avm_data_type():
 
         with open(FILENAME_PLUGIN, 'w', encoding='utf-8') as f:
             yaml.dump(data, f)
-        print(f'   valid_list and valid_list_description of {ATTRIBUTE} successfully updated in {FILENAME_PLUGIN}!')
+        print(
+            f'   valid_list and valid_list_description of {ATTRIBUTE} successfully updated in {FILENAME_PLUGIN.name}!'
+        )
     else:
-        print(f'   Attribut "avm_data_type" not defined in {FILENAME_PLUGIN}')
+        print(f'   Attribut "avm_data_type" not defined in {FILENAME_PLUGIN.name}')
 
 
 def check_plugin_yaml_structs():
     # check structs for wrong attributes
     print()
-    print(f'C) Checking {ATTRIBUTE} in structs defined in {FILENAME_PLUGIN} ')
+    print(f'C) Checking {ATTRIBUTE} in structs defined in {FILENAME_PLUGIN.name} ')
 
     # open plugin.yaml and update
     yaml = ruamel.yaml.YAML()
@@ -1776,7 +1782,8 @@ def check_plugin_yaml_structs():
     failure_found = False
     if structs:
         for attr, attr_val in get_all_keys(structs):
-            if attr == ATTRIBUTE:
+            # attributes in structs have an instance suffix, e.g. avm_data_type@instance
+            if attr.split('@')[0] == ATTRIBUTE:
                 if attr_val not in attributes_list:
                     print(f'    - {attr_val} not a valid value for {ATTRIBUTE}')
                     failure_found = True
@@ -1784,15 +1791,16 @@ def check_plugin_yaml_structs():
     if not failure_found:
         print(f'   All selected {ATTRIBUTE}s are valid.')
     print('   Check complete.')
+    return not failure_found
 
 
 def update_user_doc():
     # Update user_doc.rst
     print()
-    print(f'D) Start updating {ATTRIBUTE} and descriptions in {DOC_FILE_NAME}!"')
+    print(f'D) Start updating {ATTRIBUTE} and descriptions in {DOC_FILE_NAME.name}!')
     attribute_list = [
         '\n',
-        "Dieses Kapitel wurde automatisch durch Ausführen des Skripts in der Datei 'datapoints.py' erstellt.\n",
+        "Dieses Kapitel wurde automatisch durch Ausführen des Skripts 'item_attributes_master.py' erstellt.\n",
         '\n',
         'Nachfolgend eine Auflistung der möglichen Attribute für das Plugin:\n',
         '\n',
@@ -1831,13 +1839,13 @@ def update_user_doc():
         for line in new_lines:
             file.write(line)
 
-    print(f'   Successfully updated {ATTRIBUTE} in {DOC_FILE_NAME}!')
+    print(f'   Successfully updated {ATTRIBUTE} in {DOC_FILE_NAME.name}!')
 
 
 if __name__ == '__main__':
     print()
     print(
-        f'Start automated update and check of {FILENAME_PLUGIN} with generation of {FILENAME_ATTRIBUTES} and update of {DOC_FILE_NAME}.'
+        f'Start automated update and check of {FILENAME_PLUGIN.name} with generation of {FILENAME_ATTRIBUTES.name} and update of {DOC_FILE_NAME.name}.'
     )
     print('------------------------------------------------------------------------')
 
@@ -1850,7 +1858,9 @@ if __name__ == '__main__':
     update_user_doc()
 
     print()
-    print(f'Automated update and check of {FILENAME_PLUGIN} and generation of {FILENAME_ATTRIBUTES} complete.')
+    print(
+        f'Automated update and check of {FILENAME_PLUGIN.name} and generation of {FILENAME_ATTRIBUTES.name} complete.'
+    )
 
 # Notes:
 #   - HOST_ATTRIBUTES: host index needed
