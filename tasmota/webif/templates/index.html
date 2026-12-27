@@ -1223,7 +1223,7 @@ Activate that function if needed, otherwise just remove the line to increase per
 -->
 {% block buttons %}
 	<div>
-		<button id="zbstatus" type="button" class="btn btn-shng btn-sm" title="Abfragen der Zigbee-Geräte" onclick="$('#button_id').val(this.id);$('#button').val(this.value);$('#button_pressed').submit();"><i class="fas"></i>{{_('Zigbee-Geräte abfragen')}}</button>
+		<button id="zbstatus" type="button" class="btn btn-shng btn-sm" title="{{_('Zigbee-Geräte abfragen')}}" onclick="$('#button_id').val(this.id);$('#button').val(this.value);$('#button_pressed').submit();"><i class="fas"></i>{{_('Zigbee-Geräte abfragen')}}</button>
 	</div>
     <form id="button_pressed" action="" method="post">
     	<input type="hidden" id="button" name="button" value="" />

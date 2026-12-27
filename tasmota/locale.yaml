@@ -9,10 +9,29 @@ plugin_translations:
     'konfiguriert':       {'de': 'konfiguriert', 'en': 'configured'}
     'Message Durchsatz':  {'de': 'Message-Durchsatz', 'en': 'Message throughput'}
     'letzte Minute':      {'de': 'letzte Minute', 'en': 'last minute'}
-    'letzte 5 Min.':      {'de': 'letzte 5 Min.', 'en': 'last 5 min'}
-    'letzte 15 Min.':     {'de': 'letzte 15 Min.', 'en': 'last 15 min'}
+    'letzte 5 Minuten':   {'de': 'letzte 5 Minuten', 'en': 'last 5 minutes'}
+    'letzte 15 Minuten':  {'de': 'letzte 15 Minuten', 'en': 'last 15 minutes'}
     'Energie':            {'de': 'Energie', 'en': 'Energy'}
+    'Spannung':           {'de': 'Spannung', 'en': 'Voltage'}
+    'Strom':              {'de': 'Strom', 'en': 'Current'}
+    'Leistung':           {'de': 'Leistung', 'en': 'Power'}
+    'Scheinleistung':     {'de': 'Scheinleistung', 'en': 'Apparent Power'}
+    'Blindleistung':      {'de': 'Blindleistung', 'en': 'Reactive Power'}
+    'Heute':              {'de': 'Heute', 'en': 'Today'}
+    'Gestern':            {'de': 'Gestern', 'en': 'Yesterday'}
+    'Gesamt':             {'de': 'Gesamt', 'en': 'Total'}
+    'Gesamt - Startzeit': {'de': 'Gesamt - Startzeit', 'en': 'Total - Start Time'}
+    'Temperatur':         {'de': 'Temperatur', 'en': 'Temperature'}
+    'Luftfeuchtigkeit':   {'de': 'Luftfeuchtigkeit', 'en': 'Humidity'}
+    'Taupunkt':           {'de': 'Taupunkt', 'en': 'Dew Point'}
     'Luftdruck':          {'de': 'Luftdruck', 'en': 'Pressure'}
+    'Hersteller':         {'de': 'Hersteller', 'en': 'Manufacturer'}
+    'Merkmal':            {'de': 'Merkmal', 'en': 'Property'}
+    'Anzahl Geräte':      {'de': 'Anzahl Geräte', 'en': 'Number of Devices'}
+    'Anzahl Zigbee':      {'de': 'Anzahl Zigbee-Geräte', 'en': 'Number of Zigbee Devices'}
+    'full_topic':         {'de': 'Full Topic', 'en': 'Full Topic'}
+    'Zigbee-Geräte abfragen': {'de': 'Zigbee-Geräte abfragen', 'en': 'Query Zigbee Devices'}
+    'Statusabfrage auslösen': {'de': 'Statusabfrage auslösen', 'en': 'Request Status'}
 
     # Alternative format for translations of longer texts:
     'Durchschnittlich Messages je Minute empfangen':
