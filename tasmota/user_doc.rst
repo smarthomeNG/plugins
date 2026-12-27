@@ -192,8 +192,8 @@ Die folgenden Attribute (Werte für das Item-Attribut ``tasmota-attr``) sind bis
     * "hum": Luftfeuchtigkeit in %rH bei Tasmota Devices mit HUM Sensor (AM2301) -> num, r/o
     * "dewpoint": Taupunkt in °C bei Tasmota Devices mit HUM und TEMP Sensor (AM2301) -> num, r/o
     * "hsb": Hue, Saturation, Brightness (HSB) bei RGBW Tasmota Devices (H801) -> list, r/w
-    * "white": Color Temperature in Kelvin bei RGBW Tasmota Devices (H801) -> num, r/w
-    * "ct": Color Temperature in Kelvin bei RGBW Tasmota Devices (H801) -> num, r/w
+    * "white": Helligkeit des Weißkanals in % bei RGBW Tasmota Devices (H801) -> num, r/w
+    * "ct": Farbtemperatur in Mired (153 kaltweiß - 500 warmweiß) bei Tasmota Devices mit einstellbarer Farbtemperatur -> num, r/w
     * "dimmer": Dimmwert in % Tasmota Devices -> num, r/w
     * "rf_recv": Empfangene RF Daten bei Tasmota Device mit RF Sendemöglichkeit (SONOFF RF Bridge) -> dict, r/o
     * "rf_send": Zu sendende RF Daten bei Tasmota Device mit RF Sendemöglichkeit (SONOFF RF Bridge) -> dict {'RfSync': 12220, 'RfLow': 440, 'RfHigh': 1210, 'RfCode':'#F06104'}, r/w
@@ -203,9 +203,6 @@ Die folgenden Attribute (Werte für das Item-Attribut ``tasmota-attr``) sind bis
     * "zb_permit_join": Schaltet das Pairing an der ZigBee Bridge ein/aus -> bool, r/w
     * "zb_forget": Löscht das Zigbee-Gerät aus dem Item Wert aus der Liste bekannter Geräte in der Zigbee-Bridge -> str, r/w
     * "zb_ping": Sendet ein Ping zum Zigbee-Gerät aus dem Item Wert -> str, r/w
-    * "power_total": Gemessener Gesamtenergieverbrauch
-    * "power_today": Gemessener Energieverbrauch heute
-    * "power_yesterday": Gemessener Energieverbrauch gestern
     * "analog_temp": Temperatur am Analogeingang
     * "analog_temp1": Temperatur am Analogeingang1
     * "analog_a0": ADC-Eingang eines ESPs
