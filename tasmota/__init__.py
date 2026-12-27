@@ -152,6 +152,8 @@ class Tasmota(MqttPlugin):
         self.add_tasmota_subscription('stat', '+', 'STATUS0', 'dict', callback=self.on_mqtt_status0_message)
         # Add subscription to get device actions result
         self.add_tasmota_subscription('stat', '+', 'RESULT', 'dict', callback=self.on_mqtt_message)
+        # Add subscriptions for regular/cyclic messages
+        self._add_telemetry_subscriptions()
 
         # Init WebIF
         self.init_webinterface(WebInterface)
@@ -169,9 +171,6 @@ class Tasmota(MqttPlugin):
         dt = self.shtime.add_seconds(self.shtime.now(), self.telemetry_period - 3)
         self.scheduler_add('check_online_status', self.check_online_status, cycle=self.telemetry_period, next=dt)
 
-        self.logger.debug("Scheduler: 'add_tasmota_subscriptions' created")
-        self.scheduler_add('add_tasmota_subscriptions', self.add_tasmota_subscriptions, cron='init+20')
-
         self.alive = True
 
     def stop(self):
@@ -181,7 +180,6 @@ class Tasmota(MqttPlugin):
         self.alive = False
         self.logger.debug('Stop method called')
         self.scheduler_remove('check_online_status')
-        self.scheduler_remove('add_tasmota_subscriptions')
 
         # stop subscription to all topics
         self.stop_subscriptions()
@@ -1661,9 +1659,8 @@ class Tasmota(MqttPlugin):
         )
         return match['topic'], match['detail']
 
-    def add_tasmota_subscriptions(self):
-        self.logger.info('Further tasmota_subscriptions for regular/cyclic messages will be added')
-
+    def _add_telemetry_subscriptions(self) -> None:
+        """Add the subscriptions for the messages a device sends on its own."""
         for detail in ('STATE', 'SENSOR', 'RESULT'):
             self.add_tasmota_subscription('tele', '+', detail, 'dict', callback=self.on_mqtt_message)
 

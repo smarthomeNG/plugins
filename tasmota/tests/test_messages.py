@@ -336,13 +336,6 @@ class TestStatus0WithoutLog(MessageTestBase):
 
 
 class TestInfoMessages(MessageTestBase):
-    def test_info_messages_are_subscribed(self):
-        with mock.patch.object(self.tasmota, 'add_subscription') as subscribe:
-            self.tasmota.add_tasmota_subscriptions()
-
-        topics = {call.args[0] for call in subscribe.call_args_list}
-        self.assertLessEqual({'tele/+/INFO1', 'tele/+/INFO2', 'tele/+/INFO3'}, topics)
-
     def test_info2_sets_the_ip_address(self):
         self.tasmota.on_mqtt_info_message(
             'tele/dev1/INFO2', {'Info2': {'WebServerMode': 'Admin', 'IPAddress': '192.168.2.25'}}, 0, False
@@ -461,6 +454,15 @@ class TestSetOption(MessageTestBase):
             self.result({option: value})
 
         self.assertEqual('set', self.tasmota.tasmota_devices['dev1']['zigbee']['status'])
+
+
+class TestSubscriptions(MessageTestBase):
+    def test_all_topics_are_subscribed_from_the_start(self):
+        expected = {f'tele/+/{detail}' for detail in ('LWT', 'STATE', 'SENSOR', 'RESULT', 'INFO1', 'INFO2', 'INFO3')}
+        expected |= {f'stat/+/{detail}' for detail in ('STATUS0', 'RESULT', 'POWER', 'POWER1', 'POWER2', 'POWER3')}
+        expected |= {'stat/+/POWER4', 'tasmota/discovery/#'}
+
+        self.assertEqual(expected, set(self.tasmota._subscribed_topics))
 
 
 class TestStop(MessageTestBase):
