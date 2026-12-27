@@ -106,6 +106,10 @@ class TestNumbers(CommandTestBase):
     def test_value_below_min_0_is_limited(self):
         self.assertEqual([('cmnd/dev1/White', 0)], self.change('dev1.white', -5))
 
+    def test_white_above_100_percent_is_sent_as_100(self):
+        # tasmota ignores a larger value
+        self.assertEqual([('cmnd/dev1/White', 100)], self.change('dev1.white', 110))
+
     def test_zigbee_value_below_min_0_is_limited(self):
         self.assertEqual(
             [('cmnd/dev1/ZbSend', {'Device': 'Lamp', 'Send': {'Dimmer': 0}})], self.change('dev1.lamp_dimmer', -5)

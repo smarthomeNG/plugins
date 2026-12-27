@@ -387,7 +387,7 @@ class Tasmota(MqttPlugin):
                     # 'attribute':      (detail,         data_type, bool_values,   min_value, max_value)
                     'relay': ('Power', bool, ['OFF', 'ON'], None, None),
                     'hsb': ('HsbColor', list, None, None, None),
-                    'white': ('White', int, None, 0, 120),
+                    'white': ('White', int, None, 0, 100),
                     'dimmer': ('Dimmer', int, None, 0, 100),
                     'ct': ('CT', int, None, 153, 500),
                     'rf_send': ('Backlog', dict, None, None, None),
