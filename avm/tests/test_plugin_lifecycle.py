@@ -230,6 +230,25 @@ class TestTr064Items(unittest.TestCase):
         deflection.assert_called_once_with(NewDeflectionId=1, NewEnable=0)
 
 
+class TestSwallowedErrors(unittest.TestCase):
+    def test_attribute_error_is_logged(self):
+        plugin = create_plugin()
+        plugin.fritz_device = object()
+        with self.assertLogs(plugin.logger, 'DEBUG') as logs:
+            self.assertIsNone(plugin.cancel_call())
+        self.assertIn('AVM.cancel_call: AttributeError', logs.output[0])
+
+    def test_key_error_is_logged(self):
+        home = object.__new__(FritzHome)
+        home.logger = logging.getLogger(__name__)
+        with (
+            mock.patch.object(home, 'get_devices_as_dict', return_value={}),
+            self.assertLogs(home.logger, 'DEBUG') as logs,
+        ):
+            self.assertIsNone(home.get_level('unknown'))
+        self.assertIn("FritzHome.get_level: KeyError('unknown')", logs.output[-1])
+
+
 class TestStop(unittest.TestCase):
     def test_failing_logout_does_not_prevent_cleanup(self):
         plugin = create_plugin()

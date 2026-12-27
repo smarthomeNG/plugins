@@ -66,13 +66,20 @@ ERROR_COUNT_TO_BE_BLACKLISTED = 2
 AIN_MAX_PARENT_LEVELS = 5  # number of parent levels searched for 'avm_ain'
 
 
+def _log_swallowed_error(func, args, error):
+    """Log an error which is intentionally not raised, args[0] is the instance the method belongs to"""
+    logger = getattr(args[0], 'logger', None) if args else None
+    if logger:
+        logger.debug(f'{func.__qualname__}: {error!r} ignored, returning None')
+
+
 def NoAttributeError(func):
     @functools.wraps(func)
     def wrapper(*args, **kwargs):
         try:
             return func(*args, **kwargs)
-        except AttributeError:
-            pass
+        except AttributeError as e:
+            _log_swallowed_error(func, args, e)
 
     return wrapper
 
@@ -82,8 +89,8 @@ def NoKeyOrAttributeError(func):
     def wrapper(*args, **kwargs):
         try:
             return func(*args, **kwargs)
-        except (KeyError, AttributeError):
-            pass
+        except (KeyError, AttributeError) as e:
+            _log_swallowed_error(func, args, e)
 
     return wrapper
 
