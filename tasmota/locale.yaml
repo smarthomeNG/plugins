@@ -25,6 +25,7 @@ plugin_translations:
     'Luftfeuchtigkeit':   {'de': 'Luftfeuchtigkeit', 'en': 'Humidity'}
     'Taupunkt':           {'de': 'Taupunkt', 'en': 'Dew Point'}
     'Luftdruck':          {'de': 'Luftdruck', 'en': 'Pressure'}
+    'Sensoren':           {'de': 'Sensoren', 'en': 'Sensors'}
     'Hersteller':         {'de': 'Hersteller', 'en': 'Manufacturer'}
     'Merkmal':            {'de': 'Merkmal', 'en': 'Property'}
     'Anzahl Geräte':      {'de': 'Anzahl Geräte', 'en': 'Number of Devices'}

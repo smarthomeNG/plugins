@@ -601,7 +601,7 @@ Activate that function if needed, otherwise just remove the line to increase per
 				// Define row content
 				var newRowContent = [
 					'',
-					'Durchschnittlich Messages je Minute empfangen',
+					'{{ _('Durchschnittlich Messages je Minute empfangen') }}',
 					tableData.msg_rcv_1min ?? "-",
 					tableData.msg_rcv_5min ?? "-",
 					tableData.msg_rcv_15min ?? "-",
@@ -626,7 +626,7 @@ Activate that function if needed, otherwise just remove the line to increase per
 				// Define row content
 				var newRowContent = [
 					'',
-					'Durchschnittlich Messages je Minute gesendet',
+					'{{ _('Durchschnittlich Messages je Minute gesendet') }}',
 					tableData.msg_snt_1min ?? "-",
 					tableData.msg_snt_5min ?? "-",
 					tableData.msg_snt_15min ?? "-",
@@ -661,8 +661,8 @@ Activate that function if needed, otherwise just remove the line to increase per
 		function shngUpdateTable(tableId, rowId, newRowContent, newRowCellIds, highlight = 5, update = 'cell') {
 
 			function getRowIdxByCellId(table, targetId) {
-				const rows = table.rows({ search: 'applied' }).data();
-				for (let i = 0; i < rows.length; i++) {
+				// all rows, also the ones hidden by the search field
+				for (const i of table.rows().indexes().toArray()) {
 					const row = table.row(i).node(); 
 					for (let j = 0; j < row.cells.length; j++) {
 						const cell = row.cells[j];
@@ -982,11 +982,11 @@ Activate that function if needed, otherwise just remove the line to increase per
 						{ title: '', className: "plus"},
 						{ title: '{{ _('Tasmota Topic') }}', responsivePriority: 1 },
 						{ title: "Online" },
-						{ title: "Friendy Name", responsivePriority: 2 },
-						{ title: "MAC Adresse" },
-						{ title: "IP Adresse" },
+						{ title: "{{ _('Friendly Name') }}", responsivePriority: 2 },
+						{ title: "{{ _('Mac Adresse') }}" },
+						{ title: "{{ _('IP Adresse') }}" },
 						{ title: "Uptime" },
-						{ title: "Sensoren" },
+						{ title: "{{ _('Sensoren') }}" },
 						{ title: "Firmware" },
 						{ title: "Module" },
 						{ title: "Wifi Signal" },
@@ -1238,10 +1238,10 @@ Activate that function if needed, otherwise just remove the line to increase per
 
 
 <!--
-	Set the tab that will be visible on start, if another tab that 1 is wanted (1 - 3)
+	Without items the first tab is hidden: start with the devices
 -->
 {% if not item_count %}
-	{% set start_tab = 6 %}
+	{% set start_tab = 2 %}
 {% endif %}
 
 

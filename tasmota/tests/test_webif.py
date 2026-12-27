@@ -77,3 +77,19 @@ class TestPageData(TestButtons.__base__):
                     response = json.loads(web.get_data_html(dataSet=data_set))
                 for key in re.findall(r"objResponse\['(\w+)'\]", branch):
                     self.assertIn(key, response)
+
+
+class TestItemTable(TestButtons.__base__):
+    ITEMS_FILE = str(Path(__file__).parent / 'test_items_commands.yaml')
+
+    def test_relay_column_shows_the_number_of_the_relay(self):
+        plugin = self.plugin()
+        web = WebInterface.__new__(WebInterface)
+        web.plugin = plugin
+        web.logger = plugin.logger
+
+        items = json.loads(web.get_data_html(dataSet='items_info'))['items_info']
+
+        self.assertEqual(
+            ('1', '2', '-'), tuple(str(items[path]['relais']) for path in ('dev1.power', 'dev1.relay2', 'dev1.white'))
+        )

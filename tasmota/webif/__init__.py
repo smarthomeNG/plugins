@@ -79,7 +79,7 @@ class WebInterface(SmartPluginWebIf):
             zigbee=True if self.plugin.tasmota_zigbee_devices else False,
             broker_config=self.plugin.broker_config,
             full_topic=self.plugin.full_topic,
-            maintenance=True if self.plugin.log_level == 10 else False,
+            maintenance=True if self.plugin.log_level <= 10 else False,
         )
 
     @cherrypy.expose
@@ -112,7 +112,7 @@ class WebInterface(SmartPluginWebIf):
 
         elif dataSet == 'devices_info':
             data[dataSet] = {}
-            for device_name, device_data in self.plugin.tasmota_devices.items():
+            for device_name, device_data in list(self.plugin.tasmota_devices.items()):
                 device_data = device_data.copy()
                 device_data.pop('discovery_config', None)
                 data[dataSet][device_name] = device_data
@@ -127,7 +127,7 @@ class WebInterface(SmartPluginWebIf):
 
         elif dataSet == 'details_info':
             data['devices_info'] = {}
-            for device_name, device_data in self.plugin.tasmota_devices.items():
+            for device_name, device_data in list(self.plugin.tasmota_devices.items()):
                 device_data = device_data.copy()
                 device_data.pop('discovery_config', None)
                 data['devices_info'][device_name] = device_data
@@ -189,7 +189,7 @@ class WebInterface(SmartPluginWebIf):
         if relay in ['1', '2', '3', '4', '5', '6', '7', '8']:
             return relay
 
-        if self.plugin.get_iattr_value(item.conf, 'tasmota_attr') == 'relay':
+        if str(self.plugin.get_iattr_value(item.conf, 'tasmota_attr')).lower() == 'relay':
             return '1'
 
         return '-'
