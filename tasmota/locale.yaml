@@ -35,6 +35,9 @@ plugin_translations:
     'Statusabfrage auslösen': {'de': 'Statusabfrage auslösen', 'en': 'Request Status'}
 
     # Alternative format for translations of longer texts:
+    'Bisher hat kein erreichbares Device Sensor-, Licht- oder RF-Daten gesendet.':
+        de: 'Bisher hat kein erreichbares Device Sensor-, Licht- oder RF-Daten gesendet.'
+        en: 'No reachable device has sent sensor, light or RF data yet.'
     'Durchschnittlich Messages je Minute empfangen':
         de: 'Durchschnittlich empfangene Nachrichten pro Minute'
         en: 'Messages per minute received on average'

@@ -268,6 +268,20 @@ Activate that function if needed, otherwise just remove the line to increase per
 				//
 				UpdataTable_RF(device, device_data.ip, device_data.rf);
 			}
+			showSensorTables();
+		}
+
+		// Show the tables of the sensor tab that have rows, and a hint if there is none
+		function showSensorTables() {
+			$('.sensor-section').each(function () {
+				const table = $('#' + this.id.replace('_section', '')).DataTable();
+				if (table.rows().count() > 0 && this.style.display === 'none') {
+					$(this).show();
+					$('#no_sensor_data').hide();
+					table.columns.adjust();
+					table.responsive.recalc();
+				}
+			});
 		}
 
 		function UpdateTable_DeviceDetails(devices_data) {
@@ -1247,7 +1261,7 @@ Activate that function if needed, otherwise just remove the line to increase per
 
 <!--Set TabTitle-->
 {% if item_count %}
-    {% set tab1title = _("<strong>" " Items</strong>") %}
+    {% set tab1title = "<strong>Items (" ~ item_count ~ ")</strong>" %}
 {% else %}
     {% set tab1title = "hidden" %}
 {% endif %}
@@ -1286,50 +1300,53 @@ Activate that function if needed, otherwise just remove the line to increase per
 
 
 {% block bodytab3 %}
-	{% if p.has_energy_sensor() %}
+	<!-- the tables are shown by showSensorTables as soon as they have rows -->
+	<p id="no_sensor_data" class="m-2">{{ _('Bisher hat kein erreichbares Device Sensor-, Licht- oder RF-Daten gesendet.') }}</p>
+
+	<div id="energytable1_section" class="sensor-section" style="display: none">
 		<caption><h3><strong>ENERGY SENSORS</strong></h3></caption>
 		<table id="energytable1" class="dataTableAdditional m-2">
 		</table>
 
 		</br>
 		</br>
-	{% endif %}
+	</div>
 
-	{% if p.has_env_sensor() %}
+	<div id="environtable1_section" class="sensor-section" style="display: none">
 		<caption><h3><strong>ENVIRONMENTAL SENSORS</strong></h3></caption>
 		<table id="environtable1" class="dataTableAdditional m-2">
 		</table>
 
 		</br>
 		</br>
-	{% endif %}
+	</div>
 
-	{% if p.has_other_sensor() %}
+	<div id="othersensortable1_section" class="sensor-section" style="display: none">
 		<caption><h3><strong>OTHER SENSORS</strong></h3></caption>
 		<table id="othersensortable1" class="dataTableAdditional m-2">
 		</table>
 
 		</br>
 		</br>
-	{% endif %}
+	</div>
 
-	{% if p.has_lights() %}
+	<div id="lightstable1_section" class="sensor-section" style="display: none">
 		<caption><h3><strong>LIGHTS</strong></h3></caption>
 		<table id="lightstable1" class="dataTableAdditional m-2">
 		</table>
-		
-		</br>
-		</br>
-	{% endif %}
 
-	{% if p.has_rf() %}
+		</br>
+		</br>
+	</div>
+
+	<div id="rftable1_section" class="sensor-section" style="display: none">
 		<caption><h3><strong>RF</strong></h3></caption>
 		<table id="rftable1" class="dataTableAdditional m-2">
 		</table>
 
 		</br>
 		</br>
-	{% endif %}
+	</div>
 {% endblock %}
 
 
