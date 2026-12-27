@@ -175,7 +175,8 @@ class AVM(SmartPlugin):
         self._cycle = self.get_parameter_value('cycle')
         self.alive = False
         self._read_after_write_timers = {}
-        self._read_after_write_lock = threading.Lock()
+        # reentrant, as setting an item can trigger the write of another item in the same thread
+        self._read_after_write_lock = threading.RLock()
         ssl = self.get_parameter_value('ssl')
         if ssl and not _verify:
             urllib3.disable_warnings()
@@ -654,6 +655,9 @@ class AVM(SmartPlugin):
         :param dest: if given it represents the destination
         """
         if self.alive and caller != self.get_fullname():
+            # the expected value of a pending or running read is outdated
+            self._discard_read_after_write(item)
+
             # get avm_data_type
             avm_data_type = self.get_iattr_value(item.conf, 'avm_data_type')
 
@@ -711,7 +715,8 @@ class AVM(SmartPlugin):
         """
         Read the value back from the device after a delay without blocking the caller
 
-        A pending read of the same item is replaced, as its expected value is outdated.
+        A pending read of the same item is replaced and the result of a running one is ignored, as its expected value is
+        outdated.
 
         :param item: item which has been written
         :param avm_data_type: avm_data_type of the item
@@ -721,19 +726,20 @@ class AVM(SmartPlugin):
         """
 
         def read():
-            with self._read_after_write_lock:
-                if self._read_after_write_timers.get(item) is not timer:
-                    return
-                del self._read_after_write_timers[item]
-
             try:
                 current_value = read_value()
-                if not self.alive:
-                    return
-                item(current_value, self.get_fullname())
+                # check and set the item in one step, so an outdated value can't replace a newer one
+                with self._read_after_write_lock:
+                    if not self.alive or self._read_after_write_timers.get(item) is not timer:
+                        return
+                    item(current_value, self.get_fullname())
             except Exception as e:
                 self.logger.error(f'Error {e!r} occurred during read after write of item {item.property.path}')
                 return
+            finally:
+                with self._read_after_write_lock:
+                    if self._read_after_write_timers.get(item) is timer:
+                        del self._read_after_write_timers[item]
 
             if current_value != to_be_set_value:
                 self.logger.warning(
@@ -751,11 +757,16 @@ class AVM(SmartPlugin):
         with self._read_after_write_lock:
             if not self.alive:
                 return
-            previous = self._read_after_write_timers.get(item)
-            if previous:
-                previous.cancel()
+            self._discard_read_after_write(item)
             self._read_after_write_timers[item] = timer
             timer.start()
+
+    def _discard_read_after_write(self, item):
+        """Cancel the pending read of an item and ignore the result of a running one"""
+        with self._read_after_write_lock:
+            timer = self._read_after_write_timers.pop(item, None)
+            if timer:
+                timer.cancel()
 
     def _cancel_read_after_write(self):
         """Cancel all pending reads"""
@@ -1076,12 +1087,17 @@ class FritzDevice:
         # handle readafterwrite
         if readafterwrite:
             self._plugin_instance.schedule_read_after_write(
-                item,
-                avm_data_type,
-                readafterwrite,
-                to_be_set_value,
-                lambda: self._poll_fritz_device(avm_data_type, index, enforce_read=True),
+                item, avm_data_type, readafterwrite, to_be_set_value, lambda: self._read_back(avm_data_type, index)
             )
+
+    def _read_back(self, avm_data_type: str, index):
+        """Read the current value from the device; raises FritzHttpInterfaceError if there is no valid value"""
+        data = self._poll_fritz_device(avm_data_type, index, enforce_read=True)
+        if data is None or (isinstance(data, int) and data in self.ERROR_CODES):
+            raise FritzHttpInterfaceError(
+                f'No valid value for {avm_data_type}: {data} {self.ERROR_CODES.get(data, "")}'
+            )
+        return data
 
     def close(self) -> None:
         """Close the HTTP session."""
@@ -1623,7 +1639,6 @@ class FritzDevice:
             'tam': '1',
             'deflection_enable': '1',
             'myfritz_status': '1',
-            'aha_device': 'ON',
         }
 
         # Update link dict depending on connection type
@@ -1682,6 +1697,9 @@ class FritzDevice:
         # correct data / adapt type of data
         if avm_data_type in str_to_bool:
             data = data == str_to_bool[avm_data_type]
+        elif avm_data_type == 'aha_device':
+            # keep error codes and missing values, they must not be taken for OFF
+            data = {'ON': True, 'OFF': False}.get(data, data)
 
         # return result
         return data

@@ -45,7 +45,7 @@ def create_plugin():
     plugin.monitoring_service = None
     plugin._cycle = 60
     plugin._read_after_write_timers = {}
-    plugin._read_after_write_lock = threading.Lock()
+    plugin._read_after_write_lock = threading.RLock()
     plugin.get_fullname = lambda: 'avm'
     plugin.get_iattr_value = lambda conf, attribute: conf.get(attribute)
     plugin.has_iattr = lambda conf, attribute: attribute in conf
@@ -119,6 +119,31 @@ class TestReadAfterWrite(unittest.TestCase):
         timer.join(5)
         self.assertEqual(item.writes, [])
 
+    def test_result_of_running_read_does_not_replace_newer_value(self):
+        for newer_write in (
+            lambda item: self.plugin.schedule_read_after_write(item, 'tam', 0, True, lambda: True),
+            lambda item: self.plugin.update_item(item, caller='test'),
+        ):
+            with self.subTest():
+                item = Item(True, avm_data_type='unknown')
+                reading, finish = threading.Event(), threading.Event()
+
+                def read(reading=reading, finish=finish):
+                    reading.set()
+                    finish.wait(5)
+                    return False
+
+                self.plugin.schedule_read_after_write(item, 'tam', 0, False, read)
+                timer = self.plugin._read_after_write_timers[item]
+                self.assertTrue(reading.wait(5))
+                newer_write(item)
+                finish.set()
+                timer.join(5)
+                deadline = time.monotonic() + 5
+                while self.plugin._read_after_write_timers and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                self.assertNotIn((False, 'avm'), item.writes)
+
     def test_mismatch_and_errors_are_logged(self):
         for read, level, text in (
             (lambda: False, 'WARNING', 'FAILED'),
@@ -188,6 +213,25 @@ class TestTr064Items(unittest.TestCase):
         self.assertTrue(item.written.wait(5))
         service.GetSpecificDeviceInfos.assert_called_once_with(NewAIN=self.AIN)
         self.assertEqual(item.writes, [(True, 'avm')])
+
+    def test_failed_read_of_aha_device_is_not_taken_for_off(self):
+        self.plugin.get_item_config = lambda _: {'index': self.AIN}
+        for response in (714, {}, {'NewSwitchState': 'UNDEFINED'}):
+            service = SimpleNamespace(GetSpecificDeviceInfos=mock.Mock(return_value=response))
+            self.device.client = SimpleNamespace(InternetGatewayDevice=SimpleNamespace(X_AVM_DE_Homeauto=service))
+            with self.subTest(response=response):
+                self.assertIsNot(self.device._poll_fritz_device('aha_device', self.AIN, enforce_read=True), False)
+                if response == {'NewSwitchState': 'UNDEFINED'}:
+                    continue
+                item = Item(False)
+                with self.assertLogs(self.plugin.logger, 'ERROR'):
+                    self.plugin.schedule_read_after_write(
+                        item, 'aha_device', 0, False, lambda: self.device._read_back('aha_device', self.AIN)
+                    )
+                    timer = self.plugin._read_after_write_timers.get(item)
+                    if timer:
+                        timer.join(5)
+                self.assertEqual(item.writes, [])
 
     def test_aha_device_without_ain_is_ignored(self):
         with self.assertLogs(self.plugin.logger, 'WARNING'):
