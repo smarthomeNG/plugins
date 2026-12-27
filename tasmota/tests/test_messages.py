@@ -432,6 +432,17 @@ class TestOnlineStatus(MessageTestBase):
     def test_silent_device_goes_offline(self):
         self.assertFalse(self.online_after(timedelta(hours=2), timedelta(seconds=400)))
 
+    def test_device_sending_again_is_online_until_it_is_silent_again(self):
+        self.online_after(timedelta(0), timedelta(seconds=700))
+        self.state({'Uptime': '0T00:10:00'})
+        self.assertIs(True, self.tasmota.tasmota_devices['dev1']['online'])
+
+        later = self.tasmota.shtime.now() + timedelta(seconds=700)
+        with mock.patch.object(self.tasmota.shtime, 'now', return_value=later):
+            self.tasmota.check_online_status()
+
+        self.assertIs(False, self.value('dev1.online'))
+
 
 class TestSetOption(MessageTestBase):
     def test_option_of_a_normal_device_does_not_make_it_a_zigbee_bridge(self):

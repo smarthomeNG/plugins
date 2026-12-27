@@ -1063,7 +1063,8 @@ class Tasmota(MqttPlugin):
             # setting new online-timeout
             self._mark_device_seen(tasmota_topic)
 
-            # setting online_item to True
+            # the device is online again after a timeout
+            self.tasmota_devices[tasmota_topic]['online'] = True
             self._set_item_value(tasmota_topic, 'online', True, info_topic)
 
         except Exception as e:
