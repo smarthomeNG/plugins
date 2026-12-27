@@ -32,6 +32,10 @@ from lib.item.item import Item
 from lib.utils import Utils
 from .webif import WebInterface
 
+# placeholders of the parameter full_topic
+PREFIX = '%prefix%'
+TOPIC = '%topic%'
+
 
 class Tasmota(MqttPlugin):
     """
@@ -126,7 +130,7 @@ class Tasmota(MqttPlugin):
         self.telemetry_period = self.get_parameter_value('telemetry_period')
         self.full_topic = self._valid_full_topic(self.get_parameter_value('full_topic'))
         self._topic_pattern = re.compile(
-            re.escape(self.full_topic).replace('%prefix%', '(?P<prefix>[^/]+)').replace('%topic%', '(?P<topic>[^/]+)')
+            re.escape(self.full_topic).replace(PREFIX, '(?P<prefix>[^/]+)').replace(TOPIC, '(?P<topic>[^/]+)')
             + '(?P<detail>[^/]+)'
         )
         self.invalidate_on_disconnect = bool(self.get_parameter_value('invalidate_on_disconnect'))
@@ -1640,12 +1644,12 @@ class Tasmota(MqttPlugin):
         :return:           full topic, the default if ``full_topic`` is not usable
         """
         valid = re.sub('%(prefix|topic)%', lambda placeholder: placeholder.group().lower(), full_topic, flags=re.I)
-        fixed_part = valid.replace('%prefix%', '', 1).replace('%topic%', '', 1)
-        if '%' in fixed_part or '%prefix%' not in valid or '%topic%' not in valid:
+        fixed_part = valid.replace(PREFIX, '', 1).replace(TOPIC, '', 1)
+        if '%' in fixed_part or PREFIX not in valid or TOPIC not in valid:
             self.logger.warning(
                 f"full_topic '{full_topic}' is not usable, it needs %prefix% and %topic% once each and no other placeholder. Using '%prefix%/%topic%/'."
             )
-            return '%prefix%/%topic%/'
+            return f'{PREFIX}/{TOPIC}/'
         return valid if valid.endswith('/') else f'{valid}/'
 
     def _split_topic(self, topic: str, payload) -> tuple[str, str] | None:
@@ -1732,9 +1736,9 @@ class Tasmota(MqttPlugin):
         full_topic = self.full_topic
         if topic == '+':
             # a wildcard takes a whole level: tasmota_%topic% needs + and not tasmota_+
-            full_topic = re.sub('[^/]*%topic%[^/]*', '%topic%', full_topic)
-        tpc = full_topic.replace('%prefix%', prefix)
-        tpc = tpc.replace('%topic%', topic)
+            full_topic = '/'.join(TOPIC if TOPIC in level else level for level in full_topic.split('/'))
+        tpc = full_topic.replace(PREFIX, prefix)
+        tpc = tpc.replace(TOPIC, topic)
         tpc += detail
         self.add_subscription(tpc, payload_type, bool_values=bool_values, callback=callback)
 
@@ -1762,8 +1766,8 @@ class Tasmota(MqttPlugin):
         :param bool_values:     bool values (for publishing this topic, optional)
 
         """
-        tpc = self.full_topic.replace('%prefix%', prefix)
-        tpc = tpc.replace('%topic%', topic)
+        tpc = self.full_topic.replace(PREFIX, prefix)
+        tpc = tpc.replace(TOPIC, topic)
         tpc += detail
 
         self.publish_topic(tpc, payload, item, qos, retain, bool_values)
@@ -1846,27 +1850,11 @@ class Tasmota(MqttPlugin):
             return
 
         for item in item_list:
-            item_value = value  # an rf key parameter applies to its own item only
-            relay = self.get_item_config(item).get('relay')
-            if per_channel and relay and isinstance(value, list):
-                channel = int(relay) if str(relay).isdigit() else 0
-                if not 1 <= channel <= len(value):
-                    self.logger.warning(
-                        f"Item '{item.property.path}': tasmota_relay={relay} names no channel of {value} provided by '{src}'."
-                    )
-                    continue
-                item_value = value[channel - 1]
-            rf_action = self.get_item_config(item).get('rf_action')
-            if rf_action is not None:
-                if rf_action == 'true':
-                    item_value = True
-                elif rf_action == 'false':
-                    item_value = False
-                elif rf_action == 'toggle':
-                    item_value = not item()
-                else:
-                    self.logger.warning("Parameter of tasmota_rf_key unknown, Need to be 'True', 'False', 'Toggle'")
-                    continue
+            try:
+                item_value = self._value_for_item(item, value, per_channel)
+            except ValueError as e:
+                self.logger.warning(f"Item '{item.property.path}' not set to '{value}' provided by '{src}': {e}")
+                continue
 
             # set item value
             self.logger.debug(
@@ -1878,6 +1866,35 @@ class Tasmota(MqttPlugin):
                 self.logger.warning(
                     f"Could not set item '{item.property.path}' to '{item_value}': {e.__class__.__name__}: {e}"
                 )
+
+    def _value_for_item(self, item, value, per_channel: bool):
+        """
+        Return the value ``item`` takes from a received value
+
+        :param item:         item to be set
+        :param value:        received value
+        :param per_channel:  a list holds one value per channel, of which the item takes the one named by its
+                             tasmota_relay
+        :return:             value for the item
+        :raises ValueError:  if an attribute of the item does not fit
+        """
+        config = self.get_item_config(item)
+
+        relay = config.get('relay')
+        if per_channel and relay and isinstance(value, list):
+            channel = int(relay) if str(relay).isdigit() else 0
+            if not 1 <= channel <= len(value):
+                raise ValueError(f'tasmota_relay={relay} names no channel')
+            value = value[channel - 1]
+
+        rf_action = config.get('rf_action')
+        if rf_action is None:
+            return value
+        if rf_action == 'toggle':
+            return not item()
+        if rf_action not in ('true', 'false'):
+            raise ValueError(f"action '{rf_action}' of tasmota_rf_details is not 'true', 'false' or 'toggle'")
+        return rf_action == 'true'
 
     def _handle_new_discovered_device(self, tasmota_topic: str):
 
