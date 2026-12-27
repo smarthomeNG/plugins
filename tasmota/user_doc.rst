@@ -302,18 +302,12 @@ Tasmota Items
 
 Das Webinterface zeigt die Items an, für die ein Tasmota Device konfiguriert ist.
 
-.. image:: user_doc/assets/webif_tab1.jpg
-   :class: screenshot
-
 
 Tasmota Devices
 ---------------
 
 Das Webinterface zeigt Informationen zu den konfigurierten Tasmota Devices an, sowie etwa hinzugekommene Devices, die
 in SmartHomeNG noch nicht konfiguriert (mit einem Item verbunden) sind.
-
-.. image:: user_doc/assets/webif_tab2.jpg
-   :class: screenshot
 
 Ein Klick auf das Tasmota Topic öffnet die Konfigurationsseite des Devices.
 
@@ -324,9 +318,6 @@ Tasmota Details
 Das Webinterface zeigt Informationen mit Werten der Sensoren, Leuchten und RF, falls das jeweilige Tasmota Device diese
 Informationen bereitstellt.
 
-.. image:: user_doc/assets/webif_tab3.jpg
-   :class: screenshot
-
 
 Tasmota Zigbee Devices
 ----------------------
@@ -336,17 +327,11 @@ Dabei werden im jeweiligen Feld "Content Data" die verfügbaren Daten angezeigt.
 muss die 'Device ID' als Wert für das Attribut 'tasmota_zb_device' und ein Key des Dictionary in der Spalte
 'Content Data' als Wert für das Attribut 'tasmota_zb_attr' verwendet werden.
 
-.. image:: user_doc/assets/webif_tab4.jpg
-   :class: screenshot
-
 
 Broker Information
 ------------------
 
 Das Webinterface zeigt Informationen zum genutzten MQTT Broker an.
-
-.. image:: user_doc/assets/webif_tab5.jpg
-   :class: screenshot
 
 
 Tasmota Maintenance
