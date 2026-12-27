@@ -322,10 +322,11 @@ Informationen bereitstellt.
 Tasmota Zigbee Devices
 ----------------------
 
-Das Webinterface zeigt Informationen der Zigbee Devices, die das jeweilige Device bereitstellt.
-Dabei werden im jeweiligen Feld "Content Data" die verfügbaren Daten angezeigt. Um diese einem Item zuzuweisen,
-muss die 'Device ID' als Wert für das Attribut 'tasmota_zb_device' und ein Key des Dictionary in der Spalte
-'Content Data' als Wert für das Attribut 'tasmota_zb_attr' verwendet werden.
+Das Webinterface zeigt die Zigbee Devices mit Hersteller, Modell, Verbindungsqualität, Batteriestand und letztem Kontakt.
+
+Um einen Wert einem Item zuzuweisen, wird die "Device ID" aus dieser Tabelle als ``tasmota_zb_device`` und der Name des
+Wertes als ``tasmota_zb_attr`` angegeben. Alle Werte, die ein Zigbee Device liefert, zeigt der Tab "Device Details" (siehe
+unten) nach Aufklappen des Devices in der Form ``name: wert``.
 
 
 Broker Information
@@ -334,7 +335,8 @@ Broker Information
 Das Webinterface zeigt Informationen zum genutzten MQTT Broker an.
 
 
-Tasmota Maintenance
--------------------
+Device Details
+--------------
 
-Wenn der LogLevel des Plugins "DEBUG" oder "DEVELOP" ist, erscheint ein weiterer Tab mit weiteren Informationen zum Plugin.
+Wenn der LogLevel des Plugins "DEBUG" oder "DEVELOP" ist, erscheint ein weiterer Tab mit allen
+Daten, die das Plugin zu den Tasmota Devices und Zigbee Devices gespeichert hat.
