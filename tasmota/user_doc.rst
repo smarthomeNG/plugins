@@ -185,20 +185,26 @@ Die folgenden Attribute (Werte für das Item-Attribut ``tasmota-attr``) sind bis
     * "voltage": Spannung in Volt bei Tasmota Devices mit ENERGY Sensor -> num, r/o
     * "current": Strom in Ampere bei Tasmota Devices mit ENERGY Sensor -> num, r/o
     * "power": Leistung in Watt bei Tasmota Devices mit ENERGY Sensor -> num, r/o
+    * "apparent_power": Scheinleistung in VA bei Tasmota Devices mit ENERGY Sensor -> num, r/o
+    * "reactive_power": Blindleistung in var bei Tasmota Devices mit ENERGY Sensor -> num, r/o
+    * "power_factor": Leistungsfaktor (0-1) bei Tasmota Devices mit ENERGY Sensor -> num, r/o
+    * "total_starttime": Beginn der Zählung von "power_total" bei Tasmota Devices mit ENERGY Sensor -> str, r/o
     * "power_total": Verbrauch (gesamt) in kWh bei Tasmota Devices mit ENERGY Sensor -> num, r/o
     * "power_yesterday": Verbrauch (gestern) in kWh bei Tasmota Devices mit ENERGY Sensor -> num, r/o
     * "power_today": Verbrauch (heute) in kWh bei Tasmota Devices mit ENERGY Sensor -> num, r/o
     * "temp": Temperatur in °C bei Tasmota Devices mit TEMP Sensor (DS18B20, AM2301, SHT3X, BMP280, BME280, DHT11) -> num, r/o
     * "hum": Luftfeuchtigkeit in %rH bei Tasmota Devices mit HUM Sensor (AM2301) -> num, r/o
     * "dewpoint": Taupunkt in °C bei Tasmota Devices mit HUM und TEMP Sensor (AM2301) -> num, r/o
+    * "pressure": Luftdruck in der am Device eingestellten Einheit bei Tasmota Devices mit Drucksensor (BMP280, BME280) -> num, r/o
+    * "1wid": ID des 1-Wire Sensors (DS18B20) -> str, r/o
     * "hsb": Hue, Saturation, Brightness (HSB) bei RGBW Tasmota Devices (H801) -> list, r/w
     * "white": Helligkeit des Weißkanals in % bei RGBW Tasmota Devices (H801) -> num, r/w
     * "ct": Farbtemperatur in Mired (153 kaltweiß - 500 warmweiß) bei Tasmota Devices mit einstellbarer Farbtemperatur -> num, r/w
     * "dimmer": Dimmwert in % Tasmota Devices -> num, r/w
-    * "rf_recv": Empfangene RF Daten bei Tasmota Device mit RF Sendemöglichkeit (SONOFF RF Bridge) -> dict, r/o
+    * "rf_recv": Empfangene RF Daten bei Tasmota Device mit RF Sendemöglichkeit (SONOFF RF Bridge) -> str, r/o
     * "rf_send": Zu sendende RF Daten bei Tasmota Device mit RF Sendemöglichkeit (SONOFF RF Bridge) -> dict {'RfSync': 12220, 'RfLow': 440, 'RfHigh': 1210, 'RfCode':'#F06104'}, r/w
     * "rf_key_send": Zu sendender RF-Key Tasmota Device mit RF Sendemöglichkeit (SONOFF RF Bridge) -> num [1-16], r/w
-    * "rf_key_recv": Zu empfangender RF-Key Tasmota Device mit RF Sendemöglichkeit (SONOFF RF Bridge) -> num [1-16], r/w
+    * "rf_key_recv": Empfangener RF-Key Tasmota Device mit RF Sendemöglichkeit (SONOFF RF Bridge), 0 bei Signalen ohne RF-Key -> num [0-16], r/o
     * "rf_key": Empfang und Senden des RF-Keys aus ``tasmota_rf_details`` (SONOFF RF Bridge) -> bool, r/w. Gesendet wird nur, wenn das Item den Wert erhält, den auch der Empfang setzt (``True``, bei ``<key>=false`` ``False``, bei ``<key>=toggle`` jede Änderung); ein Zurücksetzen, z.B. per ``autotimer``, sendet nichts.
     * "zb_permit_join": Schaltet das Pairing an der ZigBee Bridge ein/aus -> bool, r/w
     * "zb_forget": Löscht das Zigbee-Gerät aus dem Item Wert aus der Liste bekannter Geräte in der Zigbee-Bridge -> str, r/w
@@ -320,4 +326,4 @@ Das Webinterface zeigt Informationen zum genutzten MQTT Broker an.
 Tasmota Maintenance
 -------------------
 
-Wenn der LogLevel des Plugin "DEVELOP" ist, erscheint ein weiterer Tab mit weiteren Informationen zum Plugin.
+Wenn der LogLevel des Plugin "DEBUG" oder "DEVELOP" ist, erscheint ein weiterer Tab mit weiteren Informationen zum Plugin.
