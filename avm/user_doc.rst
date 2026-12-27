@@ -103,7 +103,7 @@ TR064-Interface
 
 - security_port: Security Port | Zugriff: ro | Item-Type: str
 
-- reboot: Startet das Gerät neu | Zugriff: wo | Item-Type: bool
+- reboot: Startet das Gerät neu, wenn das Item auf True gesetzt wird. Für wiederholtes Auslösen `enforce_updates: true` setzen oder das Item zurücksetzen | Zugriff: wo | Item-Type: bool
 
 - myfritz_status: MyFritz Status (an/aus) | Zugriff: ro | Item-Type: bool
 
@@ -251,7 +251,7 @@ TR064-Interface
 
 - deflection_phonebook_id: Phonebook_ID der Zielrufnummer (Only valid if Type==fromPB); Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item | Zugriff: ro | Item-Type: str
 
-- aha_device: Steckdose schalten; siehe "switch_state" | Zugriff: rw | Item-Type: bool
+- aha_device: Steckdose schalten; siehe "switch_state"; benötigt "avm_ain" im Item oder bis zu 5 Ebenen darüber | Zugriff: rw | Item-Type: bool
 
 - hkr_device: Status des HKR (OPEN; CLOSED; TEMP) | Zugriff: ro | Item-Type: str
 

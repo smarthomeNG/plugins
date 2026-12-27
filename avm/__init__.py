@@ -63,6 +63,7 @@ from .item_attributes import (
 )
 
 ERROR_COUNT_TO_BE_BLACKLISTED = 2
+AIN_MAX_PARENT_LEVELS = 5  # number of parent levels searched for 'avm_ain'
 
 
 def NoAttributeError(func):
@@ -135,7 +136,7 @@ class AVM(SmartPlugin):
     Main class of the Plugin. Does all plugin specific stuff
     """
 
-    PLUGIN_VERSION = '2.3.0'
+    PLUGIN_VERSION = '2.3.1'
 
     # ToDo: FritzHome.handle_updated_item: implement 'saturation'
     # ToDo: FritzHome.handle_updated_item: implement 'unmapped_hue'
@@ -166,6 +167,8 @@ class AVM(SmartPlugin):
         self._aha_http_interface = self.get_parameter_value('avm_home_automation')
         self._cycle = self.get_parameter_value('cycle')
         self.alive = False
+        self._read_after_write_timers = {}
+        self._read_after_write_lock = threading.Lock()
         ssl = self.get_parameter_value('ssl')
         if ssl and not _verify:
             urllib3.disable_warnings()
@@ -279,15 +282,22 @@ class AVM(SmartPlugin):
         self.logger.debug('Stop method called')
 
         self.alive = False
+        self._cancel_read_after_write()
 
         if self.fritz_device:
             self.scheduler_remove('poll_tr064')
             self.fritz_device.connected = False
+            self.fritz_device.close()
             self.fritz_device = None
 
         if self.fritz_home:
             self.scheduler_remove('poll_aha')
-            self.fritz_home.logout()
+            # device may be unreachable; this must not prevent the remaining cleanup
+            try:
+                self.fritz_home.logout()
+            except Exception as e:
+                self.logger.warning(f'Error {e!r} occurred during logout from AHA-HTTP-Interface.')
+            self.fritz_home.close()
             self.fritz_home = None
 
         if self.monitoring_service:
@@ -320,7 +330,7 @@ class AVM(SmartPlugin):
             for i in range(2):
                 attribute = 'ain'
                 ain_device = self.get_iattr_value(lookup_item.conf, attribute)
-                if ain_device:
+                if ain_device or lookup_item._is_top_of_item_tree():
                     break
                 else:
                     lookup_item = lookup_item.return_parent()
@@ -331,14 +341,13 @@ class AVM(SmartPlugin):
                     f"Item {item.property.path} uses deprecated 'ain' attribute. Please consider to switch to 'avm_ain'."
                 )
             else:
+                # search the item itself and its parents, the closest definition wins
                 lookup_item = item
-                for i in range(2):
-                    attribute = 'avm_ain'
-                    ain_device = self.get_iattr_value(lookup_item.conf, attribute)
-                    if ain_device is not None:
+                for _ in range(AIN_MAX_PARENT_LEVELS + 1):
+                    ain_device = self.get_iattr_value(lookup_item.conf, 'avm_ain')
+                    if ain_device is not None or lookup_item._is_top_of_item_tree():
                         break
-                    else:
-                        lookup_item = lookup_item.return_parent()
+                    lookup_item = lookup_item.return_parent()
 
             if ain_device is None:
                 self.logger.error(f'Device AIN for {item.property.path} is not defined or instance not given')
@@ -493,6 +502,15 @@ class AVM(SmartPlugin):
                     )
                     return False
 
+            # handle smarthome items using tr-064 interface
+            elif avm_data_type in ('aha_device', 'hkr_device'):
+                index = _get_item_ain()
+                if not index:
+                    self.logger.warning(
+                        f"Item {item.property.path} with avm attribute {avm_data_type!r} found, but 'avm_ain' is not defined; Item will be ignored."
+                    )
+                    return False
+
             # handle deflection related items
             elif avm_data_type in DEFLECTION_ATTRIBUTES:
                 index = _get_deflection_index()
@@ -644,8 +662,20 @@ class AVM(SmartPlugin):
                         f'Attempting read after write for item: {item.property.path}, avm_data_type: {avm_data_type}, delay: {readafterwrite}s'
                     )
 
+            # handle reboot; write only, triggered by True
+            if avm_data_type == 'reboot':
+                if not item():
+                    return
+                if self.fritz_device:
+                    self.logger.info(f'Reboot of AVM device triggered by item {item.property.path}')
+                    self.fritz_device.reboot()
+                else:
+                    self.logger.warning(
+                        'AVM TR064 Interface not activated or not available. Reboot will not be executed.'
+                    )
+
             # handle items updated by tr-064 interface
-            if avm_data_type in TR064_RW_ATTRIBUTES:
+            elif avm_data_type in TR064_RW_ATTRIBUTES:
                 if self.fritz_device:
                     if self.debug_log:
                         self.logger.debug(
@@ -669,6 +699,63 @@ class AVM(SmartPlugin):
                     self.logger.warning(
                         f'AVM Homeautomation Interface not activated or not available. Update for {avm_data_type} will not be executed.'
                     )
+
+    def schedule_read_after_write(self, item, avm_data_type: str, delay, to_be_set_value, read_value):
+        """
+        Read the value back from the device after a delay without blocking the caller
+
+        A pending read of the same item is replaced, as its expected value is outdated.
+
+        :param item: item which has been written
+        :param avm_data_type: avm_data_type of the item
+        :param delay: delay in seconds
+        :param to_be_set_value: value which has been sent to the device
+        :param read_value: function without arguments returning the current value of the device
+        """
+
+        def read():
+            with self._read_after_write_lock:
+                if self._read_after_write_timers.get(item) is not timer:
+                    return
+                del self._read_after_write_timers[item]
+
+            try:
+                current_value = read_value()
+                if not self.alive:
+                    return
+                item(current_value, self.get_fullname())
+            except Exception as e:
+                self.logger.error(f'Error {e!r} occurred during read after write of item {item.property.path}')
+                return
+
+            if current_value != to_be_set_value:
+                self.logger.warning(
+                    f'Setting AVM Device defined in Item={item.property.path} with avm_data_type={avm_data_type} to value={to_be_set_value} FAILED!'
+                )
+            elif self.debug_log:
+                self.logger.debug(
+                    f'Setting AVM Device defined in Item={item.property.path} with avm_data_type={avm_data_type} to value={to_be_set_value} successful!'
+                )
+
+        timer = threading.Timer(float(delay), read)
+        timer.name = f'{self.get_fullname()}_read_after_write'
+        timer.daemon = True
+
+        with self._read_after_write_lock:
+            if not self.alive:
+                return
+            previous = self._read_after_write_timers.get(item)
+            if previous:
+                previous.cancel()
+            self._read_after_write_timers[item] = timer
+            timer.start()
+
+    def _cancel_read_after_write(self):
+        """Cancel all pending reads"""
+        with self._read_after_write_lock:
+            for timer in self._read_after_write_timers.values():
+                timer.cancel()
+            self._read_after_write_timers.clear()
 
     @property
     def log_level(self):
@@ -952,10 +1039,10 @@ class FritzDevice:
         _dispatcher = {
             'wlanconfig': ('set_wlan', {'NewEnable': int(to_be_set_value)}, index),
             'wps_active': ('set_wps', {'NewX_AVM_DE_WPSEnable': int(to_be_set_value)}, index),
-            'tam': ('set_tam', {'NewIndex': int(index), 'NewEnable': int(to_be_set_value)}, None),
+            'tam': ('set_tam', {'NewIndex': index, 'NewEnable': int(to_be_set_value)}, None),
             'deflection_enable': (
                 'set_deflection',
-                {'NewDeflectionId': int(index), 'NewEnable': int(to_be_set_value)},
+                {'NewDeflectionId': index, 'NewEnable': int(to_be_set_value)},
                 None,
             ),
             'aha_device': (
@@ -981,35 +1068,17 @@ class FritzDevice:
 
         # handle readafterwrite
         if readafterwrite:
-            self._read_after_write(item, avm_data_type, index, readafterwrite, to_be_set_value)
-
-    def _read_after_write(self, item, avm_data_type, _index, delay, to_be_set_value):
-        """read the new item value and compares with to_be_set_value, update item to confirm correct value"""
-        # do logging
-        if self.debug_log:
-            self.logger.debug(
-                f'_readafterwrite called with: item={item.property.path}, avm_data_type={avm_data_type}, index={_index}; delay={delay}, to_be_set_value={to_be_set_value}'
+            self._plugin_instance.schedule_read_after_write(
+                item,
+                avm_data_type,
+                readafterwrite,
+                to_be_set_value,
+                lambda: self._poll_fritz_device(avm_data_type, index, enforce_read=True),
             )
 
-        # sleep
-        time.sleep(delay)
-
-        # get current value from AVM device
-        current_value = self._poll_fritz_device(avm_data_type, _index, enforce_read=True)
-
-        # write current value back to item
-        item(current_value, self._plugin_instance.get_fullname())
-
-        # do logging
-        if current_value != to_be_set_value:
-            self.logger.warning(
-                f'Setting AVM Device defined in Item={item.property.path} with avm_data_type={avm_data_type} to value={to_be_set_value} FAILED!'
-            )
-        else:
-            if self.debug_log:
-                self.logger.debug(
-                    f'Setting AVM Device defined in Item={item.property.path} with avm_data_type={avm_data_type} to value={to_be_set_value} successful!'
-                )
+    def close(self) -> None:
+        """Close the HTTP session."""
+        self._session.close()
 
     def _build_url(self) -> str:
         """
@@ -1547,6 +1616,7 @@ class FritzDevice:
             'tam': '1',
             'deflection_enable': '1',
             'myfritz_status': '1',
+            'aha_device': 'ON',
         }
 
         # Update link dict depending on connection type
@@ -2679,23 +2749,9 @@ class FritzHome:
 
         # handle readafterwrite
         if readafterwrite:
-            wait = float(readafterwrite)
-            time.sleep(wait)
-            try:
-                set_value = getter(ain)
-            except KeyError:
-                self.logger.error(f'{avm_data_type} is not defined to be read.')
-            else:
-                item(set_value, self._plugin_instance.get_fullname())
-                if set_value != to_be_set_value:
-                    self.logger.warning(
-                        f'Setting AVM Device defined in Item={item.property.path} with avm_data_type={avm_data_type} to value={to_be_set_value} FAILED!'
-                    )
-                else:
-                    if self.debug_log:
-                        self.logger.debug(
-                            f'Setting AVM Device defined in Item={item.property.path} with avm_data_type={avm_data_type} to value={to_be_set_value} successful!'
-                        )
+            self._plugin_instance.schedule_read_after_write(
+                item, avm_data_type, readafterwrite, to_be_set_value, lambda: getter(ain)
+            )
 
     def item_list(self):
         return self._plugin_instance.get_aha_items()
@@ -2894,13 +2950,17 @@ class FritzHome:
         url = f'{self.prefixed_host}{self.LOGIN_ROUTE}'
         params = {'logout': '1', 'sid': self._sid}
 
-        with self._session.get(url, params=params, verify=self.verify) as response:
+        with self._session.get(url, params=params, verify=self.verify, timeout=self._timeout) as response:
             if response.status_code == 200:
                 self.logger.info('AHA logout successful')
             else:
                 self.logger.info('AHA logout NOT successful')
 
         self._sid = None
+
+    def close(self) -> None:
+        """Close the HTTP session."""
+        self._session.close()
 
     def check_sid(self) -> bool:
         """

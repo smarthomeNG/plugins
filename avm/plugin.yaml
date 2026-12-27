@@ -12,7 +12,7 @@ plugin:
     documentation: http://smarthomeng.de/user/plugins/avm/user_doc.html
     support: https://knx-user-forum.de/forum/supportforen/smarthome-py/934835-avm-plugin
 
-    version: 2.3.0                  # Plugin version (must match the version specified in __init__.py)
+    version: 2.3.1                  # Plugin version (must match the version specified in __init__.py)
     sh_minversion: '1.8'            # minimum shNG version to use this plugin
 #    sh_maxversion:                 # maximum shNG version to use this plugin (leave empty if latest)
 #    py_minversion: 3.6             # minimum Python version to use for this plugin
@@ -510,8 +510,8 @@ item_attributes:
         type: str
         mandatory: false
         description:
-            de: (optional) Definition der AktorIdentifikationsNummer (AIN) Items vom avm_data_types für `AHA-Interface`. Nur für diese Items mandatory!
-            en: (optional) Definition of the ActorIdentificationNumber (AIN) for items of avm_data_types `AHA-Interface`. Only mandatory for these items!
+            de: (optional) Definition der AktorIdentifikationsNummer (AIN) Items vom avm_data_types für `AHA-Interface`. Nur für diese Items mandatory! Kann am Item selbst oder an einem bis zu 5 Ebenen darüber liegenden Item definiert werden; die nächstgelegene Definition gilt.
+            en: (optional) Definition of the ActorIdentificationNumber (AIN) for items of avm_data_types `AHA-Interface`. Only mandatory for these items! Can be defined at the item itself or at a parent item up to 5 levels above; the closest definition is used.
 
     avm_tam_index:
         type: int
