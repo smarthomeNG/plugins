@@ -1889,9 +1889,8 @@ class Tasmota(MqttPlugin):
         """Record that ``tasmota_topic`` just sent a message and renew its online-timeout."""
         now = self.shtime.now().replace(tzinfo=None)
         self.tasmota_devices[tasmota_topic]['last_seen'] = now
-        self.tasmota_devices[tasmota_topic]['online_timeout'] = self.shtime.add_seconds(
-            self.shtime.now(), self.telemetry_period + 5
-        ).replace(tzinfo=None)
+        # one telemetry message may get lost; a device leaving the broker is reported by its LWT
+        self.tasmota_devices[tasmota_topic]['online_timeout'] = now + timedelta(seconds=2 * self.telemetry_period + 5)
 
     def _invalidate_device_items(self, tasmota_topic: str, source: str, on_timeout: bool = False) -> None:
         """

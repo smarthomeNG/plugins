@@ -429,8 +429,11 @@ class TestOnlineStatus(MessageTestBase):
     def test_recently_seen_device_stays_online(self):
         self.assertTrue(self.online_after(timedelta(hours=-2), timedelta(seconds=10)))
 
+    def test_one_missing_telemetry_message_keeps_the_device_online(self):
+        self.assertTrue(self.online_after(timedelta(0), timedelta(seconds=2 * 300)))
+
     def test_silent_device_goes_offline(self):
-        self.assertFalse(self.online_after(timedelta(hours=2), timedelta(seconds=400)))
+        self.assertFalse(self.online_after(timedelta(hours=2), timedelta(seconds=2 * 300 + 60)))
 
     def test_device_sending_again_is_online_until_it_is_silent_again(self):
         self.online_after(timedelta(0), timedelta(seconds=700))
