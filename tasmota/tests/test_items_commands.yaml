@@ -83,6 +83,11 @@ dev1:
         tasmota_topic: dev1
         tasmota_zb_device: 0x9CB9
         tasmota_zb_attr: power
+    short_address_leading_zero:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_zb_device: 0x0A22
+        tasmota_zb_attr: power
     admin:
         type: bool
         tasmota_admin: delete_retained_messages

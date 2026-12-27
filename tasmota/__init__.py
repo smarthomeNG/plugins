@@ -255,17 +255,16 @@ class Tasmota(MqttPlugin):
                 )
                 tasmota_zb_attr = tasmota_zb_attr.lower()
 
-                # check if zigbee device short name has been used without parentheses; if so this will be normally parsed to a number and therefore mismatch with definition
+                # a short address without quotes (0x0A22) is read as a number
                 try:
                     tasmota_zb_device = int(tasmota_zb_device)
                 except ValueError:
                     pass
                 else:
                     self.logger.warning(
-                        f"Probably for item {item.property.path} the device short name as been used for attribute 'tasmota_zb_device'. Trying to make that work but it will cause exceptions. To prevent this, the short name need to be defined as string by using parentheses"
+                        f"Item {item.property.path}: 'tasmota_zb_device' is a number, it is used as short address 0x{tasmota_zb_device:04X}. Put the short address in quotes to avoid this warning."
                     )
-                    tasmota_zb_device = str(hex(tasmota_zb_device))
-                    tasmota_zb_device = tasmota_zb_device[0:2] + tasmota_zb_device[2 : len(tasmota_zb_device)].upper()
+                    tasmota_zb_device = f'0x{tasmota_zb_device:04X}'
 
                 # define item_config
                 item_mapping = f'{tasmota_topic}.{tasmota_zb_device}.{tasmota_zb_attr}'

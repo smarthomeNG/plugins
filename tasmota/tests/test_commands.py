@@ -84,6 +84,9 @@ class TestItemAttributes(CommandTestBase):
     def test_short_address_read_as_number_is_sent_as_address(self):
         self.assertEqual({'Device': '0x9CB9', 'Send': {'Power': 1}}, self.zigbee('dev1.short_address'))
 
+    def test_short_address_read_as_number_keeps_its_leading_zero(self):
+        self.assertEqual({'Device': '0x0A22', 'Send': {'Power': 1}}, self.zigbee('dev1.short_address_leading_zero'))
+
     def test_admin_item_clears_retained_messages_and_resets(self):
         self.tasmota.topics_of_retained_messages.append('tele/dev1/LWT')
 
