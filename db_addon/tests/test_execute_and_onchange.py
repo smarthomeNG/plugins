@@ -160,9 +160,14 @@ class TestPeriodChange(TestDatabaseBase):
         of_week = self.item('main.maxage_sum', 'minmax_woche_min', 10)
         for timeframe in ('day', 'week'):
             self.addon.current_values[timeframe] = {self.source: {'min': 10}}
-        yesterday = int((self.noon - datetime.timedelta(days=1)).timestamp())
+        # a fixed Wednesday: on a Monday the day before would belong to the week before, too
+        wednesday = self.noon.replace(year=2026, month=12, day=23)
+        self.addon.periods = self.addon._period_starts(wednesday.date())
+        yesterday = int((wednesday - datetime.timedelta(days=1)).timestamp())
 
-        self.change(3, changed=yesterday)
+        # the periods of the running day would end those of that Wednesday
+        with mock.patch.object(self.addon, '_start_new_periods'):
+            self.change(3, changed=yesterday)
 
         self.assertEqual([10, 3], [of_day(), of_week()])
 
