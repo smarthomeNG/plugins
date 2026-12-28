@@ -3416,7 +3416,8 @@ class DatabaseAddOn(SmartPlugin):
             end = int(end)
         if isinstance(end, int):
             if timeframe == 'hour':
-                ts_end = get_query_timestamp(end)
+                # end=0 includes the running hour, end=k is the full hour k hours before it began
+                ts_end = get_query_timestamp(end or -1)
             else:
                 ts_end = get_query_timestamp(end - 1)
 

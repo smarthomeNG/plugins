@@ -124,6 +124,13 @@ class ReadingSeriesCases:
         self.meter((hour - datetime.timedelta(hours=30), 100), (hour - datetime.timedelta(hours=12), 103))
         self.assertEqual(3, self.consumption('hour', 24, 0))
 
+    def test_the_last_24_hours_reach_into_the_running_hour(self):
+        now = self.database.shtime.now()
+        self.meter((now - datetime.timedelta(hours=30), 1736), (now, 1737))
+        self.assertEqual(1, self.consumption('hour', 24, 0))
+        highest = self.addon._query_item(func='max', database_item=self.item, timeframe='hour', start=24, end=0)
+        self.assertEqual(1737, highest[0][1])
+
     def test_consumption_without_a_reading_in_the_last_period(self):
         self.meter((self.noon - datetime.timedelta(days=20), 100), (self.noon - datetime.timedelta(days=5), 200))
         self.assertEqual(100, self.consumption('day', 10, 1))
