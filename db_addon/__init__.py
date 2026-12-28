@@ -1494,7 +1494,7 @@ class DatabaseAddOn(SmartPlugin):
         )
 
         if self.debug_log.onchange:
-            self.logger.debug(f'Following items where identified for update: {relevant_item_list}.')
+            self.logger.debug(f'Following items were identified for update: {relevant_item_list}.')
 
         # one result per value: the first item updates the cache, the others would find nothing new there
         results = {}
