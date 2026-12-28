@@ -56,14 +56,6 @@ class Action:
         ET.register_namespace('h', 'http://soap-authentication.org/digest/2001/10/')
 
         self.headers = {'content-type': 'text/xml; charset="utf-8"'}
-        self.envelope = ET.Element(
-            '{http://schemas.xmlsoap.org/soap/envelope/}Envelope',
-            attrib={
-                '{http://schemas.xmlsoap.org/soap/envelope/}encodingStyle': 'http://schemas.xmlsoap.org/soap/encoding/'
-            },
-        )
-        self.body = ET.SubElement(self.envelope, '{http://schemas.xmlsoap.org/soap/envelope/}Body')
-
         self.in_arguments = {}
         self.out_arguments = {}
 
@@ -90,15 +82,21 @@ class Action:
         self.headers['soapaction'] = '"{}#{}"'.format(self.service_type, self.name)
         ET.register_namespace('u', self.service_type)
 
-        # Prepare body for request
-        self.body.clear()
-        action = ET.SubElement(self.body, '{{{}}}{}'.format(self.service_type, self.name))
+        # Prepare envelope for request; it is not shared, as actions are called by several threads
+        envelope = ET.Element(
+            '{http://schemas.xmlsoap.org/soap/envelope/}Envelope',
+            attrib={
+                '{http://schemas.xmlsoap.org/soap/envelope/}encodingStyle': 'http://schemas.xmlsoap.org/soap/encoding/'
+            },
+        )
+        body = ET.SubElement(envelope, '{http://schemas.xmlsoap.org/soap/envelope/}Body')
+        action = ET.SubElement(body, '{{{}}}{}'.format(self.service_type, self.name))
         for key in kwargs:
             arg = ET.SubElement(action, self.in_arguments[key])
             arg.text = str(kwargs[key])
 
         # soap._InitChallenge(header)
-        data = ET.tostring(self.envelope, encoding='utf-8', xml_declaration=True).decode()
+        data = ET.tostring(envelope, encoding='utf-8', xml_declaration=True).decode()
         request = requests.post(
             '{0}{1}'.format(self.base_url, self.control_url),
             headers=self.headers,

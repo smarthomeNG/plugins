@@ -73,7 +73,7 @@ liefert `VPN`, wenn das Gerät nicht lokal, sondern über den zugeordneten VPN-P
 Attribute und Beschreibung
 ==========================
 
-Dieses Kapitel wurde automatisch durch Ausführen des Skripts in der Datei 'datapoints.py' erstellt.
+Dieses Kapitel wurde automatisch durch Ausführen des Skripts 'item_attributes_master.py' erstellt.
 
 Nachfolgend eine Auflistung der möglichen Attribute für das Plugin:
 
@@ -89,7 +89,7 @@ TR064-Interface
 
 - hardware_version: Hardware Version | Zugriff: ro | Item-Type: str
 
-- manufacturer: Hersteller | Zugriff: ro | Item-Type: str
+- manufacturer: Hersteller; als Item nicht nutzbar, da "manufacturer" immer als AHA-Attribut ausgewertet wird | Zugriff: ro | Item-Type: str
 
 - product_class: Produktklasse | Zugriff: ro | Item-Type: str
 
@@ -103,7 +103,7 @@ TR064-Interface
 
 - security_port: Security Port | Zugriff: ro | Item-Type: str
 
-- reboot: Startet das Gerät neu | Zugriff: wo | Item-Type: bool
+- reboot: Startet das Gerät neu, wenn das Item auf True gesetzt wird. Für wiederholtes Auslösen "enforce_updates: true" setzen oder das Item zurücksetzen | Zugriff: wo | Item-Type: bool
 
 - myfritz_status: MyFritz Status (an/aus) | Zugriff: ro | Item-Type: bool
 
@@ -143,13 +143,13 @@ TR064-Interface
 
 - tam: TAM an/aus | Zugriff: rw | Item-Type: bool
 
-- tam_name: Name des TAM | Zugriff: ro | Item-Type: str 
+- tam_name: Name des TAM | Zugriff: ro | Item-Type: str
 
-- tam_new_message_number: Anzahl der alten Nachrichten | Zugriff: ro | Item-Type: num 
+- tam_new_message_number: Anzahl der neuen Nachrichten | Zugriff: ro | Item-Type: num
 
-- tam_old_message_number: Anzahl der neuen Nachrichten | Zugriff: ro | Item-Type: num 
+- tam_old_message_number: Anzahl der alten Nachrichten | Zugriff: ro | Item-Type: num
 
-- tam_total_message_number: Gesamtanzahl der Nachrichten | Zugriff: ro | Item-Type: num 
+- tam_total_message_number: Gesamtanzahl der Nachrichten | Zugriff: ro | Item-Type: num
 
 - wan_connection_status: WAN Verbindungsstatus | Zugriff: ro | Item-Type: str
 
@@ -157,7 +157,7 @@ TR064-Interface
 
 - wan_is_connected: WAN Verbindung aktiv | Zugriff: ro | Item-Type: bool
 
-- wan_uptime: WAN Verbindungszeit | Zugriff: ro | Item-Type: str
+- wan_uptime: WAN Verbindungszeit | Zugriff: ro | Item-Type: num
 
 - wan_ip: WAN IP Adresse | Zugriff: ro | Item-Type: str
 
@@ -249,9 +249,9 @@ TR064-Interface
 
 - deflection_outgoing: Outgoing der Rufumleitung; Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item | Zugriff: ro | Item-Type: str
 
-- deflection_phonebook_id: Phonebook_ID der Zielrufnummer (Only valid if Type==fromPB); Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item | Zugriff: ro | Item-Type: str
+- deflection_phonebook_id: Phonebook_ID der Zielrufnummer (Only valid if Type==fromPB); Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item | Zugriff: ro | Item-Type: num
 
-- aha_device: Steckdose schalten; siehe "switch_state" | Zugriff: rw | Item-Type: bool
+- aha_device: Steckdose schalten; siehe "switch_state"; benötigt "avm_ain" im Item oder bis zu 5 Ebenen darüber | Zugriff: rw | Item-Type: bool
 
 - hkr_device: Status des HKR (OPEN; CLOSED; TEMP) | Zugriff: ro | Item-Type: str
 
@@ -269,39 +269,39 @@ TR064-Interface
 AHA-Interface
 -------------
 
-- device_id: Geräte -ID | Zugriff: ro | Item-Type: str 
+- device_id: Geräte -ID | Zugriff: ro | Item-Type: str
 
-- manufacturer: Hersteller | Zugriff: ro | Item-Type: str 
+- manufacturer: Hersteller | Zugriff: ro | Item-Type: str
 
-- product_name: Produktname | Zugriff: ro | Item-Type: str 
+- product_name: Produktname | Zugriff: ro | Item-Type: str
 
-- fw_version: Firmware Version | Zugriff: ro | Item-Type: str 
+- fw_version: Firmware Version | Zugriff: ro | Item-Type: str
 
 - connected: Verbindungsstatus | Zugriff: ro | Item-Type: bool
 
-- device_name: Gerätename | Zugriff: ro | Item-Type: str 
+- device_name: Gerätename | Zugriff: ro | Item-Type: str
 
 - tx_busy: Verbindung aktiv | Zugriff: ro | Item-Type: bool
 
 - device_functions: Im Gerät vorhandene Funktionen | Zugriff: ro | Item-Type: list
 
-- set_target_temperature: Soll-Temperatur Setzen | Zugriff: wo | Item-Type: num 
+- set_target_temperature: Soll-Temperatur Setzen | Zugriff: wo | Item-Type: num
 
-- target_temperature: Soll-Temperatur (Status und Setzen) | Zugriff: rw | Item-Type: num 
+- target_temperature: Soll-Temperatur (Status und Setzen) | Zugriff: rw | Item-Type: num
 
-- current_temperature: Ist-Temperatur | Zugriff: ro | Item-Type: num 
+- current_temperature: Ist-Temperatur | Zugriff: ro | Item-Type: num
 
-- temperature_reduced: Eingestellte reduzierte Temperatur | Zugriff: ro | Item-Type: num 
+- temperature_reduced: Eingestellte reduzierte Temperatur | Zugriff: ro | Item-Type: num
 
-- temperature_comfort: Eingestellte Komfort-Temperatur | Zugriff: ro | Item-Type: num 
+- temperature_comfort: Eingestellte Komfort-Temperatur | Zugriff: ro | Item-Type: num
 
-- temperature_offset: Eingestellter Temperatur-Offset | Zugriff: ro | Item-Type: num 
+- temperature_offset: Eingestellter Temperatur-Offset | Zugriff: ro | Item-Type: num
 
 - set_window_open: Window-Open-Funktion (Setzen) | Zugriff: wo | Item-Type: bool
 
 - window_open: Window-Open-Funktion (Status und Setzen) | Zugriff: rw | Item-Type: bool
 
-- windowopenactiveendtime: Zeitliches Ende der "Window Open" Funktion | Zugriff: ro | Item-Type: num 
+- windowopenactiveendtime: Zeitliches Ende der "Window Open" Funktion | Zugriff: ro | Item-Type: num
 
 - set_hkr_boost: Boost-Funktion (Setzen) | Zugriff: wo | Item-Type: bool
 
@@ -309,7 +309,7 @@ AHA-Interface
 
 - boost_active: Status der "Boost" Funktion | Zugriff: ro | Item-Type: bool
 
-- boostactiveendtime: Zeitliches Ende der Boost Funktion | Zugriff: ro | Item-Type: num 
+- boostactiveendtime: Zeitliches Ende der Boost Funktion | Zugriff: ro | Item-Type: num
 
 - summer_active: Status der "Sommer" Funktion | Zugriff: ro | Item-Type: bool
 
@@ -317,49 +317,49 @@ AHA-Interface
 
 - battery_low: Battery-low Status | Zugriff: ro | Item-Type: bool
 
-- battery_level: Batterie-Status in % | Zugriff: ro | Item-Type: num 
+- battery_level: Batterie-Status in % | Zugriff: ro | Item-Type: num
 
 - lock: Tastensperre über UI/API aktiv | Zugriff: ro | Item-Type: bool
 
 - device_lock: Tastensperre direkt am Gerät ein | Zugriff: ro | Item-Type: bool
 
-- errorcode: Fehlercodes die der HKR liefert | Zugriff: ro | Item-Type: num 
+- errorcode: Fehlercodes die der HKR liefert | Zugriff: ro | Item-Type: num
 
 - set_simpleonoff: Gerät/Aktor/Lampe an-/ausschalten | Zugriff: wo | Item-Type: bool
 
 - simpleonoff: Gerät/Aktor/Lampe (Status und Setzen) | Zugriff: rw | Item-Type: bool
 
-- set_level: Level/Niveau von 0 bis 255 (Setzen) | Zugriff: wo | Item-Type: num 
+- set_level: Level/Niveau von 0 bis 255 (Setzen) | Zugriff: wo | Item-Type: num
 
-- level: Level/Niveau von 0 bis 255 (Setzen & Status) | Zugriff: rw | Item-Type: num 
+- level: Level/Niveau von 0 bis 255 (Setzen & Status) | Zugriff: rw | Item-Type: num
 
-- set_levelpercentage: Level/Niveau in Prozent von 0% bis 100% (Setzen) | Zugriff: wo | Item-Type: num 
+- set_levelpercentage: Level/Niveau in Prozent von 0% bis 100% (Setzen) | Zugriff: wo | Item-Type: num
 
-- levelpercentage: Level/Niveau in Prozent von 0% bis 100% (Setzen & Status) | Zugriff: rw | Item-Type: num 
+- levelpercentage: Level/Niveau in Prozent von 0% bis 100% (Setzen & Status) | Zugriff: rw | Item-Type: num
 
-- set_hue: Hue mit Wertebereich von 0° bis 359° (Setzen) | Zugriff: wo | Item-Type: num 
+- set_hue: Hue mit Wertebereich von 0° bis 359° (Setzen) | Zugriff: wo | Item-Type: num
 
-- hue: Hue mit Wertebereich von 0° bis 359° (Status und Setzen) | Zugriff: rw | Item-Type: num 
+- hue: Hue mit Wertebereich von 0° bis 359° (Status und Setzen) | Zugriff: rw | Item-Type: num
 
-- set_saturation: Saturation mit Wertebereich von 0 bis 255 (Setzen) | Zugriff: wo | Item-Type: num 
+- set_saturation: Saturation mit Wertebereich von 0 bis 255 (Setzen) | Zugriff: wo | Item-Type: num
 
-- saturation: Saturation mit Wertebereich von 0 bis 255 (Status und Setzen) | Zugriff: rw | Item-Type: num 
+- saturation: Saturation mit Wertebereich von 0 bis 255 (Status und Setzen) | Zugriff: rw | Item-Type: num
 
-- set_colortemperature: Farbtemperatur mit Wertebereich von 2700K bis 6500K (Setzen) | Zugriff: wo | Item-Type: num 
+- set_colortemperature: Farbtemperatur mit Wertebereich von 2700K bis 6500K (Setzen) | Zugriff: wo | Item-Type: num
 
-- colortemperature: Farbtemperatur mit Wertebereich von 2700K bis 6500K (Status und Setzen) | Zugriff: rw | Item-Type: num 
+- colortemperature: Farbtemperatur mit Wertebereich von 2700K bis 6500K (Status und Setzen) | Zugriff: rw | Item-Type: num
 
-- unmapped_hue: Hue mit Wertebereich von 0° bis 359° (Status und Setzen) | Zugriff: rw | Item-Type: num 
+- unmapped_hue: Hue mit Wertebereich von 0° bis 359° (Status und Setzen) | Zugriff: rw | Item-Type: num
 
-- unmapped_saturation: Saturation mit Wertebereich von 0 bis 255 (Status und Setzen) | Zugriff: rw | Item-Type: num 
+- unmapped_saturation: Saturation mit Wertebereich von 0 bis 255 (Status und Setzen) | Zugriff: rw | Item-Type: num
 
-- color: Farbwerte als Liste [Hue, Saturation] (Status und Setzen) | Zugriff: rw | Item-Type: list 
+- color: Farbwerte als Liste [Hue, Saturation] (Status und Setzen) | Zugriff: rw | Item-Type: list
 
-- hsv: Farbwerte und Helligkeit als Liste [Hue (0-359), Saturation (0-255), Level (0-255)] (Status und Setzen) | Zugriff: rw | Item-Type: list 
+- hsv: Farbwerte und Helligkeit als Liste [Hue (0-359), Saturation (0-255), Level (0-255)] (Status und Setzen) | Zugriff: rw | Item-Type: list
 
-- color_mode: Aktueller Farbmodus (1-HueSaturation-Mode; 4-Farbtemperatur-Mode) | Zugriff: ro | Item-Type: num 
+- color_mode: Aktueller Farbmodus (1-HueSaturation-Mode; 4-Farbtemperatur-Mode) | Zugriff: ro | Item-Type: num
 
-- supported_color_mode: Unterstützer Farbmodus (1-HueSaturation-Mode; 4-Farbtemperatur-Mode) | Zugriff: ro | Item-Type: num 
+- supported_color_mode: Unterstützer Farbmodus (1-HueSaturation-Mode; 4-Farbtemperatur-Mode) | Zugriff: ro | Item-Type: num
 
 - fullcolorsupport: Lampe unterstützt setunmappedcolor | Zugriff: ro | Item-Type: bool
 
@@ -367,21 +367,21 @@ AHA-Interface
 
 - switch_state: Schaltzustand Steckdose (Status und Setzen) | Zugriff: rw | Item-Type: bool
 
-- switch_mode: Zeitschaltung oder manuell schalten | Zugriff: ro | Item-Type: str 
+- switch_mode: Zeitschaltung oder manuell schalten | Zugriff: ro | Item-Type: str
 
 - switch_toggle: Schaltzustand umschalten (toggle) | Zugriff: wo | Item-Type: bool
 
-- power: Leistung in W (Aktualisierung alle 2 min) | Zugriff: ro | Item-Type: num 
+- power: Leistung in W (Aktualisierung alle 2 min) | Zugriff: ro | Item-Type: num
 
-- energy: absoluter Verbrauch seit Inbetriebnahme in Wh | Zugriff: ro | Item-Type: num 
+- energy: absoluter Verbrauch seit Inbetriebnahme in Wh | Zugriff: ro | Item-Type: num
 
-- voltage: Spannung in V (Aktualisierung alle 2 min) | Zugriff: ro | Item-Type: num 
+- voltage: Spannung in V (Aktualisierung alle 2 min) | Zugriff: ro | Item-Type: num
 
-- humidity: Relative Luftfeuchtigkeit in % (FD440) | Zugriff: ro | Item-Type: num 
+- humidity: Relative Luftfeuchtigkeit in % (FD440) | Zugriff: ro | Item-Type: num
 
 - alert_state: letzter übermittelter Alarmzustand | Zugriff: ro | Item-Type: bool
 
-- blind_mode: automatische Zeitschaltung oder manuell fahren | Zugriff: ro | Item-Type: str 
+- blind_mode: automatische Zeitschaltung oder manuell fahren | Zugriff: ro | Item-Type: str
 
 - endpositionsset: ist die Endlage für das Rollo konfiguriert | Zugriff: ro | Item-Type: bool
 

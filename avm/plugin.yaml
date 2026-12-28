@@ -12,7 +12,7 @@ plugin:
     documentation: http://smarthomeng.de/user/plugins/avm/user_doc.html
     support: https://knx-user-forum.de/forum/supportforen/smarthome-py/934835-avm-plugin
 
-    version: 2.3.0                  # Plugin version (must match the version specified in __init__.py)
+    version: 2.3.1                  # Plugin version (must match the version specified in __init__.py)
     sh_minversion: '1.8'            # minimum shNG version to use this plugin
 #    sh_maxversion:                 # maximum shNG version to use this plugin (leave empty if latest)
 #    py_minversion: 3.6             # minimum Python version to use for this plugin
@@ -156,7 +156,7 @@ item_attributes:
             - wan_connection_status                     # ro   str  
             - wan_connection_error                      # ro   str  
             - wan_is_connected                          # ro   bool 
-            - wan_uptime                                # ro   str  
+            - wan_uptime                                # ro   num  
             - wan_ip                                    # ro   str  
             - wan_ip_v6                                 # ro   str  
             - wan_upstream                              # ro   num  
@@ -206,7 +206,7 @@ item_attributes:
             - deflection_to_number                      # ro   str  
             - deflection_mode                           # ro   str  
             - deflection_outgoing                       # ro   str  
-            - deflection_phonebook_id                   # ro   str  
+            - deflection_phonebook_id                   # ro   num  
               # tr064-homeauto Attributes
             - aha_device                                # rw   bool 
             - hkr_device                                # ro   str  
@@ -298,14 +298,14 @@ item_attributes:
             - Serialnummer des Fritzdevice
             - Software Version
             - Hardware Version
-            - Hersteller
+            - Hersteller; als Item nicht nutzbar, da "manufacturer" immer als AHA-Attribut ausgewertet wird
             - Produktklasse
             - Hersteller OUI
             - Modellname
             - Modellbeschreibung
             - Geräte Log
             - Security Port
-            - Startet das Gerät neu
+            - 'Startet das Gerät neu, wenn das Item auf True gesetzt wird. Für wiederholtes Auslösen "enforce_updates: true" setzen oder das Item zurücksetzen'
               # tr064-myfritz Attributes
             - MyFritz Status (an/aus)
               # tr064-call_monitor Attributes
@@ -329,8 +329,8 @@ item_attributes:
               # tr064-tam Attributes
             - TAM an/aus
             - Name des TAM
-            - Anzahl der alten Nachrichten
             - Anzahl der neuen Nachrichten
+            - Anzahl der alten Nachrichten
             - Gesamtanzahl der Nachrichten
               # tr064-wan Attributes
             - WAN Verbindungsstatus
@@ -388,7 +388,7 @@ item_attributes:
             - Outgoing der Rufumleitung; Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item
             - Phonebook_ID der Zielrufnummer (Only valid if Type==fromPB); Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item
               # tr064-homeauto Attributes
-            - Steckdose schalten; siehe "switch_state"
+            - Steckdose schalten; siehe "switch_state"; benötigt "avm_ain" im Item oder bis zu 5 Ebenen darüber
             - Status des HKR (OPEN; CLOSED; TEMP)
             - siehe "target_temperature"
             - siehe "current_temperature"
@@ -503,15 +503,19 @@ item_attributes:
         type: str
         mandatory: false
         description:
-            de: (optional) HostName des VPN-Peers aus der TR-064-Hostliste (Feld `HostName`). Den Peer findest du in den VPN-Einstellungen der FRITZ!Box (WireGuard oder IPsec); falls der Anzeigename abweicht, wird auch `FriendlyName` akzeptiert.
-            en: (optional) HostName of the VPN peer from the TR-064 host list (`HostName` field). Find the peer in the FRITZ!Box VPN settings (WireGuard or IPsec); if the displayed name differs, `FriendlyName` is also accepted.
+            de: (optional) HostName des VPN-Peers aus der TR-064-Hostliste (Feld `HostName`). Den Peer findest du in den VPN-Einstellungen der FRITZ!Box (WireGuard oder IPsec); falls der Anzeigename 
+                abweicht, wird auch `FriendlyName` akzeptiert.
+            en: (optional) HostName of the VPN peer from the TR-064 host list (`HostName` field). Find the peer in the FRITZ!Box VPN settings (WireGuard or IPsec); if the displayed name differs, 
+                `FriendlyName` is also accepted.
 
     avm_ain:
         type: str
         mandatory: false
         description:
-            de: (optional) Definition der AktorIdentifikationsNummer (AIN) Items vom avm_data_types für `AHA-Interface`. Nur für diese Items mandatory!
-            en: (optional) Definition of the ActorIdentificationNumber (AIN) for items of avm_data_types `AHA-Interface`. Only mandatory for these items!
+            de: (optional) Definition der AktorIdentifikationsNummer (AIN) Items vom avm_data_types für `AHA-Interface`. Nur für diese Items mandatory! Kann am Item selbst oder an einem bis zu 5 
+                Ebenen darüber liegenden Item definiert werden; die nächstgelegene Definition gilt.
+            en: (optional) Definition of the ActorIdentificationNumber (AIN) for items of avm_data_types `AHA-Interface`. Only mandatory for these items! Can be defined at the item itself or at a 
+                parent item up to 5 levels above; the closest definition is used.
 
     avm_tam_index:
         type: int
@@ -907,7 +911,7 @@ item_structs:
 
     aha_alert:
         state:
-            avm_data_type@instance: alert
+            avm_data_type@instance: alert_state
             type: bool
 
     aha_switch:
@@ -983,10 +987,10 @@ item_structs:
             type: num
         unmapped_hue:
             avm_data_type@instance: unmapped_hue
-            type: bool
+            type: num
         unmapped_saturation:
             avm_data_type@instance: unmapped_saturation
-            type: bool
+            type: num
         colortemperature:
             avm_data_type@instance: colortemperature
             type: num
