@@ -120,7 +120,7 @@
             </div>
         </div>
         <div class="col-12 col-lg mb-3 mb-lg-0" style="min-width: 0;">
-            <p id="heart-rate-status" role="status"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> {{ _('Daten werden geladen') }}</p>
+            <output id="heart-rate-status"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> {{ _('Daten werden geladen') }}</output>
             <div style="position: relative; height: 260px;">
                 <canvas id="myChart"></canvas>
             </div>
@@ -421,7 +421,7 @@
 {% block bodytab2 %}
     <div class="container-fluid pt-3">
         <div class="row">
-            <div id="activities-content" class="col-12 col-md-8 col-lg-9" role="status"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> {{ _('Daten werden geladen') }}</div>
+            <output id="activities-content" class="col-12 col-md-8 col-lg-9"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> {{ _('Daten werden geladen') }}</output>
             <div class="col-12 col-md-4 col-lg-3"><div class="garmin-datepicker"></div></div>
         </div>
     </div>

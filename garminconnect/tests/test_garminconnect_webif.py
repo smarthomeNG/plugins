@@ -116,6 +116,10 @@ def test_overview_renders_without_fetching_secondary_data():
     assert 'id="history-update-status" role="status"' not in html
     assert '<output id="items-status"' in html
     assert 'id="items-status" role="status"' not in html
+    assert '<output id="heart-rate-status"' in html
+    assert 'id="heart-rate-status" role="status"' not in html
+    assert '<output id="activities-content"' in html
+    assert 'id="activities-content" role="status"' not in html
     assert '<th scope="row" class="py-1 text-left" style="width: 50%"><strong>E-Mail</strong></th>' in html
     assert '<th scope="row" class="py-1 text-left" style="font-weight: bold;">Schritte</th>' in html
     for chart in ('activity-time', 'energy', 'activity-comparison', 'steps', 'stress', 'body_battery'):
