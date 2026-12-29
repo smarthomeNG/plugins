@@ -7,6 +7,7 @@ from requests.auth import HTTPDigestAuth
 
 from .config import TR064_DEVICE_NAMESPACE
 from .config import IGD_DEVICE_NAMESPACE
+from .config import REQUEST_TIMEOUT
 from .exceptions import TR064UnknownDeviceException
 from .device import Device
 
@@ -48,8 +49,7 @@ class Client:
 
     def _fetch_devices(self, description_file='tr64desc.xml'):
         """Fetch device description."""
-        request = requests.get('{0}/{1}'.format(self.base_url, description_file), verify=self.verify)
-        # request = requests.get(f'{self.base_url}/{description_file}', verify=self.verify)
+        request = requests.get(f'{self.base_url}/{description_file}', verify=self.verify, timeout=REQUEST_TIMEOUT)
 
         if request.status_code == 200:
             # added parser with resolve_entities option in response to CVE-2026-41066

@@ -7,6 +7,7 @@ import requests
 from .action import Action
 from .config import TR064_SERVICE_NAMESPACE
 from .config import IGD_SERVICE_NAMESPACE
+from .config import REQUEST_TIMEOUT
 from .exceptions import TR064UnknownActionException
 
 
@@ -53,7 +54,7 @@ class Service:
 
     def _fetch_actions(self, scpdurl):
         """Fetch action description."""
-        request = requests.get('{0}{1}'.format(self.base_url, scpdurl), verify=self.verify)
+        request = requests.get(f'{self.base_url}{scpdurl}', verify=self.verify, timeout=REQUEST_TIMEOUT)
         if request.status_code == 200:
             # added parser option in response to CVE-2026-41066
             xml = ET.parse(BytesIO(request.content), parser=self._xmlparser)

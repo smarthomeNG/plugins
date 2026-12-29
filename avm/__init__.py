@@ -113,13 +113,6 @@ def NoKeyOrAttributeError(func):
     return wrapper
 
 
-def to_str(arg) -> str:
-    if arg is not None:
-        return str(arg)
-    else:
-        return ''
-
-
 def to_int(arg) -> int:
     try:
         return int(arg)
@@ -132,6 +125,27 @@ def to_float(arg) -> float:
         return float(arg)
     except (ValueError, TypeError):
         return 0
+
+
+def normalize_phone_number(phone_number: Union[str, None]) -> str:
+    """Remove all formatting characters; an international number starts with '+'"""
+    number = ''.join(char for char in phone_number or '' if char.isdigit() or char in '+*#')
+    return f'+{number[2:]}' if number.startswith('00') else number
+
+
+def is_same_phone_number(number_1: str, number_2: str) -> bool:
+    """Compare normalized phone numbers; a national number is equal to an international one with any country code"""
+    if number_1 == number_2:
+        return True
+    if number_1.startswith('+') == number_2.startswith('+'):
+        return False
+    international, national = (number_1, number_2) if number_1.startswith('+') else (number_2, number_1)
+    # '+' and a country code of one to three digits replace the leading zero
+    return (
+        national.startswith('0')
+        and international.endswith(national[1:])
+        and 2 <= len(international) - len(national[1:]) <= 4
+    )
 
 
 def clamp(n, min_n, max_n):
@@ -925,10 +939,9 @@ class AVM(SmartPlugin):
 
     @NoAttributeError
     def get_calllist(self, filter_incoming: str = ''):
-        if filter_incoming:
-            return self.fritz_device.get_calllist(filter_incoming) if self.fritz_device else None
-        else:
-            return self.fritz_device.get_calllist_from_cache() if self.fritz_device else None
+        # the filter of the plugin configuration is used by default
+        filter_incoming = filter_incoming or self.get_parameter_value('call_monitor_incoming_filter') or ''
+        return self.fritz_device.get_calllist(filter_incoming) if self.fritz_device else None
 
     @NoAttributeError
     def get_phone_name(self, index: int = 1):
@@ -1081,6 +1094,9 @@ class FritzDevice:
     """
     Definition of TR-064 details
     """
+    # time in seconds until the next try to read an item without cycle, if the device did not answer
+    RETRY_DELAY = 60
+
     FRITZ_TR64_DESC_FILE = 'tr64desc.xml'
     FRITZ_IGD_DESC_FILE = 'igddesc.xml'
     FRITZ_IGD2_DESC_FILE = 'igd2desc.xml'
@@ -1118,10 +1134,10 @@ class FritzDevice:
         self.log_entry_count = log_entry_count
         self._call_monitor_incoming_filter = call_monitor_incoming_filter
         self._data_cache = {}
-        self._calllist_cache = []
         self._timeout = 10
         self._session = requests.Session()
         self.connected = False
+        self._reachable = True  # result of the last request
         self.default_connection_service = None
         self.client = None
         self.client_igd = None
@@ -1322,6 +1338,9 @@ class FritzDevice:
 
         current_time = int(time.time())
 
+        # values read in the meantime by other functions are outdated
+        self._clear_data_cache()
+
         # iterate over items and get data
         item_count = 0
         for item in self.item_list():
@@ -1342,9 +1361,6 @@ class FritzDevice:
 
             # check if item is blacklisted
             if error_count >= ERROR_COUNT_TO_BE_BLACKLISTED:
-                self.logger.info(
-                    f'Item {item.property.path} is blacklisted due to exceptions in former update cycles. Item will be ignored.'
-                )
                 continue
 
             # read items with cycle == 0 just at init
@@ -1370,12 +1386,30 @@ class FritzDevice:
 
             # get data and set item value
             item_count += 1
-            if not self._update_item_value(item, avm_data_type, index) and self.use_tr064_blacklist:
+            self._reachable = True
+            successful = self._update_item_value(item, avm_data_type, index)
+
+            # do not wait for the timeout of each item, if the device is not reachable
+            if not self._reachable:
+                # start the next run with the other items, as the device may just not answer the request of this item
+                item_config['next_update'] = current_time + (cycle or self.RETRY_DELAY)
+                self.logger.info('FritzDevice is not reachable. Remaining items will be updated in the next run.')
+                self._clear_data_cache()
+                return
+
+            if successful:
+                # just consecutive errors are counted
+                item_config['error_count'] = 0
+            elif self.use_tr064_blacklist:
                 error_count += 1
                 self.logger.debug(
-                    f'{item.property.path} caused error. New error_count: {error_count}. Item will be blacklisted after more than 2 errors.'
+                    f'{item.property.path} caused error. New error_count: {error_count}. Item will be blacklisted after {ERROR_COUNT_TO_BE_BLACKLISTED} consecutive errors.'
                 )
-                item_config.update({'error_count': error_count})
+                item_config['error_count'] = error_count
+                if error_count >= ERROR_COUNT_TO_BE_BLACKLISTED:
+                    self.logger.info(
+                        f'Item {item.property.path} is blacklisted due to errors in the last update cycles. Item will be ignored.'
+                    )
 
             # set next due date
             item_config['next_update'] = current_time + cycle
@@ -1389,7 +1423,7 @@ class FritzDevice:
         self.logger.debug(f'Update of {item_count} TR064-Items took {int(time.time()) - current_time}s')
 
     def _update_item_value(self, item, avm_data_type: str, index: str) -> bool:
-        """Polls data and set item value; Return True if action was successful, else False"""
+        """Polls data and set item value; Return False if the item caused an error, else True"""
 
         try:
             vpn_identifier = None
@@ -1404,6 +1438,11 @@ class FritzDevice:
                 )
 
             data = self._poll_fritz_device(avm_data_type, index, vpn_identifier=vpn_identifier)
+        except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
+            # this is no error of the item
+            self._reachable = False
+            self.logger.warning(f'Item {item.property.path} not updated, device is not reachable: {type(e).__name__}')
+            return True
         except Exception as e:
             self.logger.error(
                 f'Error {e!r} occurred during update of item={item} with avm_data_type={avm_data_type} and index={index}. Check item configuration regarding supported/activated function of AVM device. '
@@ -1415,9 +1454,16 @@ class FritzDevice:
                 f"Error {data} '{self.ERROR_CODES.get(data, None)}' occurred during update of item={item} with avm_data_type={avm_data_type} and index={index}. Check item configuration regarding supported/activated function of AVM device. "
             )
             return False
-        else:
+
+        # the item keeps its value, if there is no value, e.g. if the device is not reachable
+        if data is not None:
             item(data, self._plugin_instance.get_fullname())
-            return True
+        return True
+
+    def _get_state(self, avm_data_type: str, index: int) -> Union[bool, None]:
+        """Read a state from the device; Return None, if it is not available"""
+        data = self._poll_fritz_device(avm_data_type, index, enforce_read=True)
+        return data if isinstance(data, bool) else None
 
     def _poll_fritz_device(self, avm_data_type: str, index=None, enforce_read: bool = False, vpn_identifier=None):
         """
@@ -1738,14 +1784,17 @@ class FritzDevice:
         }
 
         link2 = {
-            'tam_total_message_number': ('get_tam_message_count', {'count_type': 'total'}),
-            'tam_new_message_number': ('get_tam_message_count', {'count_type': 'new'}),
-            'tam_old_message_number': ('get_tam_message_count', {'count_type': 'old'}),
+            'tam_total_message_number': (
+                'get_tam_message_count',
+                {'count_type': 'total', 'enforce_read': enforce_read},
+            ),
+            'tam_new_message_number': ('get_tam_message_count', {'count_type': 'new', 'enforce_read': enforce_read}),
+            'tam_old_message_number': ('get_tam_message_count', {'count_type': 'old', 'enforce_read': enforce_read}),
             'wlan_total_associates': ('wlan_devices_count', None),
-            'hosts_info': ('get_hosts_dict', None),
-            'hosts_count': ('get_hosts_count', None),
+            'hosts_info': ('get_hosts_dict', {'enforce_read': enforce_read}),
+            'hosts_count': ('get_hosts_count', {'enforce_read': enforce_read}),
             'mesh_topology': ('get_mesh_topology', None),
-            'device_vpn': ('get_host_vpn', None),
+            'device_vpn': ('get_host_vpn', {'enforce_read': enforce_read}),
         }
 
         # turn data to True if string is as listed
@@ -1771,17 +1820,17 @@ class FritzDevice:
             client = 'client_igd'
 
         if vpn_identifier and avm_data_type == 'device_vpn':
-            return self.get_host_vpn(vpn_identifier=vpn_identifier)
+            return self.get_host_vpn(vpn_identifier=vpn_identifier, enforce_read=enforce_read)
         if avm_data_type == 'network_device' and vpn_identifier:
-            local_active = self.is_host_active(index) if index is not None else False
-            return bool(local_active or self.get_host_vpn(vpn_identifier=vpn_identifier))
+            local_active = self.is_host_active(index, enforce_read) if index is not None else False
+            return bool(local_active or self.get_host_vpn(vpn_identifier=vpn_identifier, enforce_read=enforce_read))
         if avm_data_type == 'device_connection_type' and vpn_identifier:
-            local_active = self.is_host_active(index) if index is not None else False
-            if not local_active and self.get_host_vpn(vpn_identifier=vpn_identifier):
+            local_active = self.is_host_active(index, enforce_read) if index is not None else False
+            if not local_active and self.get_host_vpn(vpn_identifier=vpn_identifier, enforce_read=enforce_read):
                 return 'VPN'
         if avm_data_type == 'device_connection_location':
-            local_active = self.is_host_active(index) if index is not None else False
-            remote_active = self.get_host_vpn(index=index, vpn_identifier=vpn_identifier)
+            local_active = self.is_host_active(index, enforce_read) if index is not None else False
+            remote_active = self.get_host_vpn(index=index, vpn_identifier=vpn_identifier, enforce_read=enforce_read)
             if local_active:
                 return 'local'
             if remote_active:
@@ -1814,7 +1863,9 @@ class FritzDevice:
 
         # correct data / adapt type of data
         if avm_data_type in str_to_bool:
-            data = data == str_to_bool[avm_data_type]
+            # keep error codes and missing values, they must not be taken for False
+            if isinstance(data, str):
+                data = data == str_to_bool[avm_data_type]
         elif avm_data_type == 'aha_device':
             # keep error codes and missing values, they must not be taken for OFF
             data = {'ON': True, 'OFF': False}.get(data, data)
@@ -1871,6 +1922,8 @@ class FritzDevice:
             try:
                 data = walk_nodes(self, data_args)
             except Exception as e:
+                if isinstance(e, (requests.exceptions.ConnectionError, requests.exceptions.Timeout)):
+                    self._reachable = False
                 self.logger.warning(f"Poll data from TR064 Client caused Error '{e}'")
                 return
             else:
@@ -1964,6 +2017,11 @@ class FritzDevice:
         Clears _data_cache dict and put needed content back
         """
         self._data_cache.clear()
+
+    def _get_list_url(self, avm_data_type: str, index: Union[int, None] = None) -> str:
+        """Read the url of a list; Return an empty string, if it is not available"""
+        url = self._poll_fritz_device(avm_data_type, index, enforce_read=True)
+        return url if isinstance(url, str) else ''
 
     def _request(self, url: str, timeout: int, verify: bool):
         """
@@ -2091,30 +2149,33 @@ class FritzDevice:
             phone_number = phone_number.strip('#')
 
         # phonebook_url = self.client.InternetGatewayDevice.X_AVM_DE_OnTel.GetPhonebook(NewPhonebookID=phonebook_id)['NewPhonebookURL']
-        phonebook_url = to_str(self._poll_fritz_device('phonebook_url', phonebook_id, enforce_read=True))
+        phonebook_url = self._get_list_url('phonebook_url', phonebook_id)
         if not phonebook_url:
             return phone_number
 
         phonebooks = request_response_to_xml(self._request(phonebook_url, self._timeout, self.verify))
-        if phonebooks:
-            for phonebook in phonebooks.iter('phonebook'):
-                for contact in phonebook.iter('contact'):
-                    for number in contact.findall('.//number'):
-                        if number.text:
-                            nr = number.text.strip()
-                            if phone_number in nr:
-                                return contact.find('.//realName').text
-        else:
-            self.logger.error('Phonebook not available on the FritzDevice')
+        # the complete number has priority; a number without area code is accepted, if it is not too short
+        searched_number = normalize_phone_number(phone_number)
+        partial_match = None
+        for contact in phonebooks.iter('contact'):
+            for number in contact.findall('.//number'):
+                contact_number = normalize_phone_number(number.text)
+                name = contact.findtext('.//realName')
+                if not searched_number or not contact_number or not name:
+                    continue
+                if is_same_phone_number(searched_number, contact_number):
+                    return name
+                if len(searched_number) >= 5 and contact_number.endswith(searched_number):
+                    partial_match = partial_match or name
 
-        return phone_number
+        return partial_match or phone_number
 
     def get_phone_numbers_by_name(self, name: str = '', phonebook_id: int = 0) -> dict:
         """Get phone number from phone book by contact"""
         result_numbers = {}
 
         # phonebook_url = self.client.InternetGatewayDevice.X_AVM_DE_OnTel.GetPhonebook(NewPhonebookID=phonebook_id)['NewPhonebookURL']
-        phonebook_url = to_str(self._poll_fritz_device('phonebook_url', phonebook_id, enforce_read=True))
+        phonebook_url = self._get_list_url('phonebook_url', phonebook_id)
         if not phonebook_url:
             return {}
 
@@ -2137,15 +2198,9 @@ class FritzDevice:
             self.logger.error('Phonebook not available on the FritzDevice')
             return {}
 
-    def get_calllist_from_cache(self) -> list:
-        """returns the cached calllist when all items are initialized. The filter set by plugin.yaml is applied."""
-        if not self._calllist_cache:
-            self._calllist_cache = self.get_calllist(self._call_monitor_incoming_filter)
-        return self._calllist_cache
-
     def get_calllist(self, filter_incoming: str = '') -> list:
         """request calllist from AVM Device"""
-        calllist_url = to_str(self._poll_fritz_device('calllist_url', enforce_read=True))
+        calllist_url = self._get_list_url('calllist_url')
 
         if not calllist_url:
             return []
@@ -2197,30 +2252,24 @@ class FritzDevice:
     # ----------------------------------
     # logs methods
     # ----------------------------------
-    # TODO: rewrite to -> list[str]?
-    # --> das ist Bestandscode und diente zur Anzeige von "Fließtext" in der Visu
-    def get_device_log_from_tr064(self):
+    def get_device_log_from_tr064(self) -> list[str]:
         """
         uses: https://avm.de/fileadmin/user_upload/Global/Service/Schnittstellen/deviceinfoSCPD.pdf
 
-        Gets the Device Log via TR-064
-        :return: Array of Device Log Entries (Strings)
+        Gets the Device Log via TR-064; the item with avm_data_type 'device_log' contains it as continuous text
+        :return: List of Device Log Entries, empty if the log is not available
         """
         # device_log = self.client.InternetGatewayDevice.DeviceInfo.GetDeviceLog()['NewDeviceLog']
         device_log = self._poll_fritz_device('device_log', enforce_read=True)
-
-        if device_log is None:
-            return ''
-        if isinstance(device_log, str):
-            return device_log.split('\n')
-        else:
-            return device_log
+        if not isinstance(device_log, str):
+            return []
+        return [entry for entry in device_log.splitlines() if entry.strip()]
 
     def get_device_log_from_tr064_separated(self):
 
         data = self.get_device_log_from_tr064()
 
-        if data and isinstance(data, list):
+        if data:
             # cut data if needed
             if self.log_entry_count:
                 data = data[: self.log_entry_count]
@@ -2281,12 +2330,12 @@ class FritzDevice:
         if self.debug_log:
             self.logger.debug(f'get_wlan called: wlan_index={wlan_index}')
 
-        return self._poll_fritz_device('wlanconfig', wlan_index, enforce_read=True)
+        return self._get_state('wlanconfig', wlan_index)
 
     def get_wlan_devices(self, wlan_index: int = 0):
         """Get all WLAN Devices connected to AVM-Device"""
         # wlandevice_url = self.client.LANDevice.WLANConfiguration[wlan_index].X_AVM_DE_GetWLANDeviceListPath()['NewX_AVM_DE_WLANDeviceListPath']
-        wlandevice_url = self._poll_fritz_device('wlandevice_url', wlan_index, enforce_read=True)
+        wlandevice_url = self._get_list_url('wlandevice_url', wlan_index)
 
         if not wlandevice_url:
             return
@@ -2344,7 +2393,7 @@ class FritzDevice:
         uses: https://avm.de/fileadmin/user_upload/Global/Service/Schnittstellen/x_tam.pdf
         """
         # return self.client.InternetGatewayDevice.X_AVM_DE_TAM.GetInfo(NewIndex=tam_index)['NewEnable']
-        return self._poll_fritz_device('tam', tam_index, enforce_read=True)
+        return self._get_state('tam', tam_index)
 
     def get_tam_list(self, tam_index: int = 0):
         """
@@ -2353,14 +2402,14 @@ class FritzDevice:
         uses: https://avm.de/fileadmin/user_upload/Global/Service/Schnittstellen/x_tam.pdf
         """
         # tamlist_url = self.client.InternetGatewayDevice.X_AVM_DE_TAM.GetMessageList(NewIndex=tam_index)['NewURL']
-        tamlist_url = to_str(self._poll_fritz_device('tamlist_url', tam_index, enforce_read=True))
+        tamlist_url = self._get_list_url('tamlist_url', tam_index)
 
         if tamlist_url:
             return request_response_to_xml(self._request(tamlist_url, self._timeout, self.verify))
 
-    def get_tam_message_count(self, index: int = 0, count_type: str = ''):
+    def get_tam_message_count(self, index: int = 0, count_type: str = '', enforce_read: bool = True):
         """Return count to tam messages"""
-        tam_list = self.get_tam_list(index)
+        tam_list = self._read_list(f'tam_{index}', lambda: self.get_tam_list(index), enforce_read)
         total_count = 0
         new_count = 0
 
@@ -2415,7 +2464,7 @@ class FritzDevice:
     def get_deflection(self, deflection_id: int = 0):
         """Get Deflection state of deflection_id"""
         # return self.client.InternetGatewayDevice.X_AVM_DE_OnTel.GetDeflection(NewDeflectionId=deflection_id)['NewEnable']
-        return self._poll_fritz_device('deflection_enable', deflection_id, enforce_read=True)
+        return self._get_state('deflection_enable', deflection_id)
 
     def get_number_of_deflections(self):
         """Get number of deflections"""
@@ -2430,7 +2479,7 @@ class FritzDevice:
     # ----------------------------------
     # Host
     # ----------------------------------
-    def is_host_active(self, mac_address: str) -> bool:
+    def is_host_active(self, mac_address: str, enforce_read: bool = True) -> bool:
         """
         Checks if a MAC address is active on the FritzDevice, e.g. the status can be used for simple presence detection
 
@@ -2441,7 +2490,7 @@ class FritzDevice:
         :return: True or False, depending if the host is active on the FritzDevice
         """
         # is_active = self.client.LANDevice.Hosts.GetSpecificHostEntry(NewMACAddress=mac_address)['NewActive']
-        return bool(to_int(self._poll_fritz_device('is_host_active', mac_address, enforce_read=True)))
+        return to_int(self._poll_fritz_device('is_host_active', mac_address, enforce_read)) == 1
 
     def get_hosts(self, only_active: bool = False) -> list:
         """
@@ -2456,7 +2505,7 @@ class FritzDevice:
         number_of_hosts = to_int(self._poll_fritz_device('number_of_hosts', enforce_read=True))
 
         hosts = []
-        for i in range(1, number_of_hosts):
+        for i in range(number_of_hosts):
             host = self.get_host_details(i)
             if not host:
                 continue
@@ -2495,17 +2544,33 @@ class FritzDevice:
             }
             return host
 
-    def get_hosts_dict(self, only_active: bool = False) -> Union[dict, None]:
+    def get_hosts_dict(self, only_active: bool = False, enforce_read: bool = True) -> Union[dict, None]:
         """Get all Hosts connected to AVM device as dict
 
         Uses: http://avm.de/fileadmin/user_upload/Global/Service/Schnittstellen/hostsSCPD.pdf
 
         :param only_active: bool, if only active hosts shall be returned
+        :param enforce_read: read the list from the device, otherwise the list read in this update cycle is used, if available
         :return: dict host dicts
         """
+        hosts = self._read_list('hosts', self._read_hosts, enforce_read)
+        if hosts is None or not only_active:
+            return hosts
+        return {index: host for index, host in hosts.items() if host['Active']}
 
+    def _read_list(self, name: str, read, enforce_read: bool):
+        """Read a list from the device or use the one, which has already been read in this update cycle"""
+        data = None if enforce_read else self._data_cache.get(name)
+        if data is None:
+            data = read()
+            if not enforce_read and data is not None:
+                self._data_cache[name] = data
+        return data
+
+    def _read_hosts(self) -> Union[dict, None]:
+        """Read the list of all hosts from the device"""
         # hosts_url = self.client.LANDevice.Hosts.X_AVM_DE_GetHostListPath()['NewX_AVM_DE_HostListPath']
-        hosts_url = self._poll_fritz_device('hosts_url', enforce_read=True)
+        hosts_url = self._get_list_url('hosts_url')
 
         if not hosts_url:
             return
@@ -2537,19 +2602,23 @@ class FritzDevice:
 
                 host_dict[key] = value
 
-            if index and (not only_active or host_dict['Active']):
+            if index:
                 hosts_dict[index] = host_dict
 
         return hosts_dict
 
     def get_host_vpn(
-        self, index: str | None = None, mac_address: str | None = None, vpn_identifier: str | None = None
+        self,
+        index: str | None = None,
+        mac_address: str | None = None,
+        vpn_identifier: str | None = None,
+        enforce_read: bool = True,
     ) -> bool:
         """Returns whether a host identified by name or MAC is active via VPN."""
         if not self.is_fritzbox():
             return False
 
-        hosts = self.get_hosts_dict()
+        hosts = self.get_hosts_dict(enforce_read=enforce_read)
         if not hosts:
             return False
 
@@ -2603,7 +2672,7 @@ class FritzDevice:
         if identifier_list is None:
             identifier_list = []
         elif isinstance(identifier_list, str):
-            identifier_list = list(identifier_list)
+            identifier_list = [identifier_list]
 
         # get host dict to evaluate result from
         hosts_dict = self.get_hosts_dict()
@@ -2638,7 +2707,7 @@ class FritzDevice:
                 hosts_ids.append(host_ids)
         return hosts_ids
 
-    def get_hosts_count(self, only_active: bool = False) -> int:
+    def get_hosts_count(self, only_active: bool = False, enforce_read: bool = True) -> int:
         """Returns count of hosts
 
         :param only_active: bool, if only number of active hosts shall be returned
@@ -2646,7 +2715,7 @@ class FritzDevice:
         """
 
         try:
-            hosts = self.get_hosts_dict(only_active)
+            hosts = self.get_hosts_dict(only_active, enforce_read)
             return len(hosts) if hosts is not None else 0
         except TypeError:
             return 0
@@ -2654,7 +2723,7 @@ class FritzDevice:
     def get_mesh_topology(self) -> Union[dict, None]:
         """Get mesh topology information as dict"""
         # mesh_url = self.client.LANDevice.Hosts.X_AVM_DE_GetMeshListPath()['NewX_AVM_DE_MeshListPath']
-        mesh_url = self._poll_fritz_device('mesh_url', enforce_read=True)
+        mesh_url = self._get_list_url('mesh_url')
 
         if not mesh_url:
             return
