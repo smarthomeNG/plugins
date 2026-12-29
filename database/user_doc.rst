@@ -206,6 +206,11 @@ Item Attribute :redsup:`neu`
     ``default_maxage_interval``. Intervalle von mehreren ganzen Stunden beginnen nach Ortszeit, ``24h``
     also um Mitternacht. Die übrigen richten sich nach UTC.
 
+    Ein verdichteter Eintrag wird an seiner Dauer erkannt, sie ist deshalb immer genau ein Intervall. Eine nach
+    Dauer gewichtete Auswertung weicht dadurch an den Tagen der Zeitumstellung um eine Stunde ab. Mit einer
+    Version vor 2.0.4 nach UTC verdichtete Einträge können sich einmalig um wenige Stunden mit dem ersten nach
+    Ortszeit verdichteten überschneiden.
+
 Beide Attribute haben bewusst **keinen** Standardwert direkt am Item-Attribut, damit die
 Plugin-Parameter ``default_maxage_action``/``default_maxage_interval`` als Fallback greifen können,
 wenn ein Item nur ``database_maxage`` setzt, aber keine eigene Aktion/Intervall konfiguriert.
