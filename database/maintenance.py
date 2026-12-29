@@ -202,13 +202,15 @@ class MaintenanceManager:
                         chunk,
                         cur=cur,
                     )
-                    for (duplicate,) in duplicates or []:
+                    if duplicates:
+                        # double-wrapped for MariaDB, see delete_orphan()
                         plugin._execute(
-                            'DELETE FROM {log} WHERE item_id = :orphanid AND time = :time;',
-                            {'orphanid': orphan_id, 'time': duplicate},
+                            'DELETE FROM {log} WHERE item_id = :orphanid AND time IN (SELECT time FROM '
+                            '(SELECT time FROM {log} WHERE item_id = :newid AND time >= :first AND time <= :last) AS dup);',
+                            chunk,
                             cur=cur,
                         )
-                    dropped += len(duplicates or [])
+                        dropped += len(duplicates)
                     plugin._execute(
                         'UPDATE {log} SET item_id = :newid '
                         'WHERE item_id = :orphanid AND time >= :first AND time <= :last;',
@@ -471,12 +473,13 @@ class MaintenanceManager:
         item_type = item.type()
 
         intervals_done = 0
-        stalled = False
-        connection_failed = False
-        while intervals_done < plugin.max_aggregate_intervals:
+        requeue = False
+        while True:
             try:
                 # exclude_duration=interval_ms: without it, oldest_time() can't tell this row apart from raw data and loops forever.
-                oldest = plugin._log_store.oldest_time(item_id, exclude_duration=interval_ms)
+                # With a cursor, as a lost connection must raise here instead of passing for "nothing left".
+                with plugin._db.transaction(timeout=300) as cur:
+                    oldest = plugin._log_store.oldest_time(item_id, exclude_duration=interval_ms, cur=cur)
             except Exception as e:
                 # same self-healing case as the transaction() except below - requeue rather than retry inline.
                 plugin._log_db_exception(
@@ -484,7 +487,7 @@ class MaintenanceManager:
                     f'remove_older_: {itempath} could not read oldest log time, giving up this cycle: {e}',
                     exc_info=True,
                 )
-                connection_failed = True
+                requeue = True
                 break
             if oldest is None:
                 break  # nothing left to compact
@@ -492,6 +495,9 @@ class MaintenanceManager:
             interval_start, interval_end = plugin._maxage.interval_bounds(oldest, interval_ms)
             if interval_end > cutoff_ms:
                 break  # this interval isn't entirely past the cutoff yet - leave it raw
+            if intervals_done >= plugin.max_aggregate_intervals:
+                requeue = True
+                break
 
             closed_expr = expr
             if action in plugin._maxage._MAXAGE_CLIPPED_ACTIONS:
@@ -570,7 +576,7 @@ class MaintenanceManager:
                                 f"valid rows but action '{action}' produced no value (end of the last value unknown?) - "
                                 f'leaving interval raw'
                             )
-                            stalled = True
+                            # not requeued: the interval blocks everything behind it
                             break
 
                     # Re-anchor before delete: moving to interval_end makes the delete below
@@ -606,7 +612,7 @@ class MaintenanceManager:
                     f'remove_older_: {itempath} could not acquire database lock, giving up this compaction cycle'
                     f'{plugin._db.lock_holder_description()}'
                 )
-                connection_failed = True
+                requeue = True
                 break
             except Exception as e:
                 # transaction() already rolled back and reset connection
@@ -620,7 +626,7 @@ class MaintenanceManager:
                 plugin._log_db_exception(
                     e, f'remove_older_: {itempath} compaction failed, giving up this cycle: {e}', exc_info=True
                 )
-                connection_failed = True
+                requeue = True
                 break
 
             if open_is_live:
@@ -632,26 +638,8 @@ class MaintenanceManager:
                 f"remove_older_: {itempath} compacted {intervals_done} interval(s) using action='{action}'"
             )
 
-        # more intervals might already be past the cutoff but weren't
-        # reached this cycle (max_aggregate_intervals) - requeue like the
-        # delete path does. If we stopped because the next interval isn't
-        # past the cutoff yet, this correctly does not requeue. A stalled
-        # interval (left raw above) blocks everything behind it - requeuing
-        # would just spin on it within the same cycle.
-        if connection_failed:
-            # Can't reliably tell if there's more work without querying the
-            # DB again, which is exactly what just failed - requeue
-            # unconditionally so this item is retried soon rather
-            # than waiting for the worklist to rotate all the way around.
+        if requeue:
             plugin._maxage_backlog.append(item)
-        else:
-            oldest = plugin._log_store.oldest_time(item_id, exclude_duration=interval_ms)
-            if (
-                not stalled
-                and oldest is not None
-                and plugin._maxage.interval_bounds(oldest, interval_ms)[1] <= cutoff_ms
-            ):
-                plugin._maxage_backlog.append(item)
 
     def _carried_entry(self, item_id, item_type, interval_start, interval_end, cur):
         """
@@ -671,7 +659,7 @@ class MaintenanceManager:
             return None
         last_time, duration, *values = last
         value_end = last_time + duration
-        next_time = plugin._log_store.next_time(item_id, interval_end - 1, cur=cur)
+        next_time = plugin._log_store.next_time(item_id, last_time, cur=cur)
         if next_time is not None:
             value_end = min(value_end, next_time)
         if value_end <= interval_end:
@@ -719,18 +707,28 @@ class MaintenanceManager:
             plugin.remove_orphan_items()
 
         # go to work
-        if plugin._maxage_backlog:
-            self._clean_up_item(plugin._maxage_backlog.pop(0))
+        backlog_item = self._next_from(plugin._maxage_backlog)
+        if backlog_item is not None:
+            self._clean_up_item(backlog_item)
 
         if not plugin._maxage_worklist:
             # Fill work list, if it is empty
             items = plugin._items_with_maxage if plugin._default_maxage == 0 else plugin._handled_items
-            plugin._maxage_worklist = [i for i in items if i not in plugin._maxage_backlog]
+            plugin._maxage_worklist = [i for i in items if i is not backlog_item and i not in plugin._maxage_backlog]
             if plugin._maxage_worklist:
                 plugin.logger.info(f'remove_older_: Worklist filled with {len(plugin._maxage_worklist)} items')
 
-        if plugin._maxage_worklist:
-            self._clean_up_item(plugin._maxage_worklist.pop(0))
+        item = self._next_from(plugin._maxage_worklist)
+        if item is not None:
+            self._clean_up_item(item)
+
+    @staticmethod
+    def _next_from(queue):
+        """Take the first item from *queue*; None if it is empty, which remove_item() can cause at any time"""
+        try:
+            return queue.pop(0)
+        except IndexError:
+            return None
 
     def _clean_up_item(self, item):
         """

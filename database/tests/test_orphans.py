@@ -201,7 +201,10 @@ class TestDatabaseOrphans(TestDatabaseBase):
         for time in (2000, 5000):
             plugin.insertLog(new_id, time=time, duration=1, val=9.0, it='num')
 
-        self.assertIsNone(plugin.reassign_orphaned_id(str(orphan_id), str(new_id)))
+        with mock.patch.object(plugin, '_execute', wraps=plugin._execute) as execute:
+            self.assertIsNone(plugin.reassign_orphaned_id(str(orphan_id), str(new_id)))
+        deletes = [call for call in execute.call_args_list if call.args[0].startswith('DELETE FROM {log}')]
+        self.assertLessEqual(len(deletes), 3)
 
         self.assertEqual(
             [(1000, 1.0), (2000, 9.0), (3000, 1.0), (4000, 1.0), (5000, 9.0)],

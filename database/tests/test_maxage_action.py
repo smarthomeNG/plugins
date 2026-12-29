@@ -622,6 +622,75 @@ class TestMaxageAction(TestDatabaseBase):
                 plugin.remove_older_than_maxage()
         self.assertEqual([big, big, other, big, other, big, other], cleaned)
 
+    def test_an_item_removed_during_the_cycle_does_not_end_it(self):
+        class Emptied(list):
+            def pop(self, *args):
+                raise IndexError
+
+        plugin = self.plugin()
+        item = self.sh.items.return_item('main.maxage_sum')
+        plugin._maxage_backlog, plugin._maxage_worklist = Emptied([item]), [item]
+        with mock.patch.object(plugin._maintenance, '_clean_up_item') as clean:
+            plugin.remove_older_than_maxage()
+            clean.assert_called_once_with(item)
+            plugin._maxage_worklist = Emptied([item])
+            plugin.remove_older_than_maxage()
+            clean.assert_called_once_with(item)
+
+    def test_refill_leaves_out_the_item_just_cleaned_up(self):
+        plugin = self.plugin()
+        first, second = (self.sh.items.return_item(f'main.maxage_{name}') for name in ('sum', 'min'))
+        plugin._items_with_maxage = [first, second]
+        plugin._maxage_backlog, plugin._maxage_worklist = [first], []
+        with mock.patch.object(plugin._maintenance, '_clean_up_item') as clean:
+            plugin.remove_older_than_maxage()
+        self.assertEqual([first, second], [call.args[0] for call in clean.call_args_list])
+
+    def test_compact_maxage_requeues_an_item_whose_oldest_row_cannot_be_read(self):
+        plugin = self.plugin()
+        item = self.sh.items.return_item('main.maxage_sum')
+        item_id = self.create_item(plugin, 'main.maxage_sum')
+        plugin.insertLog(item_id, time=self._old_bucket_start(3600 * 1000), duration=1000, val=5.0, it='num')
+        time_end = plugin.get_maxage_ts(item)
+        with mock.patch.object(plugin._db, '_conn', None):
+            plugin._compact_maxage(item, item_id, 'main.maxage_sum', time_end, 'sum')
+        self.assertEqual([item], plugin._maxage_backlog)
+
+        plugin._maxage_backlog = []
+        plugin.max_aggregate_intervals = 1
+        with mock.patch.object(plugin._log_store, 'oldest_time', wraps=plugin._log_store.oldest_time) as oldest:
+            plugin._compact_maxage(item, item_id, 'main.maxage_sum', time_end, 'sum')
+            self.assertEqual(2, oldest.call_count)
+            plugin._compact_maxage(item, item_id, 'main.maxage_sum', time_end, 'sum')
+            self.assertEqual(3, oldest.call_count, 'one look is enough if nothing is left')
+        self.assertEqual([], plugin._maxage_backlog)
+
+    def test_compact_maxage_does_not_carry_a_value_across_a_gap_in_its_interval(self):
+        hour = 3600 * 1000
+        plugin = self.plugin()
+        item = self.sh.items.return_item('main.maxage_avg')
+        item_id = self.create_item(plugin, 'main.maxage_avg')
+        start = self._old_bucket_start(hour)
+        plugin.insertLog(item_id, time=start, duration=3 * hour, val=4.0, it='num')
+        plugin.insertLog(item_id, time=start + hour // 2, duration=1, val=5.0, it='num')
+        plugin.markLogInvalid(item_id, time=start + hour // 2)
+        plugin._compact_maxage(item, item_id, 'main.maxage_avg', plugin.get_maxage_ts(item), 'avg')
+        self.assertEqual([start], [row[COL_LOG_TIME] for row in plugin.readLogs(item_id)])
+
+    def test_interval_bounds_where_the_clock_is_set_back_across_midnight(self):
+        plugin = self.plugin()
+        minute = 60 * 1000
+        tz = dateutil.tz.gettz('America/St_Johns')
+        first = int(datetime.datetime(2010, 11, 5, tzinfo=datetime.timezone.utc).timestamp() * 1000)
+        with mock.patch.object(type(plugin.shtime), 'tzinfo', return_value=tz):
+            for hours in (2, 3, 6, 24):
+                last = None
+                for t in range(first, first + 5 * 1440 * minute, 15 * minute):
+                    start, end = plugin._maxage.interval_bounds(t, hours * 60 * minute)
+                    self.assertTrue(start <= t < end, (hours, t))
+                    self.assertTrue(last is None or (start, end) == last or start == last[1], (hours, t))
+                    last = (start, end)
+
     def test_interval_bounds_of_whole_hours_follow_local_time(self):
         plugin = self.plugin()
         hour = 3600 * 1000

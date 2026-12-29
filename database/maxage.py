@@ -151,11 +151,17 @@ class MaxageResolver:
         epoch = datetime.datetime(1970, 1, 1)
         utc_epoch = epoch.replace(tzinfo=datetime.timezone.utc)
         local = (utc_epoch + time_ms * millisecond).astimezone(tzinfo).replace(tzinfo=None)
-        start = (local - epoch) // millisecond // interval_ms * interval_ms
-        return tuple(
-            ((epoch + wall * millisecond).replace(tzinfo=tzinfo) - utc_epoch) // millisecond
-            for wall in (start, start + interval_ms)
-        )
+        wall = (local - epoch) // millisecond // interval_ms * interval_ms
+
+        def to_utc(wall_ms):
+            return ((epoch + wall_ms * millisecond).replace(tzinfo=tzinfo) - utc_epoch) // millisecond
+
+        # a local time that occurs twice is a bound only once, so time_ms can belong to the neighbouring interval
+        while to_utc(wall + interval_ms) <= time_ms:
+            wall += interval_ms
+        while to_utc(wall) > time_ms:
+            wall -= interval_ms
+        return to_utc(wall), to_utc(wall + interval_ms)
 
     def interval_seconds_for(self, item):
         """
