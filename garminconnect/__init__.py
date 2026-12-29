@@ -250,7 +250,7 @@ class GarminConnect(SmartPlugin):
             return
         total = (stats or {}).get('all', {}).get('duration', {}).get('count')
         counts = [metrics.get('duration', {}).get('count') for metrics in grouped.values()]
-        complete = total is not None and bool(grouped) and all(count is not None for count in counts)
+        complete = total is not None and all(count is not None for count in counts)
         if complete:
             complete = sum(count for count in counts if count is not None) == total
         for field, activity in self.ACTIVITY_COUNT_FIELDS.items():
