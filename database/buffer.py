@@ -105,6 +105,16 @@ class BufferManager:
         with self._lock:
             self._open_rows[item] = entry
 
+    def adopt_open_row(self, item, entry: BufferEntry) -> None:
+        """Record *entry* like :meth:`set_open_row`, unless a buffered or flushed entry of *item* is known already.
+
+        :param item:  SmartHomeNG item object.
+        :param entry: The row's content, with ``duration=None``.
+        """
+        with self._lock:
+            if not self._buffer.get(item):
+                self._open_rows.setdefault(item, entry)
+
     def open_row(self, item) -> 'BufferEntry | None':
         """Return the item's last flushed entry if it was open then, or ``None``.
 

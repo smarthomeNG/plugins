@@ -24,7 +24,16 @@ Two parts, sharing one rule for where an open row ends (:meth:`CrashRecovery._cl
 
 import time
 
-from .constants import COL_ITEM_ID, QUALITY_NO_DATA, QUALITY_VALID, BufferEntry, LogHead
+from .constants import (
+    COL_ITEM_ID,
+    COL_ITEM_TIME,
+    COL_LOG_VAL_BOOL,
+    COL_LOG_VAL_STR,
+    QUALITY_NO_DATA,
+    QUALITY_VALID,
+    BufferEntry,
+    LogHead,
+)
 
 
 class CrashRecovery:
@@ -83,14 +92,53 @@ class CrashRecovery:
         except Exception as e:
             self._log_failure(e, f'looking up an open gap of {item.property.path}', plugin._db)
 
+    def _holds_active_value(self, item, item_id: int, open_time: int, cur) -> bool:
+        """Tell whether the open row at *open_time* holds *item*'s active value, judged without the buffer.
+
+        The row starts at ``last_change()``, or later if compaction moved it: the item table still has the time of
+        the last change then, and the row is the item's newest one.
+        """
+        plugin = self._plugin
+        last_change = plugin._timestamp(item.last_change())
+        if open_time <= last_change:
+            return open_time == last_change
+        row = plugin._item_store.find(item_id, cur=cur)
+        return (
+            row is not None
+            and row[COL_ITEM_TIME] == last_change
+            and plugin._log_store.latest_time(item_id, cur=cur) == open_time
+        )
+
+    def is_active_row(self, item, item_id: int, open_time: int, cur) -> bool:
+        """Tell whether the open row at *open_time* holds *item*'s active value rather than being left by a crash.
+
+        A row the buffer does not know yet, e.g. after a restart, is made known to it, so that the row is still
+        recognized once compaction has moved it.
+
+        :param item: item the row belongs to
+        :param item_id: database id of the item
+        :param open_time: ``time`` of the open row
+        :param cur: cursor of the running transaction
+        """
+        plugin = self._plugin
+        known = plugin._buffer_mgr.open_row(item)
+        if known is not None:
+            return open_time in (known.time, plugin._timestamp(item.last_change()))
+        if not self._holds_active_value(item, item_id, open_time, cur):
+            return False
+        row = plugin._log_store.find(item_id, open_time, cur=cur)[0]
+        value = plugin._item_value_tuple_rev(item.type(), row[COL_LOG_VAL_STR : COL_LOG_VAL_BOOL + 1])
+        plugin._buffer_mgr.adopt_open_row(item, BufferEntry(open_time, None, value))
+        return True
+
     def close_startup_orphans(self) -> int:
         """Close the open last log row of every registered item at the last time any item was flushed.
 
         Must run before the first dump of this process: the flush timestamp it relies on is the item table's
         newest ``changed``, which every dump advances. The end is clamped to ``[row.time, start of this run]``.
 
-        A row whose ``time`` equals the item's ``last_change()`` is the active value restored by
-        ``database: init`` and stays open; the buffer is told about it, so a gap opened later ends that row.
+        The row of the active value restored by ``database: init`` (see :meth:`_holds_active_value`) stays open;
+        the buffer is told about it, so a gap opened later ends that row.
         An open no-data gap also stays open and is continued: only an update of the item ends it.
 
         :return: number of rows closed
@@ -114,7 +162,7 @@ class CrashRecovery:
                         continue
                     if head is None or head.duration is not None or head.quality != QUALITY_VALID:
                         continue
-                    if head.time == plugin._timestamp(item.last_change()):
+                    if self._holds_active_value(item, item_id, head.time, cur):
                         # still active: restored by `database: init`
                         plugin._buffer_mgr.set_open_row(item, BufferEntry(head.time, None, item()))
                         continue

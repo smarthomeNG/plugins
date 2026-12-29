@@ -519,12 +519,9 @@ class MaintenanceManager:
             # computed.
             try:
                 with plugin._db.transaction(timeout=300) as cur:
-                    # A crash orphan looks identical in storage but matches neither of the two times.
                     open_time = plugin._log_store.find_open(item_id, interval_start, interval_end, cur=cur)
-                    open_row = plugin._buffer_mgr.open_row(item)
-                    open_is_live = open_time is not None and (
-                        plugin._timestamp(item.last_change()) == open_time
-                        or (open_row is not None and open_row.time == open_time)
+                    open_is_live = open_time is not None and plugin._recovery.is_active_row(
+                        item, item_id, open_time, cur
                     )
 
                     closed_all = open_time is None or plugin._recovery.close_stale_between(

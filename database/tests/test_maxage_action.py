@@ -965,3 +965,113 @@ class TestLogcountDuringCompaction(TestDatabaseBase):
                 plugin._maxage_backlog.clear()
         self.assertFalse(unfinished)
         self.assertEqual([(item_id,)], counted)
+
+
+class TestActiveValueAfterRestart(TestDatabaseBase):
+    """After a restart the buffer does not know the open row of a value that is still active. Compaction must keep
+    that row over several intervals, while a row left behind by a crash is not the active value."""
+
+    HOUR_MS = 3600 * 1000
+    ACTIONS = ('avg', 'integrate', 'duty_cycle', 'sum', 'countall', 'min', 'max', 'first', 'last')
+
+    def setUp(self):
+        self.start = ((int(time.time() * 1000) - 5 * 86400 * 1000) // self.HOUR_MS) * self.HOUR_MS
+
+    def restarted_plugin(self, row_time, item_time, last_change):
+        """Return plugin, item and item id of an item with one open row, as they are right after a restart.
+
+        :param row_time: start of the open log row
+        :param item_time: time stored in the item table
+        :param last_change: the item's last_change()
+        """
+        plugin = self.plugin()
+        item = self.sh.items.return_item('main.maxage_avg')
+        item_id = self.create_item(plugin, 'main.maxage_avg')
+        plugin.insertLog(item_id, time=row_time, duration=None, val=42.0, it='num')
+        plugin.updateItem(item_id, item_time, None, 42.0, 'num', item_time)
+        plugin._db.commit()
+        item.set(42.0, 'Database', last_change=plugin._datetime(last_change))
+        self.assertIsNone(plugin._buffer_mgr.open_row(item))
+        return plugin, item, item_id
+
+    def compact(self, plugin, item, item_id, action):
+        plugin._compact_maxage(item, item_id, 'main.maxage_avg', plugin.get_maxage_ts(item), action)
+        return sorted(plugin.readLogs(item_id), key=lambda r: r[COL_LOG_TIME])
+
+    def assert_active_row_kept(self, plugin, item, rows):
+        open_rows = [r for r in rows if r[COL_LOG_DURATION] is None]
+        self.assertEqual(1, len(open_rows))
+        self.assertEqual(rows[-1], open_rows[0])
+        self.assertEqual(42.0, open_rows[0][COL_LOG_VAL_NUM])
+        cutoff = plugin._timestamp(plugin.get_maxage_ts(item))
+        self.assertGreater(open_rows[0][COL_LOG_TIME], cutoff - self.HOUR_MS, 'compaction got stuck')
+        self.assertEqual(open_rows[0][COL_LOG_TIME], plugin._buffer_mgr.open_row(item).time)
+
+    def test_open_row_survives_several_intervals(self):
+        for action in self.ACTIONS:
+            with self.subTest(action=action):
+                plugin, item, item_id = self.restarted_plugin(self.start, self.start, self.start)
+                plugin.max_aggregate_intervals = 200
+                rows = self.compact(plugin, item, item_id, action)
+                self.assert_active_row_kept(plugin, item, rows)
+                self.assertGreater(len(rows), 70)
+
+    def test_open_row_moved_before_the_restart_survives(self):
+        # The item table keeps the time of the value's last change, only the log row was moved.
+        moved = self.start + 7 * self.HOUR_MS
+        for action in self.ACTIONS:
+            with self.subTest(action=action):
+                plugin, item, item_id = self.restarted_plugin(moved, self.start, self.start)
+                plugin.max_aggregate_intervals = 200
+                self.assert_active_row_kept(plugin, item, self.compact(plugin, item, item_id, action))
+
+    def test_startup_keeps_an_open_row_moved_before_the_restart(self):
+        moved = self.start + 7 * self.HOUR_MS
+        plugin, item, item_id = self.restarted_plugin(moved, self.start, self.start)
+        self.assertEqual(0, plugin._close_startup_orphans())
+        self.assertIsNone(plugin._log_store.find(item_id, moved)[0][COL_LOG_DURATION])
+        self.assertEqual(moved, plugin._buffer_mgr.open_row(item).time)
+
+    def test_next_change_closes_the_moved_row(self):
+        plugin, item, item_id = self.restarted_plugin(self.start, self.start, self.start)
+        plugin.max_aggregate_intervals = 200
+        moved = self.compact(plugin, item, item_id, 'sum')[-1][COL_LOG_TIME]
+        now = int(time.time() * 1000)
+        item.set(7.0, 'test', prev_change=plugin._datetime(self.start), last_change=plugin._datetime(now))
+        plugin.update_item(item)
+        plugin._dump(items=[item])
+        rows = sorted(plugin.readLogs(item_id), key=lambda r: r[COL_LOG_TIME])
+        self.assertEqual(
+            [(moved, now - moved, 42.0), (now, None, 7.0)],
+            [(r[COL_LOG_TIME], r[COL_LOG_DURATION], r[COL_LOG_VAL_NUM]) for r in rows[-2:]],
+        )
+
+    def test_a_crash_orphan_is_not_the_active_value(self):
+        # (row time, item table time, last_change): the item changed since, or its state was not restored
+        hour = self.HOUR_MS
+        now = int(time.time() * 1000)
+        for times in (
+            (self.start, self.start, now),
+            (self.start, self.start, self.start + hour),
+            (self.start + 7 * hour, self.start + 7 * hour, self.start),
+        ):
+            with self.subTest(times=times):
+                plugin, item, item_id = self.restarted_plugin(*times)
+                rows = self.compact(plugin, item, item_id, 'avg')
+                self.assertEqual([(times[0], None)], [(r[COL_LOG_TIME], r[COL_LOG_DURATION]) for r in rows])
+                rows = self.compact(plugin, item, item_id, 'sum')
+                self.assertEqual([self.HOUR_MS], [r[COL_LOG_DURATION] for r in rows])
+                self.assertIsNone(plugin._buffer_mgr.open_row(item))
+
+                plugin, item, item_id = self.restarted_plugin(*times)
+                self.assertEqual(1, plugin._close_startup_orphans())
+
+    def test_an_open_row_with_a_newer_row_is_not_the_active_value(self):
+        moved = self.start + 7 * self.HOUR_MS
+        plugin, item, item_id = self.restarted_plugin(moved, self.start, self.start)
+        plugin.insertLog(item_id, time=moved + 2 * self.HOUR_MS, duration=1000, val=1.0, it='num')
+        plugin._db.commit()
+        rows = self.compact(plugin, item, item_id, 'avg')
+        self.assertEqual([42.0, 42.0, 1.0], [r[COL_LOG_VAL_NUM] for r in rows])
+        self.assertEqual([self.HOUR_MS] * 3, [r[COL_LOG_DURATION] for r in rows])
+        self.assertIsNone(plugin._buffer_mgr.open_row(item))
