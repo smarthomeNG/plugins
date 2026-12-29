@@ -157,6 +157,8 @@ class GarminConnect(SmartPlugin):
                 or self.get_iattr_value(item.conf, 'garmin') in self.ACTIVITY_COUNT_FIELDS
             ):
                 self._update_lifetime_activity_items()
+            elif self.get_iattr_value(item.conf, 'garmin') == 'activities':
+                self._update_activity_items()
             else:
                 self._update_daily_items()
 
