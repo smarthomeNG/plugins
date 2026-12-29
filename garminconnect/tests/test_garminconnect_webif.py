@@ -110,6 +110,7 @@ def test_overview_renders_without_fetching_secondary_data():
     assert 'id="lifetime-activity-body"' not in overview
     assert 'id="lifetime-activity-body"' in lifetime
     assert '<template id="lifetime-activity-template">' in lifetime
+    assert '<span class="activity-name">Aktivität</span>' in lifetime
     assert '0 km 20 m' in overview
     assert 'data-bs-target="#bodytab_4"' in html
     assert '1380s' in html
@@ -143,7 +144,8 @@ def test_overview_renders_without_fetching_secondary_data():
         assert {'de', 'en', 'fr'} <= metadata['plugin_functions'][name]['description'].keys()
         assert {'de', 'en', 'fr'} <= parameters[parameter]['description'].keys()
         for description in parameters[parameter]['description'].values():
-            assert 'yyyy-mm-dd' in description and 'yyyy-mm-ddd' not in description
+            assert 'yyyy-mm-dd' in description
+            assert 'yyyy-mm-ddd' not in description
     assert '<th scope="row" class="py-1 text-left" style="width: 50%"><strong>E-Mail</strong></th>' in html
     assert '<th scope="row" class="py-1 text-left" style="font-weight: bold;">Schritte</th>' in html
     for chart in ('activity-time', 'energy', 'activity-comparison', 'steps', 'stress', 'body_battery'):

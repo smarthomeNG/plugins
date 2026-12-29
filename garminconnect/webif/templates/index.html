@@ -305,8 +305,9 @@
             const body = document.getElementById('lifetime-activity-body');
             for (const [group, metrics] of Object.entries(groups)) {
                 const card = document.getElementById('lifetime-activity-template').content.cloneNode(true);
+                if (!group.trim()) console.warn('Garmin activity group has an empty name');
                 const [groupLabel, groupIcon] = Object.prototype.hasOwnProperty.call(activityTypes, group)
-                    ? activityTypes[group] : [group, 'fa-person'];
+                    ? activityTypes[group] : [group.trim() ? group : {{ _('Aktivität') | tojson }}, 'fa-person'];
                 card.querySelector('.activity-icon').classList.add(groupIcon);
                 card.querySelector('.activity-name').textContent = groupLabel;
                 const count = metrics.duration?.count;
@@ -519,7 +520,7 @@
             <section class="col-12 col-xl-6">
                 <div class="card h-100">
                     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-                        <h5 class="mb-0"><i class="fa-solid fa-fw text-shng me-2 activity-icon" aria-hidden="true"></i><span class="activity-name"></span></h5>
+                        <h5 class="mb-0"><i class="fa-solid fa-fw text-shng me-2 activity-icon" aria-hidden="true"></i><span class="activity-name">{{ _('Aktivität') }}</span></h5>
                         <span class="badge bg-secondary activity-count"></span>
                     </div>
                     <div class="table-responsive">
