@@ -5359,6 +5359,8 @@ class Callmonitor:
         self._ignored_calls: set = set()
         # event to stop the counter of the duration and its thread by direction
         self._counters: Dict[str, tuple] = {}
+        # no counter must be started, while or after the call monitor is disconnected
+        self._counter_lock = threading.RLock()
         self.conn = None
         self._listen_thread = None
         self._stop_listening = threading.Event()
@@ -5423,10 +5425,11 @@ class Callmonitor:
         Disconnects from the call monitor of the AVM device
         """
         self.logger.debug('MonitoringService: disconnecting')
-        self._stop_listening.set()
-        self._listen_active = False
-        self._stop_counter('incoming')
-        self._stop_counter('outgoing')
+        with self._counter_lock:
+            self._stop_listening.set()
+            self._listen_active = False
+            self._stop_counter('incoming')
+            self._stop_counter('outgoing')
         self._close_connection()
 
         # items set by the listening thread can stop the plugin
@@ -5571,14 +5574,19 @@ class Callmonitor:
         if not self._get_items(f'call_duration_{direction}'):
             return
 
-        stop = threading.Event()
-        thread = threading.Thread(
-            target=self._count_duration,
-            args=(direction, start, stop),
-            name=f'MonitoringService_Duration_{direction}_{self._plugin_instance.get_instance_name()}',
-        )
-        self._counters[direction] = (stop, thread)
-        thread.start()
+        with self._counter_lock:
+            # an item update can disconnect the call monitor, while the event is still handled
+            if self._stop_listening.is_set():
+                return
+
+            stop = threading.Event()
+            thread = threading.Thread(
+                target=self._count_duration,
+                args=(direction, start, stop),
+                name=f'MonitoringService_Duration_{direction}_{self._plugin_instance.get_instance_name()}',
+            )
+            self._counters[direction] = (stop, thread)
+            thread.start()
         self.logger.debug(f'Counter {direction} - STARTED')
 
     def _stop_counter(self, direction: str):

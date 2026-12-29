@@ -43,6 +43,8 @@ class TestCallMonitorDurationCounter(unittest.TestCase):
         monitor._connected = {}
         monitor._ignored_calls = set()
         monitor._counters = {}
+        monitor._counter_lock = threading.RLock()
+        monitor._stop_listening = threading.Event()
         self.addCleanup(monitor._stop_counter, direction)
         return monitor
 

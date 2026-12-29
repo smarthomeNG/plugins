@@ -46,6 +46,8 @@ class TestEvents(unittest.TestCase):
         monitor._connected = {}
         monitor._ignored_calls = set()
         monitor._counters = {}
+        monitor._counter_lock = threading.RLock()
+        monitor._stop_listening = threading.Event()
         return monitor
 
     def get_values(self, avm_data_type):
@@ -171,6 +173,24 @@ class TestEvents(unittest.TestCase):
         self.assertEqual(self.get_values('call_duration_incoming')[-1], 30)
         self.assertEqual(self.get_values('is_call_incoming'), [True, True])
         self.assertEqual(self.get_values('call_event_incoming')[-1], 'ring')
+
+    def test_no_counter_if_an_item_update_disconnects_during_connect(self):
+        monitor = self.create_monitor(call_event='any', call_duration_incoming='any')
+        monitor._listen_thread = monitor.conn = None
+        self.addCleanup(monitor._stop_counter, 'incoming')
+        self.feed(monitor, 'RING;0;0111;1234;SIP0;')
+        event = self.items['call_event']
+        plugin = monitor._plugin_instance
+        get_item_list = plugin.get_item_list
+
+        def disconnecting_item(value, caller):
+            monitor.disconnect()
+
+        plugin.get_item_list = lambda filter_key, filter_value: [
+            disconnecting_item if item is event else item for item in get_item_list(filter_key, filter_value)
+        ]
+        self.feed(monitor, 'CONNECT;0;10;0111;')
+        self.assertEqual(monitor._counters, {})
 
     def test_start_without_call_list(self):
         monitor = self.create_monitor(is_call_incoming='any', call_event='any', last_caller_incoming='any')
