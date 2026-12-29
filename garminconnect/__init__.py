@@ -41,7 +41,7 @@ class GarminConnect(SmartPlugin):
     Retrieves Garmin Connect Stats and Heart Rates.
     """
 
-    PLUGIN_VERSION = '1.3.0'
+    PLUGIN_VERSION = '2.0.0'
     ALLOW_MULTIINSTANCE = False
 
     DAILY_FIELDS = {
