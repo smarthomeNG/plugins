@@ -44,7 +44,7 @@ import urllib3
 from lib.model.smartplugin import SmartPlugin
 from .webif import WebInterface
 from .item_attributes_master import AVM_DATA_TYPES
-from .tr064_links import READ_ACTIONS, READ_METHODS, SET_ACTIONS, TENTH_DEGREES, TRUE_RESPONSES
+from .tr064_links import COUNTERS_64BIT, READ_ACTIONS, READ_METHODS, SET_ACTIONS, TENTH_DEGREES, TRUE_RESPONSES
 
 ERROR_COUNT_TO_BE_BLACKLISTED = 2
 AIN_MAX_PARENT_LEVELS = 5  # number of parent levels searched for 'avm_ain'
@@ -937,7 +937,9 @@ class FritzDevice:
         402: 'Invalid arguments',
         500: 'Internal Server Error',
         501: 'Action failed',
+        503: 'Service unavailable',
         600: 'Argument invalid',
+        606: 'Action not authorized, check the rights of the user',
         713: 'Invalid array index',
         714: 'No such array entry in array',
         820: 'Internal Error',
@@ -1095,11 +1097,16 @@ class FritzDevice:
     def _read_back(self, avm_data_type: str, index):
         """Read the current value from the device; raises FritzHttpInterfaceError if there is no valid value"""
         data = self._poll_fritz_device(avm_data_type, index, enforce_read=True)
-        if data is None or (isinstance(data, int) and data in self.ERROR_CODES):
+        if data is None or self._is_error_code(avm_data_type, data):
             raise FritzHttpInterfaceError(
                 f'No valid value for {avm_data_type}: {data} {self.ERROR_CODES.get(data, "")}'
             )
         return data
+
+    @staticmethod
+    def _is_error_code(avm_data_type: str, data) -> bool:
+        """Check, if data is the error code of an action; the actions deliver their values as strings"""
+        return avm_data_type in READ_ACTIONS and type(data) is int
 
     def close(self) -> None:
         """Close the HTTP session."""
@@ -1314,11 +1321,12 @@ class FritzDevice:
             )
             return False
 
-        if isinstance(data, int) and data in self.ERROR_CODES:
+        if self._is_error_code(avm_data_type, data):
             self.logger.warning(
-                f"Error {data} '{self.ERROR_CODES.get(data, None)}' occurred during update of item={item} with avm_data_type={avm_data_type} and index={index}. Check item configuration regarding supported/activated function of AVM device. "
+                f"Error {data} '{self.ERROR_CODES.get(data, 'unknown')}' occurred during update of item={item} with avm_data_type={avm_data_type} and index={index}. Check item configuration regarding supported/activated function of AVM device. "
             )
-            return False
+            # a busy device is no error of the item
+            return data == 503
 
         # the item keeps its value, if there is no value, e.g. if the device is not reachable
         if data is not None:
@@ -1361,6 +1369,16 @@ class FritzDevice:
                 return 'remote'
             return 'offline'
 
+        if avm_data_type in COUNTERS_64BIT and self.client_igd is not None:
+            response = self._poll_data(
+                'client_igd', 'WANDevice', 'WANCommonInterfaceConfig', 'GetAddonInfos', enforce_read=enforce_read
+            )
+            # no response or an error code; the counter of 32 bit must not replace the one of 64 bit
+            if not isinstance(response, dict):
+                return response
+            if response.get(COUNTERS_64BIT[avm_data_type]) is not None:
+                return response[COUNTERS_64BIT[avm_data_type]]
+
         # check if avm_data_type is linked and gather data
         if avm_data_type in READ_ACTIONS:
             device, service, action, in_arg, out_arg = READ_ACTIONS[avm_data_type]
@@ -1397,6 +1415,13 @@ class FritzDevice:
         elif avm_data_type == 'aha_device':
             # keep error codes and missing values, they must not be taken for OFF
             data = {'ON': True, 'OFF': False}.get(data, data)
+        elif avm_data_type == 'host_info':
+            # same form as the result of get_host_details(); the response does not contain the requested address
+            if isinstance(data, dict):
+                data = self._convert_host_entry(data, index)
+        elif avm_data_type == 'deflections_details':
+            if isinstance(data, str):
+                data = deflection_list_to_dict(data)
 
         # return result
         return data
@@ -1562,7 +1587,7 @@ class FritzDevice:
 
         :param mac_address: MAC address of the device to wake up
         """
-        # self.client.LANDevice.Hosts.X_AVM_DE_GetAutoWakeOnLANByMACAddress(NewMACAddress=mac_address)
+        # self.client.LANDevice.Hosts.X_AVM_DE_WakeOnLANByMACAddress(NewMACAddress=mac_address)
         args = {'NewMACAddress': mac_address}
         return self._set_fritz_device('wol', args)
 
@@ -1964,7 +1989,7 @@ class FritzDevice:
         return self._poll_fritz_device('number_of_deflections', enforce_read=True)
 
     def get_deflections(self):
-        """Get deflections as dict"""
+        """Get deflections as dict by their id"""
         # return self.client.InternetGatewayDevice.X_AVM_DE_OnTel.GetDeflections()['NewDeflectionList']
         return self._poll_fritz_device('deflections_details', enforce_read=True)
 
@@ -2015,7 +2040,7 @@ class FritzDevice:
         :return: Dict host data: name, interface_type, ip_address, address_source, mac_address, is_active, lease_time_remaining
         """
         # host_info = self.client.LANDevice.Hosts.GetGenericHostEntry(NewIndex=index)
-        host_info = self._poll_fritz_device('host_info', index, enforce_read=True)
+        host_info = self._poll_fritz_device('host_by_index', index, enforce_read=True)
 
         if host_info is None:
             return
@@ -2025,16 +2050,20 @@ class FritzDevice:
             )
             return
         elif isinstance(host_info, dict) and len(host_info) == 7:
-            host = {
-                'name': host_info.get('NewHostName'),
-                'interface_type': host_info.get('NewInterfaceType'),
-                'ip_address': host_info.get('NewIPAddress'),
-                'address_source': host_info.get('NewAddressSource'),
-                'mac_address': host_info.get('NewMACAddress'),
-                'is_active': bool(to_int(host_info.get('NewActive'))),
-                'lease_time_remaining': to_int(host_info.get('NewLeaseTimeRemaining')),
-            }
-            return host
+            return self._convert_host_entry(host_info, host_info.get('NewMACAddress'))
+
+    @staticmethod
+    def _convert_host_entry(entry: dict, mac_address: str) -> dict:
+        """Return the response of a host entry as dict of host details"""
+        return {
+            'name': entry.get('NewHostName'),
+            'interface_type': entry.get('NewInterfaceType'),
+            'ip_address': entry.get('NewIPAddress'),
+            'address_source': entry.get('NewAddressSource'),
+            'mac_address': mac_address,
+            'is_active': bool(to_int(entry.get('NewActive'))),
+            'lease_time_remaining': to_int(entry.get('NewLeaseTimeRemaining')),
+        }
 
     def get_hosts_dict(self, only_active: bool = False, enforce_read: bool = True) -> Union[dict, None]:
         """Get all Hosts connected to AVM device as dict
@@ -5752,6 +5781,19 @@ def lxml_element_to_dict(node):
         else:
             result[key] = value
     return result
+
+
+def deflection_list_to_dict(deflection_list: str) -> dict:
+    """Return the deflections of the XML list by their id"""
+    if not deflection_list.strip():
+        return {}
+
+    xmlparser = ET.XMLParser(resolve_entities='internal')
+    deflections = {}
+    for entry in ET.fromstring(deflection_list.encode('utf-8'), parser=xmlparser).iter('Item'):
+        values = {element.tag: element.text or '' for element in entry}
+        deflections[to_int(values.pop('DeflectionId', len(deflections)))] = values
+    return deflections
 
 
 def request_response_to_xml(request):

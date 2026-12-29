@@ -84,7 +84,7 @@ class TestTr064Commands(unittest.TestCase):
         self.assertEqual(self.calls, ['terminated'])
 
     def test_wol_addresses_lan_device(self):
-        hosts = SimpleNamespace(X_AVM_DE_GetAutoWakeOnLANByMACAddress=lambda **kwargs: self.calls.append(kwargs))
+        hosts = SimpleNamespace(X_AVM_DE_WakeOnLANByMACAddress=lambda **kwargs: self.calls.append(kwargs))
         client = SimpleNamespace(LANDevice=SimpleNamespace(Hosts=hosts))
 
         with mock.patch.object(self.device, 'client', client):

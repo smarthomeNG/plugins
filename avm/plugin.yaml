@@ -409,16 +409,16 @@ item_attributes:
             - 'WAN Verbindungszeit [ro, num]'
             - 'WAN IP Adresse [ro, str]'
             - 'WAN IPv6 Adresse [ro, str]'
-            - 'WAN Upstream Datenmenge [ro, num]'
-            - 'WAN Downstream Datenmenge [ro, num]'
+            - 'WAN aktuelle DSL-Datenrate Upstream in kbit/s [ro, num]'
+            - 'WAN aktuelle DSL-Datenrate Downstream in kbit/s [ro, num]'
             - 'WAN Verbindung-Anzahl insgesamt versendeter Pakete [ro, num]'
             - 'WAN Verbindung-Anzahl insgesamt empfangener Pakete [ro, num]'
             - 'WAN Verbindung-Anzahl aktuell versendeter Pakete [ro, num]'
             - 'WAN Verbindung-Anzahl aktuell empfangener Pakete [ro, num]'
             - 'WAN Verbindung-Anzahl insgesamt versendeter Bytes [ro, num]'
             - 'WAN Verbindung-Anzahl insgesamt empfangener Bytes [ro, num]'
-            - 'WAN Verbindung-Anzahl aktuelle Bitrate Senden [ro, num]'
-            - 'WAN Verbindung-Anzahl aktuelle Bitrate Empfangen [ro, num]'
+            - 'WAN aktuelle Senderate in Byte/s [ro, num]'
+            - 'WAN aktuelle Empfangsrate in Byte/s [ro, num]'
             - 'WAN Link [ro, bool]'
             # tr064: wlan_config
             - 'WLAN An/Aus [rw, bool]'
@@ -445,7 +445,7 @@ item_attributes:
             - 'Erreichbarkeit des Gerätes: local, remote oder offline (Muss Child von "network_device" sein) [ro, str]'
             - 'Verbindungsstatus (Muss Child von "network_device" sein) [ro, bool]'
             - 'Host aktiv? (Muss Child von "network_device" sein) [ro, bool]'
-            - 'Informationen zum Host (Muss Child von "network_device" sein) [ro, str]'
+            - 'Informationen zum Host (Muss Child von "network_device" sein) [ro, dict]'
             # tr064: deflection
             - 'Anzahl der eingestellten Rufumleitungen [ro, num]'
             - 'Details zu allen Rufumleitung (als dict) [ro, dict]'
@@ -1351,7 +1351,7 @@ plugin_functions:
                     en: Identifier of deflection.
 
     get_deflections:
-        type: bool
+        type: dict
         description:
             de: Liefert die Details aller Rufumleitungen zurück.
             en: Returns details of all deflections.

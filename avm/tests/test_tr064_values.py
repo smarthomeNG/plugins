@@ -329,5 +329,107 @@ class TestRequestsPerCycle(TestCyclicUpdate):
                 self.assertEqual(device.get_device_log_from_tr064(), expected)
 
 
+class TestValuesAsDeliveredByTheDevice(unittest.TestCase):
+    """Values of single actions, as they are written to the items"""
+
+    MAC = '00:00:00:00:00:01'
+
+    def setUp(self):
+        self.plugin = create_plugin()
+        self.device = create_device(self.plugin)
+        self.device.client_igd = None
+
+    def answer(self, *responses):
+        self.device._data_cache.clear()
+        self.device._call_action = mock.Mock(side_effect=responses)
+
+    def actions(self):
+        return [(call.args[0], call.args[3]) for call in self.device._call_action.call_args_list]
+
+    def update(self, avm_data_type, index=None):
+        item = Item(None)
+        successful = self.device._update_item_value(item, avm_data_type, index)
+        return successful, [value for value, _ in item.writes]
+
+    def test_wps_is_active_according_to_its_status(self):
+        for status, mode, expected in (('active', 'pbc', True), ('off', 'stop', False)):
+            self.answer({'NewX_AVM_DE_WPSStatus': status, 'NewX_AVM_DE_WPSMode': mode})
+            self.assertEqual(self.update('wps_active', 0), (True, [expected]))
+
+    def test_error_codes_are_no_values(self):
+        for avm_data_type in ('serial_number', 'uptime', 'wlanconfig'):
+            # a busy device is no error of the item
+            for code, successful in ((606, False), (599, False), (503, True)):
+                with self.subTest(avm_data_type=avm_data_type, code=code):
+                    self.answer(code)
+                    self.assertEqual(self.update(avm_data_type, 0), (successful, []))
+
+    def test_numbers_counted_by_the_plugin_are_values(self):
+        self.device.get_hosts_count = mock.Mock(return_value=503)
+        self.assertEqual(self.update('hosts_count'), (True, [503]))
+
+    def test_host_info_of_the_mac_address(self):
+        item = Item(None, avm_mac=self.MAC)
+        index = self.plugin._get_tr064_item_config(item, 'host_info')['index']
+        self.assertEqual(index, self.MAC)
+
+        entry = {'NewIPAddress': '192.168.178.2', 'NewActive': '1', 'NewHostName': 'pc'}
+        self.answer(entry)
+        successful, values = self.update('host_info', index)
+        self.assertEqual(self.actions(), [('client', 'GetSpecificHostEntry')])
+        self.assertEqual(values[0]['mac_address'], self.MAC)
+        self.assertEqual(values[0]['name'], 'pc')
+        self.assertIs(values[0]['is_active'], True)
+
+    def test_host_details_of_an_index(self):
+        names = (
+            'IPAddress',
+            'AddressSource',
+            'LeaseTimeRemaining',
+            'MACAddress',
+            'InterfaceType',
+            'Active',
+            'HostName',
+        )
+        self.answer({f'New{name}': '1' for name in names} | {'NewMACAddress': self.MAC})
+        self.assertEqual(self.device.get_host_details(3)['mac_address'], self.MAC)
+        self.assertEqual(self.actions(), [('client', 'GetGenericHostEntry')])
+
+    def test_deflections_are_a_dict(self):
+        entry = (
+            '<Item><DeflectionId>{}</DeflectionId><Enable>1</Enable><Type>fromNumber</Type><Number>012345</Number>'
+            '<Outgoing></Outgoing></Item>'
+        )
+        self.answer({'NewDeflectionList': f'<List>{entry.format(0)}{entry.format(1)}</List>'})
+        values = {'Enable': '1', 'Type': 'fromNumber', 'Number': '012345', 'Outgoing': ''}
+        self.assertEqual(self.update('deflections_details'), (True, [{0: values, 1: values}]))
+
+        self.answer({'NewDeflectionList': '<List></List>'})
+        self.assertEqual(self.device.get_deflections(), {})
+
+    def test_counters_of_64_bit_are_preferred(self):
+        self.device.client_igd = object()
+        self.answer({'NewX_AVM_DE_TotalBytesSent64': '5000000000', 'NewX_AVM_DE_TotalBytesReceived64': '7'})
+        self.assertEqual(self.update('wan_total_bytes_sent'), (True, ['5000000000']))
+        self.assertEqual(self.update('wan_total_bytes_received'), (True, ['7']))
+        self.assertEqual(self.actions(), [('client_igd', 'GetAddonInfos')])
+
+    def test_counter_of_32_bit_without_counter_of_64_bit(self):
+        for client_igd, responses in ((None, ()), (object(), ({'NewByteSendRate': '1'},))):
+            with self.subTest(client_igd=client_igd):
+                self.device.client_igd = client_igd
+                self.answer(*responses, {'NewTotalBytesSent': '12'})
+                self.assertEqual(self.update('wan_total_bytes_sent'), (True, ['12']))
+                self.assertEqual(self.actions()[-1], ('client', 'GetTotalBytesSent'))
+
+    def test_counter_of_32_bit_does_not_replace_a_failed_one_of_64_bit(self):
+        self.device.client_igd = object()
+        for response, successful in ((606, False), (requests.exceptions.ReadTimeout('timeout'), True)):
+            with self.subTest(response=response):
+                self.answer(response)
+                self.assertEqual(self.update('wan_total_bytes_sent'), (successful, []))
+                self.assertEqual(self.actions(), [('client_igd', 'GetAddonInfos')])
+
+
 if __name__ == '__main__':
     unittest.main()

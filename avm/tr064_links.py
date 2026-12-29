@@ -79,7 +79,7 @@ READ_ACTIONS = {
     'wlan_associates':              ('LANDevice',             'WLANConfiguration',        'GetTotalAssociations',            'NewWLAN',         'NewTotalAssociations'),
     'wps_status':                   ('LANDevice',             'WLANConfiguration',        'X_AVM_DE_GetWPSInfo',             'NewWLAN',         'NewX_AVM_DE_WPSStatus'),
     'wps_mode':                     ('LANDevice',             'WLANConfiguration',        'X_AVM_DE_GetWPSInfo',             'NewWLAN',         'NewX_AVM_DE_WPSMode'),
-    'wps_active':                   ('LANDevice',             'WLANConfiguration',        'X_AVM_DE_GetWPSInfo',             'NewWLAN',         'NewX_AVM_DE_WPSMode'),
+    'wps_active':                   ('LANDevice',             'WLANConfiguration',        'X_AVM_DE_GetWPSInfo',             'NewWLAN',         'NewX_AVM_DE_WPSStatus'),
     'wlandevice_url':               ('LANDevice',             'WLANConfiguration',        'X_AVM_DE_GetWLANDeviceListPath',  'NewWLAN',         'NewX_AVM_DE_WLANDeviceListPath'),
     'device_ip':                    ('LANDevice',             'Hosts',                    'GetSpecificHostEntry',            'NewMACAddress',   'NewIPAddress'),
     'device_connection_type':       ('LANDevice',             'Hosts',                    'GetSpecificHostEntry',            'NewMACAddress',   'NewInterfaceType'),
@@ -88,7 +88,8 @@ READ_ACTIONS = {
     'connection_status':            ('LANDevice',             'Hosts',                    'GetSpecificHostEntry',            'NewMACAddress',   'NewActive'),
     'is_host_active':               ('LANDevice',             'Hosts',                    'GetSpecificHostEntry',            'NewMACAddress',   'NewActive'),
     'number_of_hosts':              ('LANDevice',             'Hosts',                    'GetHostNumberOfEntries',          None,              'NewHostNumberOfEntries'),
-    'host_info':                    ('LANDevice',             'Hosts',                    'GetGenericHostEntry',             'NewIndex',        None),
+    'host_info':                    ('LANDevice',             'Hosts',                    'GetSpecificHostEntry',            'NewMACAddress',   None),
+    'host_by_index':                ('LANDevice',             'Hosts',                    'GetGenericHostEntry',             'NewIndex',        None),
     'hosts_url':                    ('LANDevice',             'Hosts',                    'X_AVM_DE_GetHostListPath',        None,              'NewX_AVM_DE_HostListPath'),
     'mesh_url':                     ('LANDevice',             'Hosts',                    'X_AVM_DE_GetMeshListPath',        None,              'NewX_AVM_DE_MeshListPath'),
     'wan_connection_status':        ('WANConnectionDevice',   'WAN{}Connection',          'GetInfo',                         None,              'NewConnectionStatus'),
@@ -109,7 +110,7 @@ SET_ACTIONS = {
     'set_wlan':        ('LANDevice',             'WLANConfiguration', 'SetEnable'),
     'set_wps':         ('LANDevice',             'WLANConfiguration', 'X_AVM_DE_SetWPSEnable'),
     'reboot':          ('InternetGatewayDevice', 'DeviceConfig',      'Reboot'),
-    'wol':             ('LANDevice',             'Hosts',             'X_AVM_DE_GetAutoWakeOnLANByMACAddress'),
+    'wol':             ('LANDevice',             'Hosts',             'X_AVM_DE_WakeOnLANByMACAddress'),
     'reconnect_ppp':   ('WANConnectionDevice',   'WANPPPConnection',  'ForceTermination'),
     'reconnect_ipp':   ('WANConnectionDevice',   'WANIPConnection',   'ForceTermination'),
     'start_call':      ('InternetGatewayDevice', 'X_VoIP',            'X_AVM_DE_DialNumber'),
@@ -127,6 +128,12 @@ READ_METHODS = {
     'hosts_count': ('get_hosts_count', {}, True),
     'mesh_topology': ('get_mesh_topology', {}, False),
     'device_vpn': ('get_host_vpn', {}, True),
+}
+
+# Counters of 32 bit, which start at 0 again after 4 GiB; the IGD description delivers them with 64 bit by this argument
+COUNTERS_64BIT = {
+    'wan_total_bytes_sent': 'NewX_AVM_DE_TotalBytesSent64',
+    'wan_total_bytes_received': 'NewX_AVM_DE_TotalBytesReceived64',
 }
 
 # Values given in 0.1°C
