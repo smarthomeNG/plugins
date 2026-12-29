@@ -142,14 +142,10 @@ class GarminConnect(SmartPlugin):
         for field, items in self._items.items():
             if field == 'activities':
                 continue
-            value = None
             if field == 'moderately_active_seconds':
                 value = self._moderately_active_seconds(stats)
             else:
-                for key in self.DAILY_FIELDS[field]:
-                    if stats.get(key) is not None:
-                        value = stats[key]
-                        break
+                value = next((stats[key] for key in self.DAILY_FIELDS[field] if stats.get(key) is not None), None)
             if value is None:
                 value = 0
 
@@ -275,44 +271,47 @@ class GarminConnect(SmartPlugin):
                 if not isinstance(activities, list) or not activities:
                     break
 
-                found_older_activity = False
-                for activity in activities:
-                    if not isinstance(activity, dict):
-                        continue
-
-                    start_time = activity.get('startTimeLocal')
-                    if isinstance(start_time, str):
-                        if start_time.startswith(today):
-                            today_activities.append(activity)
-                        elif start_time[:10] < today:
-                            found_older_activity = True
-
+                matching, found_older_activity = self._filter_activities(activities, today)
+                today_activities.extend(matching)
                 if found_older_activity or len(activities) < page_size:
                     break
                 page += 1
 
-            totals: dict[str, int | float] = {
-                'count': len(today_activities),
-                'distance': 0,
-                'calories': 0,
-                'duration': 0,
-                'steps': 0,
-            }
-            for activity in today_activities:
-                for total_key, activity_key in (
-                    ('distance', 'distance'),
-                    ('calories', 'calories'),
-                    ('duration', 'duration'),
-                    ('steps', 'steps'),
-                ):
-                    value = activity.get(activity_key)
-                    if isinstance(value, (int, float)):
-                        totals[total_key] += value
-
-            return {'date': today, 'activities': today_activities, 'totals': totals}
+            return {'date': today, 'activities': today_activities, 'totals': self._activity_totals(today_activities)}
         except Exception as err:
             self.logger.error('Error retrieving activities: %s', err)
             return None
+
+    @staticmethod
+    def _filter_activities(activities: list[object], date: str) -> tuple[list[dict], bool]:
+        matching = []
+        found_older = False
+        for activity in activities:
+            if not isinstance(activity, dict):
+                continue
+            start_time = activity.get('startTimeLocal')
+            if isinstance(start_time, str):
+                if start_time.startswith(date):
+                    matching.append(activity)
+                elif start_time[:10] < date:
+                    found_older = True
+        return matching, found_older
+
+    @staticmethod
+    def _activity_totals(activities: list[dict]) -> dict[str, int | float]:
+        totals: dict[str, int | float] = {
+            'count': len(activities),
+            'distance': 0,
+            'calories': 0,
+            'duration': 0,
+            'steps': 0,
+        }
+        for activity in activities:
+            for key in ('distance', 'calories', 'duration', 'steps'):
+                value = activity.get(key)
+                if isinstance(value, (int, float)):
+                    totals[key] += value
+        return totals
 
     def _get_date(self, date_str):
         if date_str is not None:
