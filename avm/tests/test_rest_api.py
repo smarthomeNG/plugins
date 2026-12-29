@@ -10,15 +10,18 @@ from unittest import mock
 import requests
 import ruamel.yaml
 
-from plugins.avm import AVM, FritzBoxConnector, FritzHome, FritzHomeRest
-from plugins.avm import item_attributes_master as master
-from plugins.avm.item_attributes import (
+from plugins.avm import (
+    AVM,
     SMARTHOME_ATTRIBUTES,
     SMARTHOME_REST_ATTRIBUTES,
     SMARTHOME_REST_ONLY_ATTRIBUTES,
     SMARTHOME_RW_ATTRIBUTES,
     SMARTHOME_WO_ATTRIBUTES,
+    FritzBoxConnector,
+    FritzHome,
+    FritzHomeRest,
 )
+from plugins.avm.update_plugin_yaml import PLUGIN_YAML
 
 SOCKET = '11630 0015376'
 THERMOSTAT = '09995 1015710'
@@ -666,7 +669,7 @@ class TestActivation(unittest.TestCase):
             self.assertIsNone(self.create_home(avm_smarthome='none', avm_home_automation=False))
 
     def test_values_in_plugin_yaml(self):
-        with open(master.FILENAME_PLUGIN, encoding='utf-8') as file:
+        with open(PLUGIN_YAML, encoding='utf-8') as file:
             parameter = ruamel.yaml.YAML(typ='safe').load(file)['parameters']['avm_smarthome']
         # the first one is used by SmartHomeNG for invalid values
         self.assertEqual(parameter['valid_list_ci'], ['none', 'AHA', 'REST', 'REST+AHA'])

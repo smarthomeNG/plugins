@@ -1,19 +1,23 @@
-"""Consistency of item_attributes_master.py, item_attributes.py and the structs in plugin.yaml."""
+"""Consistency of item_attributes_master.py and plugin.yaml."""
 
-import contextlib
-import io
 import os
 import tempfile
 import unittest
 from unittest import mock
 
-import ruamel.yaml
-
 import lib.config
 import lib.item.structs
 import lib.shyaml
-from plugins.avm import item_attributes
-from plugins.avm import item_attributes_master as master
+import ruamel.yaml
+
+from plugins.avm import (
+    ATTRIBUTES,
+    SMARTHOME_ATTRIBUTES,
+    SMARTHOME_REST_ATTRIBUTES,
+    SMARTHOME_REST_ONLY_ATTRIBUTES,
+    update_plugin_yaml,
+)
+from plugins.avm.item_attributes_master import AVM_DATA_TYPES
 
 
 def struct_items(node):
@@ -21,57 +25,80 @@ def struct_items(node):
     for value in node.values():
         if isinstance(value, dict):
             for attribute in value:
-                if attribute.split('@')[0] == master.ATTRIBUTE:
+                if attribute.split('@')[0] == 'avm_data_type':
                     yield value[attribute], value.get('type')
             yield from struct_items(value)
 
 
 class TestItemAttributes(unittest.TestCase):
     def setUp(self):
-        with open(master.FILENAME_PLUGIN, encoding='utf-8') as file:
-            self.metadata = ruamel.yaml.YAML(typ='safe').load(file)
+        with open(update_plugin_yaml.PLUGIN_YAML, encoding='utf-8') as file:
+            self.content = file.read()
+        self.metadata = ruamel.yaml.YAML(typ='safe').load(self.content)
 
-    def test_struct_check_accepts_plugin_yaml(self):
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertTrue(master.check_plugin_yaml_structs())
+    def test_plugin_yaml_is_up_to_date(self):
+        self.assertTrue(
+            update_plugin_yaml.update(self.content) == self.content,
+            'plugin.yaml does not match item_attributes_master.py, please run update_plugin_yaml.py',
+        )
 
-    def test_struct_check_finds_invalid_data_type(self):
-        content = 'item_structs:\n    alarm:\n        state:\n            avm_data_type@instance: alert\n'
-        with (
-            mock.patch.object(master, 'open', mock.mock_open(read_data=content), create=True),
-            contextlib.redirect_stdout(io.StringIO()) as output,
-        ):
-            self.assertFalse(master.check_plugin_yaml_structs())
-        self.assertIn('alert not a valid value', output.getvalue())
+    def test_plugin_yaml_contains_all_values_and_descriptions(self):
+        definition = self.metadata['item_attributes']['avm_data_type']
+        self.assertEqual(definition['valid_list'], list(ATTRIBUTES))
+        self.assertEqual(
+            definition['valid_list_description'],
+            [update_plugin_yaml.get_description(attribute) for attribute in ATTRIBUTES.values()],
+        )
 
-    def test_struct_item_types_match_master(self):
+    def test_update_changes_just_the_lists(self):
+        begin, end = update_plugin_yaml.BEGIN, update_plugin_yaml.END
+        self.assertEqual(update_plugin_yaml.update(f'a\n{begin}old\n{end}b\n').splitlines()[0], 'a')
+        self.assertTrue(update_plugin_yaml.update(f'a\n{begin}old\n{end}b\n').endswith(f'{end}b\n'))
+        for content in ('a\n', begin, begin + end + begin + end):
+            with self.subTest(content=content), self.assertRaises(ValueError):
+                update_plugin_yaml.update(content)
+
+    def test_structs_use_valid_values_and_types(self):
         items = list(struct_items(self.metadata['item_structs']))
         self.assertTrue(items)
         for data_type, item_type in items:
-            types = {attrs[data_type]['type'] for attrs in master.AVM_DATA_TYPES.values() if data_type in attrs}
             with self.subTest(data_type=data_type):
-                self.assertEqual({item_type}, types)
+                self.assertIn(data_type, ATTRIBUTES)
+                self.assertEqual(item_type, ATTRIBUTES[data_type]['type'])
 
-    def test_generated_lists_are_up_to_date(self):
-        valid_list = self.metadata['item_attributes'][master.ATTRIBUTE]['valid_list']
-        self.assertEqual(valid_list, master.get_attrs())
-        self.assertEqual(item_attributes.TR064_ATTRIBUTES, master.get_attrs(['tr064']))
-        self.assertEqual(item_attributes.SMARTHOME_ATTRIBUTES, master.get_attrs(['smarthome']))
+    def test_names_are_unique(self):
+        self.assertEqual(len(ATTRIBUTES), sum(len(attributes) for attributes in AVM_DATA_TYPES.values()))
 
-    def test_api_of_smarthome_attributes(self):
-        for avm_data_type, properties in master.AVM_DATA_TYPES['smarthome'].items():
-            with self.subTest(avm_data_type=avm_data_type):
-                self.assertIn(properties['api'], (['AHA'], ['REST'], ['AHA', 'REST']))
-                self.assertEqual(
-                    avm_data_type in item_attributes.SMARTHOME_REST_ATTRIBUTES, 'REST' in properties['api']
-                )
-                self.assertEqual(
-                    avm_data_type in item_attributes.SMARTHOME_REST_ONLY_ATTRIBUTES, properties['api'] == ['REST']
-                )
+    def test_properties_are_complete_and_valid(self):
+        keys = {
+            'interface',
+            'group',
+            'sub_group',
+            'access',
+            'type',
+            'deprecated',
+            'supported_by_repeater',
+            'description',
+        }
+        for interface, attributes in AVM_DATA_TYPES.items():
+            for name, attribute in attributes.items():
+                with self.subTest(name=name):
+                    self.assertEqual(attribute['interface'], interface)
+                    self.assertIn(attribute['access'], ('ro', 'wo', 'rw'))
+                    self.assertIn(attribute['type'], ('bool', 'num', 'str', 'list', 'dict'))
+                    self.assertTrue(attribute['description'])
+                    if interface == 'smarthome':
+                        self.assertEqual(set(attribute), keys | {'api'})
+                        self.assertIn(attribute['api'], (['AHA'], ['REST'], ['AHA', 'REST']))
+                    else:
+                        self.assertEqual(set(attribute), keys)
 
-
-if __name__ == '__main__':
-    unittest.main()
+    def test_lists_of_interfaces(self):
+        for name in SMARTHOME_ATTRIBUTES:
+            api = ATTRIBUTES[name]['api']
+            with self.subTest(name=name):
+                self.assertEqual(name in SMARTHOME_REST_ATTRIBUTES, 'REST' in api)
+                self.assertEqual(name in SMARTHOME_REST_ONLY_ATTRIBUTES, api == ['REST'])
 
 
 class TestDeprecatedStructNames(unittest.TestCase):
@@ -82,7 +109,7 @@ class TestDeprecatedStructNames(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.directory = directory.name
 
-        self.definitions = lib.shyaml.yaml_load(master.FILENAME_PLUGIN, ordered=True)['item_structs']
+        self.definitions = lib.shyaml.yaml_load(str(update_plugin_yaml.PLUGIN_YAML), ordered=True)['item_structs']
         smarthome = mock.Mock()
         smarthome.get_config_dir.return_value = self.directory
         # these attributes belong to the class and would keep their content for the next test
@@ -122,3 +149,7 @@ class TestDeprecatedStructNames(unittest.TestCase):
                     items = self.get_items(name, instance)
                     self.assertTrue(list(struct_items({'device': items})))
                     self.assertEqual(items, self.get_items(name.replace('aha_', 'smarthome_', 1), instance))
+
+
+if __name__ == '__main__':
+    unittest.main()

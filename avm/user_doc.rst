@@ -172,7 +172,7 @@ ausgewertet, wenn ``avm_smarthome`` nicht gesetzt ist.
 Smart Home REST API
 -------------------
 
-- Welche Attribute die REST API unterstützt, ist unten bei den Attributen angegeben. Einige gibt es nur dort, bspw.
+- Welche Attribute die REST API unterstützt, steht unter :doc:`/plugins_doc/config/avm`. Einige gibt es nur dort, bspw.
   ``illuminance``, ``alert_type`` oder ``blind_action``.
 - Mit ``REST+AHA`` wird zusätzlich das AHA-HTTP-Interface abgefragt, wenn ein Item ein Attribut nutzt, das es nur dort gibt,
   oder die REST API für ein Gerät keinen Wert liefert. Ist die REST API nicht verfügbar (bspw. älteres FRITZ!OS), wird
@@ -233,364 +233,15 @@ liefert `VPN`, wenn das Gerät nicht lokal, sondern über den zugeordneten VPN-P
     werden. Dort werden entsprechende Fehlermeldungen hinterlegt.
 
 
-Attribute und Beschreibung
-==========================
-
-Dieses Kapitel wurde automatisch durch Ausführen des Skripts 'item_attributes_master.py' erstellt.
-
-Nachfolgend eine Auflistung der möglichen Attribute für das Plugin:
-
-
-TR064-Interface
----------------
-
-- uptime: Laufzeit des Fritzdevice in Sekunden | Zugriff: ro | Item-Type: num
-
-- serial_number: Serialnummer des Fritzdevice | Zugriff: ro | Item-Type: str
-
-- software_version: Software Version | Zugriff: ro | Item-Type: str
-
-- hardware_version: Hardware Version | Zugriff: ro | Item-Type: str
-
-- manufacturer: Hersteller; als Item nicht nutzbar, da "manufacturer" immer als AHA-Attribut ausgewertet wird | Zugriff: ro | Item-Type: str
-
-- product_class: Produktklasse | Zugriff: ro | Item-Type: str
-
-- manufacturer_oui: Hersteller OUI | Zugriff: ro | Item-Type: str
-
-- model_name: Modellname | Zugriff: ro | Item-Type: str
-
-- description: Modellbeschreibung | Zugriff: ro | Item-Type: str
-
-- device_log: Geräte Log | Zugriff: ro | Item-Type: str
-
-- security_port: Security Port | Zugriff: ro | Item-Type: str
-
-- reboot: Startet das Gerät neu, wenn das Item auf True gesetzt wird. Für wiederholtes Auslösen "enforce_updates: true" setzen oder das Item zurücksetzen | Zugriff: wo | Item-Type: bool
-
-- myfritz_status: MyFritz Status (an/aus) | Zugriff: ro | Item-Type: bool
-
-- call_direction: Richtung des letzten Anrufes | Zugriff: ro | Item-Type: str
-
-- call_event: Status des letzten Anrufes | Zugriff: ro | Item-Type: str
-
-- monitor_trigger: Monitortrigger | Zugriff: ro | Item-Type: bool
-
-- is_call_incoming: Eingehender Anruf erkannt | Zugriff: ro | Item-Type: bool
-
-- last_caller_incoming: Letzter Anrufer | Zugriff: ro | Item-Type: str
-
-- last_call_date_incoming: Zeitpunkt des letzten eingehenden Anrufs | Zugriff: ro | Item-Type: str
-
-- call_event_incoming: Status des letzten eingehenden Anrufs | Zugriff: ro | Item-Type: str
-
-- last_number_incoming: Nummer des letzten eingehenden Anrufes | Zugriff: ro | Item-Type: str
-
-- last_called_number_incoming: Angerufene Nummer des letzten eingehenden Anrufs | Zugriff: ro | Item-Type: str
-
-- is_call_outgoing: Ausgehender Anruf erkannt | Zugriff: ro | Item-Type: bool
-
-- last_caller_outgoing: Letzter angerufener Kontakt | Zugriff: ro | Item-Type: str
-
-- last_call_date_outgoing: Zeitpunkt des letzten ausgehenden Anrufs | Zugriff: ro | Item-Type: str
-
-- call_event_outgoing: Status des letzten ausgehenden Anrufs | Zugriff: ro | Item-Type: str
-
-- last_number_outgoing: Nummer des letzten ausgehenden Anrufes | Zugriff: ro | Item-Type: str
-
-- last_called_number_outgoing: Letzte verwendete Telefonnummer für ausgehenden Anruf | Zugriff: ro | Item-Type: str
-
-- call_duration_incoming: Dauer des eingehenden Anrufs | Zugriff: ro | Item-Type: num
-
-- call_duration_outgoing: Dauer des ausgehenden Anrufs | Zugriff: ro | Item-Type: num
-
-- tam: TAM an/aus | Zugriff: rw | Item-Type: bool
-
-- tam_name: Name des TAM | Zugriff: ro | Item-Type: str
-
-- tam_new_message_number: Anzahl der neuen Nachrichten | Zugriff: ro | Item-Type: num
-
-- tam_old_message_number: Anzahl der alten Nachrichten | Zugriff: ro | Item-Type: num
-
-- tam_total_message_number: Gesamtanzahl der Nachrichten | Zugriff: ro | Item-Type: num
-
-- wan_connection_status: WAN Verbindungsstatus | Zugriff: ro | Item-Type: str
-
-- wan_connection_error: WAN Verbindungsfehler | Zugriff: ro | Item-Type: str
-
-- wan_is_connected: WAN Verbindung aktiv | Zugriff: ro | Item-Type: bool
-
-- wan_uptime: WAN Verbindungszeit | Zugriff: ro | Item-Type: num
-
-- wan_ip: WAN IP Adresse | Zugriff: ro | Item-Type: str
-
-- wan_ip_v6: WAN IPv6 Adresse | Zugriff: ro | Item-Type: str
-
-- wan_upstream: WAN Upstream Datenmenge | Zugriff: ro | Item-Type: num
-
-- wan_downstream: WAN Downstream Datenmenge | Zugriff: ro | Item-Type: num
-
-- wan_total_packets_sent: WAN Verbindung-Anzahl insgesamt versendeter Pakete | Zugriff: ro | Item-Type: num
-
-- wan_total_packets_received: WAN Verbindung-Anzahl insgesamt empfangener Pakete | Zugriff: ro | Item-Type: num
-
-- wan_current_packets_sent: WAN Verbindung-Anzahl aktuell versendeter Pakete | Zugriff: ro | Item-Type: num
-
-- wan_current_packets_received: WAN Verbindung-Anzahl aktuell empfangener Pakete | Zugriff: ro | Item-Type: num
-
-- wan_total_bytes_sent: WAN Verbindung-Anzahl insgesamt versendeter Bytes | Zugriff: ro | Item-Type: num
-
-- wan_total_bytes_received: WAN Verbindung-Anzahl insgesamt empfangener Bytes | Zugriff: ro | Item-Type: num
-
-- wan_current_bytes_sent: WAN Verbindung-Anzahl aktuelle Bitrate Senden | Zugriff: ro | Item-Type: num
-
-- wan_current_bytes_received: WAN Verbindung-Anzahl aktuelle Bitrate Empfangen | Zugriff: ro | Item-Type: num
-
-- wan_link: WAN Link | Zugriff: ro | Item-Type: bool
-
-- wlanconfig: WLAN An/Aus | Zugriff: rw | Item-Type: bool
-
-- wlanconfig_ssid: WLAN SSID | Zugriff: ro | Item-Type: str
-
-- wlan_guest_time_remaining: Verbleibende Zeit, bis zum automatischen Abschalten des Gäste-WLAN | Zugriff: ro | Item-Type: num
-
-- wlan_associates: Anzahl der verbundenen Geräte im jeweiligen WLAN | Zugriff: ro | Item-Type: num
-
-- wps_active: Schaltet WPS für das entsprechende WlAN an / aus | Zugriff: rw | Item-Type: bool
-
-- wps_status: WPS Status des entsprechenden WlAN | Zugriff: ro | Item-Type: str
-
-- wps_mode: WPS Modus des entsprechenden WlAN | Zugriff: ro | Item-Type: str
-
-- wlan_total_associates: Anzahl der verbundenen Geräte im WLAN | Zugriff: ro | Item-Type: num
-
-- hosts_count: Anzahl der Hosts | Zugriff: ro | Item-Type: num
-
-- hosts_info: Informationen über die Hosts | Zugriff: ro | Item-Type: dict
-
-- mesh_topology: Topologie des Mesh | Zugriff: ro | Item-Type: dict
-
-- number_of_hosts: Anzahl der verbundenen Hosts (Muss Child von "network_device" sein) | Zugriff: ro | Item-Type: num
-
-- hosts_url: URL zu Hosts (Muss Child von "network_device" sein) | Zugriff: ro | Item-Type: str
-
-- mesh_url: URL zum Mesh (Muss Child von "network_device" sein) | Zugriff: ro | Item-Type: str
-
-- network_device: Verbindungsstatus des Gerätes // Defines Network device via MAC-Adresse | Zugriff: ro | Item-Type: bool
-
-- device_ip: Geräte-IP (Muss Child von "network_device" sein) | Zugriff: ro | Item-Type: str
-
-- device_connection_type: Verbindungstyp (Muss Child von "network_device" sein) | Zugriff: ro | Item-Type: str
-
-- device_hostname: Gerätename (Muss Child von "network_device" sein | Zugriff: ro | Item-Type: str
-
-- device_vpn: VPN-Verbindung des Gerätes (Muss Child von "network_device" sein) | Zugriff: ro | Item-Type: bool
-
-- device_connection_location: Erreichbarkeit des Gerätes: local, remote oder offline (Muss Child von "network_device" sein) | Zugriff: ro | Item-Type: str
-
-- connection_status: Verbindungsstatus (Muss Child von "network_device" sein) | Zugriff: ro | Item-Type: bool
-
-- is_host_active: Host aktiv? (Muss Child von "network_device" sein) | Zugriff: ro | Item-Type: bool
-
-- host_info: Informationen zum Host (Muss Child von "network_device" sein) | Zugriff: ro | Item-Type: str
-
-- number_of_deflections: Anzahl der eingestellten Rufumleitungen | Zugriff: ro | Item-Type: num
-
-- deflections_details: Details zu allen Rufumleitung (als dict) | Zugriff: ro | Item-Type: dict
-
-- deflection_details: Details zur Rufumleitung (als dict); Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item | Zugriff: ro | Item-Type: dict
-
-- deflection_enable: Rufumleitung Status an/aus; Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item | Zugriff: rw | Item-Type: bool
-
-- deflection_type: Type der Rufumleitung; Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item | Zugriff: ro | Item-Type: str
-
-- deflection_number: Telefonnummer, die umgeleitet wird; Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item | Zugriff: ro | Item-Type: str
-
-- deflection_to_number: Zielrufnummer der Umleitung; Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item | Zugriff: ro | Item-Type: str
-
-- deflection_mode: Modus der Rufumleitung; Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item | Zugriff: ro | Item-Type: str
-
-- deflection_outgoing: Outgoing der Rufumleitung; Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item | Zugriff: ro | Item-Type: str
-
-- deflection_phonebook_id: Phonebook_ID der Zielrufnummer (Only valid if Type==fromPB); Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item | Zugriff: ro | Item-Type: num
-
-- aha_device: Steckdose schalten; siehe "switch_state"; benötigt "avm_ain" im Item oder bis zu 5 Ebenen darüber | Zugriff: rw | Item-Type: bool
-
-- hkr_device: Status des HKR (OPEN; CLOSED; TEMP) | Zugriff: ro | Item-Type: str
-
-- set_temperature: siehe "target_temperature" | Zugriff: ro | Item-Type: num
-
-- temperature: siehe "current_temperature" | Zugriff: ro | Item-Type: num
-
-- set_temperature_reduced: siehe "temperature_reduced" | Zugriff: ro | Item-Type: num
-
-- set_temperature_comfort: siehe "temperature_comfort" | Zugriff: ro | Item-Type: num
-
-- firmware_version: siehe "fw_version" | Zugriff: ro | Item-Type: str
-
-
-Smarthome-Interface
--------------------
-
-"API" gibt an, über welche Schnittstelle ein Attribut verfügbar ist: "AHA" (AHA-HTTP-Interface) oder "REST" (Smart Home REST API). Mit dem Plugin Parameter "avm_smarthome" wird festgelegt, welche davon genutzt wird. Bei "REST+AHA" sind alle Attribute verfügbar; ist ein Attribut über beide verfügbar, wird REST genutzt.
-
-- device_id: Geräte-ID | Zugriff: ro | Item-Type: str | API: AHA
-
-- manufacturer: Hersteller | Zugriff: ro | Item-Type: str | API: AHA, REST
-
-- product_name: Produktname | Zugriff: ro | Item-Type: str | API: AHA, REST
-
-- fw_version: Firmware Version | Zugriff: ro | Item-Type: str | API: AHA, REST
-
-- connected: Verbindungsstatus | Zugriff: ro | Item-Type: bool | API: AHA, REST
-
-- device_name: Gerätename | Zugriff: ro | Item-Type: str | API: AHA, REST
-
-- tx_busy: Verbindung aktiv | Zugriff: ro | Item-Type: bool | API: AHA
-
-- device_functions: Im Gerät vorhandene Funktionen | Zugriff: ro | Item-Type: list | API: AHA
-
-- set_target_temperature: Soll-Temperatur Setzen | Zugriff: wo | Item-Type: num | API: AHA, REST
-
-- target_temperature: Soll-Temperatur (Status und Setzen) | Zugriff: rw | Item-Type: num | API: AHA, REST
-
-- current_temperature: Ist-Temperatur | Zugriff: ro | Item-Type: num | API: AHA, REST
-
-- temperature_reduced: Eingestellte reduzierte Temperatur | Zugriff: ro | Item-Type: num | API: AHA, REST
-
-- temperature_comfort: Eingestellte Komfort-Temperatur | Zugriff: ro | Item-Type: num | API: AHA, REST
-
-- temperature_offset: Eingestellter Temperatur-Offset | Zugriff: ro | Item-Type: num | API: AHA
-
-- set_window_open: Window-Open-Funktion (Setzen) | Zugriff: wo | Item-Type: bool | API: AHA, REST
-
-- window_open: Window-Open-Funktion (Status und Setzen) | Zugriff: rw | Item-Type: bool | API: AHA, REST
-
-- windowopenactiveendtime: Zeitliches Ende der "Window Open" Funktion | Zugriff: ro | Item-Type: num | API: AHA, REST
-
-- set_hkr_boost: Boost-Funktion (Setzen) | Zugriff: wo | Item-Type: bool | API: AHA, REST
-
-- hkr_boost: Boost-Funktion (Status und Setzen) | Zugriff: rw | Item-Type: bool | API: AHA, REST
-
-- boost_active: Status der "Boost" Funktion | Zugriff: ro | Item-Type: bool | API: AHA
-
-- boostactiveendtime: Zeitliches Ende der Boost Funktion | Zugriff: ro | Item-Type: num | API: AHA, REST
-
-- summer_active: Status der "Sommer" Funktion | Zugriff: ro | Item-Type: bool | API: AHA, REST
-
-- holiday_active: Status der "Holiday" Funktion | Zugriff: ro | Item-Type: bool | API: AHA, REST
-
-- battery_low: Battery-low Status | Zugriff: ro | Item-Type: bool | API: AHA, REST
-
-- battery_level: Batterie-Status in % | Zugriff: ro | Item-Type: num | API: AHA, REST
-
-- lock: Tastensperre über UI/API aktiv | Zugriff: ro | Item-Type: bool | API: AHA, REST
-
-- device_lock: Tastensperre direkt am Gerät ein | Zugriff: ro | Item-Type: bool | API: AHA, REST
-
-- errorcode: Fehlercodes die der HKR liefert | Zugriff: ro | Item-Type: num | API: AHA, REST
-
-- set_simpleonoff: Gerät/Aktor/Lampe an-/ausschalten | Zugriff: wo | Item-Type: bool | API: AHA, REST
-
-- simpleonoff: Gerät/Aktor/Lampe (Status und Setzen) | Zugriff: rw | Item-Type: bool | API: AHA, REST
-
-- set_level: Level/Niveau von 0 bis 255 (Setzen) | Zugriff: wo | Item-Type: num | API: AHA, REST
-
-- level: Level/Niveau von 0 bis 255 (Setzen & Status) | Zugriff: rw | Item-Type: num | API: AHA, REST
-
-- set_levelpercentage: Level/Niveau in Prozent von 0% bis 100% (Setzen) | Zugriff: wo | Item-Type: num | API: AHA, REST
-
-- levelpercentage: Level/Niveau in Prozent von 0% bis 100% (Setzen & Status) | Zugriff: rw | Item-Type: num | API: AHA, REST
-
-- set_hue: Hue mit Wertebereich von 0° bis 359° (Setzen) | Zugriff: wo | Item-Type: num | API: AHA, REST
-
-- hue: Hue mit Wertebereich von 0° bis 359° (Status und Setzen) | Zugriff: rw | Item-Type: num | API: AHA, REST
-
-- set_saturation: Saturation mit Wertebereich von 0 bis 255 (Setzen) | Zugriff: wo | Item-Type: num | API: AHA, REST
-
-- saturation: Saturation mit Wertebereich von 0 bis 255 (Status und Setzen) | Zugriff: rw | Item-Type: num | API: AHA, REST
-
-- set_colortemperature: Farbtemperatur mit Wertebereich von 2700K bis 6500K (Setzen) | Zugriff: wo | Item-Type: num | API: AHA, REST
-
-- colortemperature: Farbtemperatur mit Wertebereich von 2700K bis 6500K (Status und Setzen) | Zugriff: rw | Item-Type: num | API: AHA, REST
-
-- unmapped_hue: Hue mit Wertebereich von 0° bis 359° (Status und Setzen) | Zugriff: rw | Item-Type: num | API: AHA, REST
-
-- unmapped_saturation: Saturation mit Wertebereich von 0 bis 255 (Status und Setzen) | Zugriff: rw | Item-Type: num | API: AHA, REST
-
-- color: Farbwerte als Liste [Hue, Saturation] (Status und Setzen) | Zugriff: rw | Item-Type: list | API: AHA, REST
-
-- hsv: Farbwerte und Helligkeit als Liste [Hue (0-359), Saturation (0-255), Level (0-255)] (Status und Setzen) | Zugriff: rw | Item-Type: list | API: AHA, REST
-
-- color_mode: Aktueller Farbmodus (1-HueSaturation-Mode; 4-Farbtemperatur-Mode) | Zugriff: ro | Item-Type: num | API: AHA, REST
-
-- supported_color_mode: Unterstützer Farbmodus (1-HueSaturation-Mode; 4-Farbtemperatur-Mode) | Zugriff: ro | Item-Type: num | API: AHA, REST
-
-- fullcolorsupport: Lampe unterstützt setunmappedcolor | Zugriff: ro | Item-Type: bool | API: AHA
-
-- mapped: von den Colordefaults abweichend zugeordneter HueSaturation-Wert gesetzt | Zugriff: ro | Item-Type: bool | API: AHA, REST
-
-- switch_state: Schaltzustand Steckdose (Status und Setzen) | Zugriff: rw | Item-Type: bool | API: AHA, REST
-
-- switch_mode: Zeitschaltung oder manuell schalten | Zugriff: ro | Item-Type: str | API: AHA
-
-- switch_toggle: Schaltzustand umschalten (toggle) | Zugriff: wo | Item-Type: bool | API: AHA, REST
-
-- power: Leistung in W (Aktualisierung alle 2 min) | Zugriff: ro | Item-Type: num | API: AHA, REST
-
-- energy: absoluter Verbrauch seit Inbetriebnahme in Wh | Zugriff: ro | Item-Type: num | API: AHA, REST
-
-- voltage: Spannung in V (Aktualisierung alle 2 min) | Zugriff: ro | Item-Type: num | API: AHA, REST
-
-- humidity: Relative Luftfeuchtigkeit in % (FD440) | Zugriff: ro | Item-Type: num | API: AHA, REST
-
-- alert_state: letzter übermittelter Alarmzustand | Zugriff: ro | Item-Type: bool | API: AHA, REST
-
-- blind_mode: automatische Zeitschaltung oder manuell fahren | Zugriff: ro | Item-Type: str | API: AHA
-
-- endpositionsset: ist die Endlage für das Rollo konfiguriert | Zugriff: ro | Item-Type: bool | API: AHA, REST
-
-- statistics_temp: Wertestatistik für Temperatur | Zugriff: ro | Item-Type: list | API: AHA
-
-- statistics_hum: Wertestatistik für Feuchtigkeit | Zugriff: ro | Item-Type: list | API: AHA
-
-- statistics_voltage: Wertestatistik für Spannung | Zugriff: ro | Item-Type: list | API: AHA
-
-- statistics_power: Wertestatistik für Leistung | Zugriff: ro | Item-Type: list | API: AHA
-
-- statistics_energy: Wertestatistik für Energie | Zugriff: ro | Item-Type: list | API: AHA
-
-- unit_type: Art der Einheit, z.B. avmPlugSocket, avmThermostat oder windowOpenCloseDetector | Zugriff: ro | Item-Type: str | API: REST
-
-- update_available: Update der Firmware des Gerätes verfügbar | Zugriff: ro | Item-Type: bool | API: REST
-
-- thermostat_state: Zustand des Heizkörperreglers, z.B. noError, noAdapt oder valveInstall; siehe auch "errorcode" | Zugriff: ro | Item-Type: str | API: REST
-
-- adaptive_heating_active: adaptive Heizregelung heizt aktuell vor einem Schaltpunkt auf | Zugriff: ro | Item-Type: bool | API: REST
-
-- next_change_time: Zeitpunkt der nächsten Temperaturänderung als Unix-Timestamp, 0 bei unbekannt | Zugriff: ro | Item-Type: num | API: REST
-
-- next_change_temperature: Soll-Temperatur nach der nächsten Temperaturänderung; 126.5 = aus, 127 = an | Zugriff: ro | Item-Type: num | API: REST
-
-- current: Stromstärke in A | Zugriff: ro | Item-Type: num | API: REST
-
-- outlet_state: Zustand der Steckdose: valid, overcurrent oder relayStuck | Zugriff: ro | Item-Type: str | API: REST
-
-- smartmeter_state: Meldungen des Stromzähler-Sensors mit Komma getrennt, z.B. noData oder scatteredLight; leer, wenn keine vorliegt | Zugriff: ro | Item-Type: str | API: REST
-
-- illuminance: Beleuchtungsstärke in Lux | Zugriff: ro | Item-Type: num | API: REST
-
-- alert_type: Art des Alarms, mehrere mit Komma getrennt, z.B. open, closed, smoke, motion oder none | Zugriff: ro | Item-Type: str | API: REST
-
-- last_alert_time: Zeitpunkt des letzten Alarms als Unix-Timestamp, 0 bei unbekannt | Zugriff: ro | Item-Type: num | API: REST
-
-- last_button_time: Zeitpunkt des letzten Tastendrucks als Unix-Timestamp | Zugriff: ro | Item-Type: num | API: REST
-
-- blind_action: Rollladen fahren: open, close oder stop; liefert die zuletzt gemeldete Aktion | Zugriff: rw | Item-Type: str | API: REST
-
-- template_apply: Vorlage oder Szenario mit True anwenden; "avm_ain" ist die Kennung der Vorlage (tmp...) | Zugriff: wo | Item-Type: bool | API: REST
-
-- trigger_enabled: Routine aktivieren oder deaktivieren; "avm_ain" ist die Kennung der Routine (trg...) | Zugriff: rw | Item-Type: bool | API: REST
+Attribute
+=========
+
+Welche Information ein Item erhält oder welche Funktion es steuert, wird mit dem Attribut ``avm_data_type`` festgelegt. Alle
+möglichen Werte sind mit Beschreibung, Zugriff, Item-Typ und Schnittstelle unter :doc:`/plugins_doc/config/avm` aufgelistet.
+
+Bei Smarthome Geräten bedeutet ``AHA``, dass der Wert über das AHA-HTTP-Interface verfügbar ist, ``REST`` steht für die Smart
+Home REST API. Mit dem Plugin Parameter ``avm_smarthome`` wird festgelegt, welche davon genutzt wird. Bei ``REST+AHA`` sind alle
+Werte verfügbar; ist ein Wert über beide verfügbar, wird REST genutzt.
 
 
 item_structs
@@ -1114,18 +765,23 @@ mit Informationen zur Fehlersuche angezeigt, u.a. mit der letzten Antwort von AH
 Vorgehen bei Funktionserweiterung des Plugins bzw. Ergänzung weiterer Werte für Itemattribut `avm_data_type`
 ============================================================================================================
 
-Aufgrund der Vielzahl der möglichen Werte des Itemattributs `avm_data_type` werden der entsprechende Teil der `plugin.yaml`, die Liste
-der Attribute in dieser Dokumentation und die Datei `item_attributes.py`, die vom Plugin verwendet wird, automatisch erstellt.
+Alle möglichen Werte des Itemattributs `avm_data_type` werden in der Datei `item_attributes_master.py` im Dict
+`AVM_DATA_TYPES` gepflegt, mit einer Zeile pro Wert. Für einen neuen Wert wird dort eine bestehende Zeile kopiert und
+angepasst:
 
-Die Masterinformationen des Itemattributs `avm_data_type` sowie die Skripte zum Erstellen der Dateien sind in der
-Datei `item_attributes_master.py` enthalten.
+.. code-block:: python
+
+    'switch_state': {'interface': 'smarthome', 'group': 'switch', 'sub_group': None, 'access': 'rw', 'type': 'bool', 'deprecated': False, 'supported_by_repeater': False, 'api': ['AHA', 'REST'], 'description': 'Schaltzustand Steckdose (Status und Setzen)'},
+
+- ``access`` legt den Zugriff fest: ``ro`` (nur lesen), ``wo`` (nur schreiben) oder ``rw`` (lesen und schreiben).
+- ``type`` ist der Typ des Items.
+- ``api`` wird nur bei Smarthome Geräten angegeben und nennt die Schnittstellen, über die der Wert verfügbar ist:
+  ``['AHA']``, ``['REST']`` oder ``['AHA', 'REST']``.
+
+Das Plugin liest dieses Dict direkt und bildet daraus selbst die Gruppen, mit denen es arbeitet.
 
 .. important::
 
-    Korrekturen, Erweiterungen etc. des Itemattributs `avm_data_type` sollten nur in der Datei `item_attributes_master.py`
-    im Dict der Variable `AVM_DATA_TYPES` vorgenommen werden. Das Ausführen der Datei `item_attributes_master.py` (main) erstellt
-    die `item_attributes.py` und aktualisiert `valid_list` und `valid_list_description` von `avm_data_type` in `plugin.yaml`
-    sowie das Kapitel zu den Attributen in `user_doc.rst`.
-
-Bei Attributen der Smarthome Geräte gibt das Feld `api` an, über welche Schnittstellen der Wert verfügbar ist:
-``['AHA']``, ``['REST']`` oder ``['AHA', 'REST']``.
+    Nach jeder Änderung muss `update_plugin_yaml.py` ausgeführt werden. Das Skript überträgt Werte und Beschreibungen in die
+    `plugin.yaml`; der Bereich zwischen den Kommentaren `BEGIN generated` und `END generated` darf dort nicht von Hand geändert
+    werden. Die Tests des Plugins prüfen, ob beide Dateien zusammenpassen und die structs nur gültige Werte verwenden.

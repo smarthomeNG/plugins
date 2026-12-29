@@ -42,31 +42,46 @@ import urllib3
 
 from lib.model.smartplugin import SmartPlugin
 from .webif import WebInterface
-from .item_attributes import (
-    AHA_STATS_ATTRIBUTES,
-    ALL_ATTRIBUTES_WRITEABLE,
-    ALL_ATTRIBUTES_WRITEONLY,
-    CALL_MONITOR_ATTRIBUTES,
-    CALL_MONITOR_ATTRIBUTES_DURATION,
-    CALL_MONITOR_ATTRIBUTES_GEN,
-    CALL_MONITOR_ATTRIBUTES_IN,
-    CALL_MONITOR_ATTRIBUTES_OUT,
-    CALL_MONITOR_ATTRIBUTES_TRIGGER,
-    DEFLECTION_ATTRIBUTES,
-    HOST_ATTRIBUTES_CHILD,
-    SMARTHOME_ATTRIBUTES,
-    SMARTHOME_REST_ATTRIBUTES,
-    SMARTHOME_REST_ONLY_ATTRIBUTES,
-    SMARTHOME_RW_ATTRIBUTES,
-    SMARTHOME_WO_ATTRIBUTES,
-    TAM_ATTRIBUTES,
-    TR064_ATTRIBUTES,
-    TR064_RW_ATTRIBUTES,
-    WLAN_CONFIG_ATTRIBUTES,
-)
+from .item_attributes_master import AVM_DATA_TYPES
 
 ERROR_COUNT_TO_BE_BLACKLISTED = 2
 AIN_MAX_PARENT_LEVELS = 5  # number of parent levels searched for 'avm_ain'
+
+# properties of all avm_data_types and the lists used by the plugin
+ATTRIBUTES = {name: properties for attributes in AVM_DATA_TYPES.values() for name, properties in attributes.items()}
+
+
+def _get_attributes(**properties) -> list:
+    """Return the names of the attributes, which have all given properties"""
+    return [
+        name
+        for name, attribute in ATTRIBUTES.items()
+        if all(attribute.get(key) == value for key, value in properties.items())
+    ]
+
+
+ALL_ATTRIBUTES_WRITEONLY = _get_attributes(access='wo')
+ALL_ATTRIBUTES_WRITEABLE = ALL_ATTRIBUTES_WRITEONLY + _get_attributes(access='rw')
+
+TR064_ATTRIBUTES = _get_attributes(interface='tr064')
+TR064_RW_ATTRIBUTES = _get_attributes(interface='tr064', access='rw')
+CALL_MONITOR_ATTRIBUTES = _get_attributes(group='call_monitor')
+CALL_MONITOR_ATTRIBUTES_TRIGGER = _get_attributes(group='call_monitor', sub_group='trigger')
+CALL_MONITOR_ATTRIBUTES_GEN = _get_attributes(group='call_monitor', sub_group='generic')
+CALL_MONITOR_ATTRIBUTES_IN = _get_attributes(group='call_monitor', sub_group='in')
+CALL_MONITOR_ATTRIBUTES_OUT = _get_attributes(group='call_monitor', sub_group='out')
+CALL_MONITOR_ATTRIBUTES_DURATION = _get_attributes(group='call_monitor', sub_group='duration')
+TAM_ATTRIBUTES = _get_attributes(group='tam')
+WLAN_CONFIG_ATTRIBUTES = _get_attributes(group='wlan_config')
+HOST_ATTRIBUTES_CHILD = _get_attributes(group='host', sub_group='child')  # avm_mac needed
+DEFLECTION_ATTRIBUTES = _get_attributes(group='deflection')
+
+SMARTHOME_ATTRIBUTES = _get_attributes(interface='smarthome')
+SMARTHOME_WO_ATTRIBUTES = _get_attributes(interface='smarthome', access='wo')
+SMARTHOME_RW_ATTRIBUTES = _get_attributes(interface='smarthome', access='rw')
+SMARTHOME_REST_ATTRIBUTES = [name for name in SMARTHOME_ATTRIBUTES if 'REST' in ATTRIBUTES[name]['api']]
+SMARTHOME_REST_ONLY_ATTRIBUTES = _get_attributes(api=['REST'])
+AHA_STATS_ATTRIBUTES = _get_attributes(interface='smarthome', sub_group='statistics')
 
 
 def _log_swallowed_error(func, args, error):

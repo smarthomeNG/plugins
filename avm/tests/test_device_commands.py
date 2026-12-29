@@ -6,8 +6,7 @@ from types import SimpleNamespace
 from unittest import mock
 from xml.etree import ElementTree
 
-from plugins.avm import FritzBoxConnector, FritzDevice, FritzHome
-from plugins.avm.item_attributes import AHA_STATS_ATTRIBUTES
+from plugins.avm import AHA_STATS_ATTRIBUTES, FritzBoxConnector, FritzDevice, FritzHome
 
 
 class TestTr064Commands(unittest.TestCase):
