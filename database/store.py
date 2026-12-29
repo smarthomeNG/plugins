@@ -27,7 +27,7 @@ import logging
 from time import sleep
 
 from lib.db import NO_CURSOR
-from .constants import COL_ITEM_ID, BufferEntry, LogHead, QUALITY_VALID
+from .constants import COL_ITEM_ID, COL_LOG_TIME, BufferEntry, LogHead, QUALITY_VALID
 from .utils import encode_value, apply_table_names, build_where_clause
 
 
@@ -302,6 +302,7 @@ class LogStore:
 
     delete_chunk_rows = 10000  # log rows deleted per transaction
     delete_chunk_pause = 0.05  # seconds between two of them
+    read_chunk_rows = 10000  # log rows read per query by iter_range()
 
     def __init__(self, db, table_names: dict, logger=None) -> None:
         self._db = db
@@ -569,6 +570,33 @@ class LogStore:
             changed_end=changed_end,
         )
         return self._fetchall('SELECT {log_columns} FROM {log} WHERE ' + where + ';', params, cur=cur)
+
+    def iter_range(self, item_id: int, *, newest_first=False, cur=NO_CURSOR, **criteria):
+        """Yield the log rows matching the given criteria in the order of their ``time``.
+
+        Reads :attr:`read_chunk_rows` rows per query, so that the history of an item doesn't have to fit into memory
+        and others get the lock in between.
+
+        :param item_id:      Database item ID.
+        :param newest_first: Yield the newest row first instead of the oldest.
+        :param cur:          Optional cursor.
+        :param criteria:     Same optional criteria as :meth:`find_range`.
+        """
+        where, params = build_where_clause(item_id, **criteria)
+        params['chunk_rows'] = self.read_chunk_rows
+        order, beyond = ('DESC', '<') if newest_first else ('ASC', '>')
+        page = ''
+        while True:
+            rows = self._fetchall(
+                'SELECT {log_columns} FROM {log} WHERE ' + where + page + f' ORDER BY time {order} LIMIT :chunk_rows;',
+                params,
+                cur=cur,
+            )
+            yield from rows
+            if len(rows) < params['chunk_rows']:
+                return
+            page = f' AND time {beyond} :last_time'
+            params['last_time'] = rows[-1][COL_LOG_TIME]
 
     def count(self, item_id: int, *, time_start=None, time_end=None, exclude_gaps=False, cur=NO_CURSOR) -> int:
         """Return the number of log rows for *item_id* in the given range.

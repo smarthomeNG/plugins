@@ -78,12 +78,6 @@ plugin_translations:
     'konfiguriertes max. Alter':
         'de': '='
         'en': 'configured max. age'
-    'Löschauftrag für die Einträge von Item ID {item_id} in der Tabelle "log" wurde erfolgreich initiiert!':
-        'de': '='
-        'en': 'Deletion of data for the entries of item ID {item_id} in table "log" successfully initiated.'
-    'Löschauftrag in der Tabelle "log" wurde erfolgreich initiiert!':
-        'de': '='
-        'en': 'Deletion of data set successfully initiated!'
     'Das Löschen von Einträgen, für die es keine Items mehr gibt, kann je nach Datenbank Größe einige Zeit dauern und die Ausführung kann erst nach Abschluß der bestehenden Transaktionen erfolgen.':
         'de': '='
         'en': 'The deletion could take some short time (depending on the size of the database), as the DELETE query will be processed after the end of already existing database transactions.'
@@ -93,6 +87,12 @@ plugin_translations:
     'Die folgenden Einträge entstammen der log Tabelle mit historischen Daten für das Item':
         'de': '='
         'en': 'The following entries are derived from the log table with historical data for item )'
+    'Die Einträge wurden gelöscht.':
+        'de': '='
+        'en': 'The entries have been deleted.'
+    'Die Einträge konnten nicht oder nicht vollständig gelöscht werden. Einzelheiten stehen im Log.':
+        'de': '='
+        'en': 'The entries could not be deleted, or not all of them. See the log for details.'
     'Datenbank-ID':
         'de': '='
         'en': 'Database ID'

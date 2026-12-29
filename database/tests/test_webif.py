@@ -262,18 +262,55 @@ class TestDatabaseWebifIndexDispatch(TestDatabaseBase):
         self.assertIsInstance(render_kwargs['csv_time_start'], int)
         self.assertIsInstance(render_kwargs['csv_time_end'], int)
 
-    def test_delete_log_bulk_action_still_hard_deletes(self):
-        """The bulk 'clear entire history' action (no time_orig/changed_orig) must
-        remain a real delete - only the single-row path became reversible."""
-        plugin = self.plugin()
-        webif = self._webif(plugin)
+    def _item_with_row(self, plugin):
         id = self.create_item(plugin, 'main.num')
         plugin.insertLog(id, time=0, duration=3600, val=10, it='num', changed=0)
+        return id
 
+    def _request(self, method='POST', **headers):
+        return mock.patch('cherrypy.request', mock.Mock(method=method, headers=headers))
+
+    def test_delete_log_deletes_the_entire_history(self):
+        plugin = self.plugin()
+        id = self._item_with_row(plugin)
+        with self._request(**{'X-Requested-With': 'XMLHttpRequest'}):
+            response = json.loads(self._webif(plugin).delete_log(item_id=str(id)))
+        self.assertEqual('success', response['result'])
+        self.assertEqual(0, plugin.readLogCount(id))
+
+    def test_delete_log_reports_a_failure(self):
+        plugin = self.plugin()
+        id = self._item_with_row(plugin)
+        for error in (ConnectionError('lost'), TimeoutError('busy')):
+            with self.subTest(error=error):
+                with (
+                    self._request(**{'X-Requested-With': 'XMLHttpRequest'}),
+                    mock.patch.object(plugin._log_store, 'delete_range', side_effect=error),
+                    mock.patch.object(plugin._db, 'is_connection_error', return_value=True),
+                ):
+                    response = json.loads(self._webif(plugin).delete_log(item_id=str(id)))
+                self.assertEqual('error', response['result'])
+
+    def test_a_link_or_foreign_form_deletes_nothing(self):
+        plugin = self.plugin()
+        webif = self._webif(plugin)
+        id = self._item_with_row(plugin)
+        for method, headers in (('GET', {'X-Requested-With': 'XMLHttpRequest'}), ('POST', {})):
+            with self.subTest(method=method), self._request(method, **headers):
+                self.assertIsNone(webif.delete_log(item_id=str(id)))
+                webif.cleanup()
         webif.index(action='delete_log', item_id=id, item_path='main.num')
+        self.assertEqual(1, plugin.readLogCount(id))
+        self.assertFalse(plugin.remove_orphan)
 
-        res = plugin.readLog(id, time=0)
-        self.assertEqual(0, len(res))
+    def test_index_does_not_take_over_unchecked_parameters(self):
+        plugin = self.plugin()
+        webif = self._webif(plugin)
+        id = self._item_with_row(plugin)
+        for item_id, path in ((id, '<script>'), (f'{id}<script>', 'main.num'), (id, None)):
+            with self.subTest(item_id=item_id, path=path):
+                self.assertNotIn('<script>', webif.index(action='item_details', item_id=item_id, item_path=path))
+        webif.tplenv.get_template.return_value.render.assert_not_called()
 
 
 class TestDatabaseWebifTemplates(TestDatabaseBase):
@@ -317,3 +354,30 @@ class TestDatabaseWebifTemplates(TestDatabaseBase):
                 self.assertEqual(active, re.findall(pattern, html))
                 self.assertEqual(len(active), lookup.call_count)
                 self.assertNotIn(inactive, [call.args[0] for call in lookup.call_args_list])
+
+    def _item_details(self, plugin, item, **context):
+        base = os.path.join(os.path.dirname(__file__), '..')
+        loader = jinja2.FileSystemLoader(
+            [
+                os.path.join(base, 'webif', 'templates'),
+                os.path.join(base, '..', '..', 'modules', 'http', 'webif', 'gtemplates'),
+            ]
+        )
+        tmpl = jinja2.Environment(loader=loader).get_template('item_details.html')
+        context.update(p=plugin, item=item, len=len, language='de', _=lambda text, vars=None: text)
+        return ''.join(tmpl.blocks['bodytab1'](tmpl.new_context(context)))
+
+    def test_text_values_are_escaped(self):
+        plugin = self.plugin()
+        name = 'main.maxage_last_str'
+        item = self.sh.items.return_item(name)
+        item.set('<script>1</script>', 'test')
+        now = plugin.shtime.now()
+        row = {0: now, 1: 1, 2: 5, 3: '<script>2</script>', 4: None, 5: 1, 6: now, 7: 0, '0_orig': 1, '6_orig': 1}
+        html = self._item_details(
+            plugin, item, item_id=1, item_path=name, now=now, log_array=[row], day=None, quality_invalid=2
+        )
+        self.assertIn('&lt;script&gt;1', html)
+        self.assertIn('&lt;script&gt;2', html)
+        self.assertNotIn('<script>1', html)
+        self.assertNotIn('<script>2', html)

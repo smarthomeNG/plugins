@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 from lib.db import NO_CURSOR
 from plugins.database.store import ItemStore, LogStore
 from plugins.database.constants import COL_ITEM_ID, BufferEntry, QUALITY_VALID, QUALITY_NO_DATA, QUALITY_INVALID
+from plugins.database.tests.base import TestDatabaseBase
 from plugins.database.utils import to_timestamp
 
 
@@ -754,3 +755,20 @@ class TestLogStore(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
+
+
+class TestIterRange(TestDatabaseBase):
+    def test_reads_in_chunks_in_either_direction(self):
+        plugin = self.plugin()
+        item_id = self.create_item(plugin, 'main.num')
+        for start in (3000, 1000, 5000, 2000, 4000):
+            plugin.insertLog(item_id, time=start, duration=1, val=1.0, it='num')
+        store = plugin._log_store
+        for chunk in (1, 2, 5, 10):
+            store.read_chunk_rows = chunk
+            with self.subTest(chunk=chunk):
+                self.assertEqual([1000, 2000, 3000, 4000, 5000], [row[0] for row in store.iter_range(item_id)])
+                self.assertEqual(
+                    [4000, 3000, 2000],
+                    [row[0] for row in store.iter_range(item_id, time_start=1000, time_end=5000, newest_first=True)],
+                )

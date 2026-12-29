@@ -16,6 +16,9 @@ function confirmDelete(url, text) {
 	}
 	return false;
 }
+function escapeHtml(text) {
+	return $('<div>').text(text).html();
+}
 function checkDate() {
 	var today = new Date();
 	var today_date = String(today.getDate()) + String(today.getMonth() + 1) + today.getFullYear();
@@ -36,24 +39,6 @@ function checkDate() {
 checkDate();
 
 </script>
-{% if action == 'delete_log' %}
-	<div class="mb-2 alert alert-success alert-dismissible fade show" role="alert">
-		<strong>{{ _('Löschauftrag in der Tabelle "log" wurde erfolgreich initiiert!') }}</strong><br/>
-		{{ _('Das Löschen kann noch kurze Zeit dauern, da die DELETE Anfrage erst nach Abschluß der bestehenden Transaktionen erfolgen kann.') }}
-		<button type="button" class="close" data-dismiss="alert" aria-label="Close">
-			<span aria-hidden="true">&times;</span>
-		</button>
-	</div>
-{% endif %}
-{% if delete_triggered %}
-	<div class="mb-2 alert alert-success alert-dismissible fade show" role="alert">
-		<strong>{{ _('Löschauftrag in der Tabelle "log" wurde erfolgreich initiiert!') }}</strong><br/>
-		{{ _('Das Löschen kann noch kurze Zeit dauern, da die Ausführung des Delete Queries erst nach Abschluß der bestehenden Transaktionen erfolgen kann.') }}
-		<button type="button" class="close" data-dismiss="alert" aria-label="Close">
-			<span aria-hidden="true">&times;</span>
-		</button>
-	</div>
-{% endif %}
 {% if invalidate_triggered %}
 	<div class="mb-2 alert alert-success alert-dismissible fade show" role="alert">
 		<strong>{{ _('Der Wert wurde als ungültig markiert.') }}</strong><br/>
@@ -97,7 +82,7 @@ checkDate();
 		{% endif %}
 	{% endif %}
 	</strong>
-	<br/>( {{_('Datenbank-ID') }}: {{ item_id }}, {{ _('Typ') }}: {{ item.type() }}, {{ log_array | length }} {{_('Datensätze')}}, {{_('Aktueller Wert')}}: {{ item() }}  -  {{_('Gesamt')}}: <strong>{{ p.readLogCount(item_id) }} {{_('Datensätze')}}</strong>, {{_('ältester Wert')}}: <strong>{% if p.readLogCount(item_id) >0 %}{{ p._datetime(p.readOldestLog(item_id)).strftime('%d.%m.%Y %H:%M:%S') }}{% else %}-{% endif %}</strong> )
+	<br/>( {{_('Datenbank-ID') }}: {{ item_id }}, {{ _('Typ') }}: {{ item.type() }}, {{ log_array | length }} {{_('Datensätze')}}, {{_('Aktueller Wert')}}: {{ item()|e }}  -  {{_('Gesamt')}}: <strong>{{ p.readLogCount(item_id) }} {{_('Datensätze')}}</strong>, {{_('ältester Wert')}}: <strong>{% if p.readLogCount(item_id) >0 %}{{ p._datetime(p.readOldestLog(item_id)).strftime('%d.%m.%Y %H:%M:%S') }}{% else %}-{% endif %}</strong> )
 	<br/>
 	<button type="button" class="btn btn-shng btn-sm" title="{{ _('CSV Export der Werte dieses Tages') }}" onclick="exportItemDayCsv()">CSV</button>
 	<label class="form-check-label" style="margin-left: 0.5em;">
@@ -260,8 +245,8 @@ renderItemChart(chartPointsFromInitial({{ chart_data }}));
 			    <td id="{{ data[0] }}_{{ data[2] }}_duration">{% if p._seconds(data[2]) == none %}{{ p._seconds(data[2]) }}{% else %}{{ ("%.2f"|format(p._seconds(data[2])|float)).rstrip('0').rstrip('.') }}{% endif %}</td>
 			    {% if item.property.type == 'num' %}<td class="py-1{% if is_invalid %} text-decoration-line-through{% endif %}" id="{{ data[0] }}_{{ data[2] }}_value">{{ ("%.2f"|format(data[4]|float)).rstrip('0').rstrip('.') }}</td>{% endif %}
 			    {% if item.property.type == 'bool' %}<td class="py-1{% if is_invalid %} text-decoration-line-through{% endif %}" id="{{ data[0] }}_{{ data[2] }}_value">{{ data[5] }}</td>{% endif %}
-			    {% if item.property.type == 'str' %}<td class="py-1{% if is_invalid %} text-decoration-line-through{% endif %}" id="{{ data[0] }}_{{ data[2] }}_value">{{ data[3] }}</td>{% endif %}
-			    {% if item.property.type == 'foo' %}<td class="py-1{% if is_invalid %} text-decoration-line-through{% endif %}" id="{{ data[0] }}_{{ data[2] }}_value">{{ data[3] }}</td>{% endif %}
+			    {% if item.property.type == 'str' %}<td class="py-1{% if is_invalid %} text-decoration-line-through{% endif %}" id="{{ data[0] }}_{{ data[2] }}_value">{{ data[3]|e }}</td>{% endif %}
+			    {% if item.property.type == 'foo' %}<td class="py-1{% if is_invalid %} text-decoration-line-through{% endif %}" id="{{ data[0] }}_{{ data[2] }}_value">{{ data[3]|e }}</td>{% endif %}
 			    <td id="{{ data[0] }}_{{ data[2] }}_changed">{% if data[6] %}{% if language == 'en' %}{{ data[6].strftime('%m/%d/%Y %H:%M:%S') }}{% else %}{{ data[6].strftime('%d.%m.%Y %H:%M:%S') }}{% endif %}{% else %}-{% endif %}</td>
 			    <td id="{{ data[0] }}_{{ data[2] }}_buttons">
 			    {% if loop.index < 3 and (day is none or (day+" "+month+" "+year == now.strftime('%d %m %Y'))) %}
@@ -355,8 +340,8 @@ renderItemChart(chartPointsFromInitial({{ chart_data }}));
 						value = (Math.round(objResponse[item][4] * tenToN)) / tenToN;
 					{% endif %}
 					{% if item.property.type == 'bool' %} value = objResponse[item][5];{% endif %}
-					{% if item.property.type == 'str' %} value = objResponse[item][3];{% endif %}
-					{% if item.property.type == 'foo' %} value = objResponse[item][3];{% endif %}
+					{% if item.property.type == 'str' %} value = escapeHtml(objResponse[item][3]);{% endif %}
+					{% if item.property.type == 'foo' %} value = escapeHtml(objResponse[item][3]);{% endif %}
 					if (is_invalid) value = "<span class='text-decoration-line-through'>" + value + "</span>";
 					let changed_date_time;
 					if (objResponse[item][6] != null) {

@@ -1389,7 +1389,7 @@ class Database(SmartPlugin):
         for item in item_ids:
             self.logger.debug('... dumping item {}/{}'.format(item[1], item[0]))
 
-            rows = self.readLogs(
+            rows = self._log_store.iter_range(
                 item[0],
                 time=time,
                 time_start=time_start,
@@ -1735,7 +1735,8 @@ class Database(SmartPlugin):
         :param changed_start: Restrict deletion of records to given start time of changes (optional)
         :param changed_end: Restrict deletion of records to given end time of changes (optional)
         :param cur: A database cursor object if available (optional)
-        :return:
+        :return: True if the records were deleted, False if the database connection was lost
+        :rtype: bool
         """
         try:
             self._log_store.delete_range(
@@ -1756,7 +1757,7 @@ class Database(SmartPlugin):
                 # A caller-supplied cur means the caller owns the
                 # transaction and needs to see this to roll back correctly.
                 self.logger.info(f'deleteLog: {e}')
-                return
+                return False
             raise
 
         try:
@@ -1764,7 +1765,7 @@ class Database(SmartPlugin):
         except Exception as e:
             self._log_db_exception(e, 'Exception in function deleteLog during readLogCount: {}'.format(e))
 
-        return
+        return True
 
     def markLogInvalid(self, id, time=None, changed=None, cur=NO_CURSOR):
         """

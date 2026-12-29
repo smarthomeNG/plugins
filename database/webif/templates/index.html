@@ -39,11 +39,28 @@
 
 {% block bodytab1 %}
 <script type="text/javascript" language="javascript">
-	function confirmDelete(url, text) {
-		if (confirm(text)) {
-			window.location.href=url;
+	function deleteHistory(itemId) {
+		if (!confirm('{{ _('Wollen Sie die historischen Daten (Tabelle log) dieses Items wirklich löschen?') }}')) {
+			return;
 		}
-		return false;
+		function failed() {
+			alert('{{ _('Die Einträge konnten nicht oder nicht vollständig gelöscht werden. Einzelheiten stehen im Log.') }}');
+		}
+		$.ajax({
+			type: "POST",
+			url: "delete_log",
+			data: {item_id: itemId},
+			dataType: 'json',
+			error: failed,
+			success: function(response) {
+				if (response.result !== 'success') {
+					failed();
+					return;
+				}
+				alert('{{ _('Die Einträge wurden gelöscht.') }}');
+				window.location.reload();
+			}
+		})
 	}
 
 	function convertLegacyItemSchema() {
@@ -67,16 +84,6 @@
 		})
 	}
 </script>
-
-{% if delete_triggered %}
-	<div class="mb-2 alert alert-success alert-dismissible fade show" role="alert">
-		<strong>{{ _('Löschauftrag für die Einträge von Item ID {item_id} in der Tabelle "log" wurde erfolgreich initiiert!', vars={'item_id': item_id}) }}</strong><br/>
-		{{ _('Das Löschen kann noch kurze Zeit dauern, da die Ausführung des Delete Queries erst nach Abschluß der bestehenden Transaktionen erfolgen kann.') }}
-		<button type="button" class="close" data-hide="alert" aria-label="Close">
-			<span aria-hidden="true">&times;</span>
-		</button>
-	</div>
-{% endif %}
 
 {% if p.item_table_needs_conversion() %}
 	<div class="mb-2 alert alert-warning" role="alert">
@@ -153,7 +160,7 @@
 				<td id="{{ item }}_path">{{ item.property.path }}</td>
 				<td>{{ _('Init') if p.get_iattr_value(item.conf, 'database').lower() == 'init' else '-'}}</td>
 				<td id="{{ item }}_type">{{ item.property.type }}</td>
-				<td id="{{ item }}_value">{{ val }}</td>
+				<td id="{{ item }}_value">{{ val|e }}</td>
 				<td id="{{ item }}_id">{{ itemid }}</td>
 				{%  if p.count_logentries %}
 					<td id="{{ item }}_logcount">{{ p._item_logcount[itemid] }}</td>
@@ -178,7 +185,7 @@
 						<button type="button" disabled class="btn btn-danger btn-sm" title="{{ _('Noch keine Datenbank-ID') }}"><i class="fas fa-history"></i></button>
 					{% else %}
 						<button type="button" class="btn btn-shng btn-sm" title="{{ _('Historische Daten') }}" onclick="location.href='?action=item_details&item_id={{ itemid }}&item_path={{ item.property.path }}';"><i class="fas fa-search"></i></button>
-						<button type="button" class="btn btn-danger btn-sm" title="{{ _('Wertehistorie löschen') }}" onclick="confirmDelete('?action=delete_log&item_id={{ itemid }}&item_path={{ item.property.path }}','{{ _('Wollen Sie die historischen Daten (Tabelle log) dieses Items wirklich löschen?') }}')"><i class="fas fa-history"></i></button>
+						<button type="button" class="btn btn-danger btn-sm" title="{{ _('Wertehistorie löschen') }}" onclick="deleteHistory({{ itemid }})"><i class="fas fa-history"></i></button>
 					{% endif %}
 				</td>
 			</tr>
@@ -363,9 +370,9 @@
 		<button type="button" id="orphanBulkReassignBtn" disabled class="btn btn-shng btn-sm" onclick="openReassignModal(selectedOrphans());">{{ _('Ausgewählte neu zuweisen') }}</button>
 		<button type="button" id="orphanBulkDeleteBtn" disabled class="btn btn-danger btn-sm" onclick="deleteOrphansNow(selectedOrphans());">{{ _('Ausgewählte löschen') }}</button>
 		{% if p.remove_orphan or len(p.orphanlist) == 0 %}
-			<button type="button" disabled class="btn btn-shng btn-sm" onclick="if (confirm('{{ _('Wollen Sie alle Datensätze ohne zugehöriges Item wirklich löschen?') }}')) { jQuery.get('cleanup'); $('#cleanup').show();}">{{ _('Alle löschen') }}</button>
+			<button type="button" disabled class="btn btn-shng btn-sm" onclick="if (confirm('{{ _('Wollen Sie alle Datensätze ohne zugehöriges Item wirklich löschen?') }}')) { jQuery.post('cleanup'); $('#cleanup').show();}">{{ _('Alle löschen') }}</button>
 		{% else %}
-			<button type="button" class="btn btn-shng btn-sm" onclick="if (confirm('{{ _('Wollen Sie alle Datensätze ohne zugehöriges Item wirklich löschen?') }}')) { jQuery.get('cleanup').done(function() { window.location.reload(); }); $('#cleanup').show(); }">{{ _('Alle löschen') }}</button>
+			<button type="button" class="btn btn-shng btn-sm" onclick="if (confirm('{{ _('Wollen Sie alle Datensätze ohne zugehöriges Item wirklich löschen?') }}')) { jQuery.post('cleanup').done(function() { window.location.reload(); }); $('#cleanup').show(); }">{{ _('Alle löschen') }}</button>
 		{% endif %}
 	</div>
 
