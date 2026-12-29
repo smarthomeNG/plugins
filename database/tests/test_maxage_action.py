@@ -360,6 +360,7 @@ class TestMaxageAction(TestDatabaseBase):
         # aggregate instead of stalling, and survive re-anchored to
         # interval_end - not deleted, not left behind at its old time.
         plugin = self.plugin()
+        plugin.max_aggregate_intervals = 1
         item = self.sh.items.return_item('main.maxage_avg')
         item_id = self.create_item(plugin, 'main.maxage_avg')
 
@@ -391,6 +392,7 @@ class TestMaxageAction(TestDatabaseBase):
         # compaction, not silently deleted along with the closed one - even
         # though its value never contributed to the computed aggregate.
         plugin = self.plugin()
+        plugin.max_aggregate_intervals = 1
         item = self.sh.items.return_item('main.maxage_avg')
         item_id = self.create_item(plugin, 'main.maxage_avg')
 
