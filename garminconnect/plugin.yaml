@@ -42,37 +42,12 @@ parameters:
             en: 'Flag, if Garmin Connect in China is being used.'
     cycle:
         type: int
-        default: 3600
+        default: 1800
         description:
-            de: 'Intervall in Sekunden zwischen zwei Abfragen der täglichen Garmin-Daten.'
-            en: 'Interval in seconds between two requests for Garmin daily data.'
-    database_plugin:
-        type: str
-        default: ''
-        description:
-            de: 'Optionaler Konfigurationsname des database-Plugins für historische Korrekturen. Leer: automatisch aus den registrierten Datenbank-Callbacks der Verlaufsitems ermitteln.'
-            en: 'Optional configuration name of the database plugin for historical corrections. Empty: detect automatically from the history items registered database callbacks.'
+            de: 'Intervall in Sekunden zwischen zwei Abfragen der Garmin-Daten.'
+            en: 'Interval in seconds between requests for Garmin data.'
 
 item_attributes:
-    garmin_history:
-        type: str
-        valid_list:
-            - total_kilocalories
-            - active_kilocalories
-            - total_steps
-            - total_distance_meters
-            - highly_active_seconds
-            - active_seconds
-            - moderately_active_seconds
-            - sedentary_seconds
-            - sleeping_seconds
-            - average_stress_level
-            - resting_heart_rate
-            - min_heart_rate
-            - max_heart_rate
-        description:
-            de: 'Garmin-Tageswert für ein separates numerisches Datenbank-Verlaufsitem. Nur manuell im Webinterface korrigiert; nicht mit garmin kombinieren.'
-            en: 'Garmin daily value for a separate numeric database-history item. Corrected manually in the web interface only; do not combine with garmin.'
     garmin:
         type: str
         valid_list:
@@ -90,6 +65,26 @@ item_attributes:
             - resting_heart_rate
             - min_heart_rate
             - max_heart_rate
+            - lifetime_distance_meters
+            - lifetime_kilocalories
+            - lifetime_steps
+            - lifetime_active_days
+            - lifetime_activity_distance_sum
+            - lifetime_activity_distance_avg
+            - lifetime_activity_duration_sum
+            - lifetime_activity_duration_avg
+            - lifetime_activity_calories_sum
+            - lifetime_activity_calories_avg
+            - lifetime_activity_elevationGain_sum
+            - lifetime_activity_elevationGain_avg
+            - lifetime_activity_movingDuration_sum
+            - lifetime_activity_movingDuration_avg
+            - lifetime_activity_avgHr_avg
+            - lifetime_activity_cycling_count
+            - lifetime_activity_running_count
+            - lifetime_activity_hiking_count
+            - lifetime_activity_walking_count
+            - lifetime_activity_swimming_count
         valid_list_description:
             de:
                 - 'Alle Garmin-Aktivitäten des aktuellen Tages sowie deren Summen als Dictionary.'
@@ -106,6 +101,26 @@ item_attributes:
                 - 'Ruhepuls des Tages in Schlägen pro Minute.'
                 - 'Niedrigster Herzfrequenzwert des Tages in Schlägen pro Minute.'
                 - 'Höchster Herzfrequenzwert des Tages in Schlägen pro Minute.'
+                - 'Gesamtstrecke seit Beginn der Garmin-Aufzeichnung in Metern.'
+                - 'Gesamter Energieverbrauch laut Garmin-Gesamtwerten in Kilokalorien.'
+                - 'Gesamtzahl der Schritte laut Garmin-Gesamtwerten.'
+                - 'Anzahl der aktiven Tage laut Garmin-Gesamtwerten.'
+                - 'Gesamtdistanz aller Aktivitäten in Metern.'
+                - 'Durchschnittliche Aktivitätsdistanz in Metern.'
+                - 'Gesamtdauer aller Aktivitäten in Sekunden.'
+                - 'Durchschnittliche Aktivitätsdauer in Sekunden.'
+                - 'Gesamter Kalorienverbrauch aller Aktivitäten.'
+                - 'Durchschnittlicher Kalorienverbrauch pro Aktivität.'
+                - 'Gesamter Höhengewinn aller Aktivitäten in Metern.'
+                - 'Durchschnittlicher Höhengewinn pro Aktivität in Metern.'
+                - 'Gesamte Bewegungsdauer aller Aktivitäten in Sekunden.'
+                - 'Durchschnittliche Bewegungsdauer pro Aktivität in Sekunden.'
+                - 'Durchschnitt der mittleren Aktivitätspulswerte in bpm.'
+                - 'Gesamtzahl der Radfahraktivitäten.'
+                - 'Gesamtzahl der Laufaktivitäten.'
+                - 'Gesamtzahl der Wanderaktivitäten.'
+                - 'Gesamtzahl der Gehaktivitäten.'
+                - 'Gesamtzahl der Schwimmaktivitäten.'
             en:
                 - 'All Garmin activities for the current day and their summed totals as a dictionary.'
                 - 'Total energy expenditure for the day in kilocalories.'
@@ -121,9 +136,29 @@ item_attributes:
                 - 'Resting heart rate for the day in beats per minute.'
                 - 'Lowest heart rate for the day in beats per minute.'
                 - 'Highest heart rate for the day in beats per minute.'
+                - 'Lifetime distance according to Garmin in metres.'
+                - 'Lifetime energy expenditure according to Garmin in kilocalories.'
+                - 'Lifetime steps according to Garmin.'
+                - 'Lifetime active days according to Garmin.'
+                - 'Total activity distance in metres.'
+                - 'Average activity distance in metres.'
+                - 'Total activity duration in seconds.'
+                - 'Average activity duration in seconds.'
+                - 'Total activity calories.'
+                - 'Average activity calories.'
+                - 'Total activity elevation gain in metres.'
+                - 'Average activity elevation gain in metres.'
+                - 'Total moving duration in seconds.'
+                - 'Average moving duration in seconds.'
+                - 'Average of activity mean heart rates in bpm.'
+                - 'Lifetime number of cycling activities.'
+                - 'Lifetime number of running activities.'
+                - 'Lifetime number of hiking activities.'
+                - 'Lifetime number of walking activities.'
+                - 'Lifetime number of swimming activities.'
         description:
-            de: 'Tageswert, der dem Item zugewiesen wird.'
-            en: 'Daily value to assign to the item.'
+            de: 'Tages- oder Gesamtwert, der dem Item zugewiesen wird.'
+            en: 'Daily or lifetime value to assign to the item.'
 
 item_structs:
     daily:
@@ -184,6 +219,74 @@ item_structs:
             name: 'Höchster Puls'
             type: num
             garmin: max_heart_rate
+    lifetime:
+        name: 'Garmin-Gesamtwerte'
+        distance_meters:
+            name: 'Gesamtstrecke'
+            type: num
+            garmin: lifetime_distance_meters
+        kilocalories:
+            name: 'Gesamtenergie'
+            type: num
+            garmin: lifetime_kilocalories
+        steps:
+            name: 'Gesamtschritte'
+            type: num
+            garmin: lifetime_steps
+        active_days:
+            name: 'Aktive Tage'
+            type: num
+            garmin: lifetime_active_days
+    lifetime_activities:
+        name: 'Gesamtwerte der Aktivitäten'
+        distance_sum:
+            type: num
+            garmin: lifetime_activity_distance_sum
+        distance_avg:
+            type: num
+            garmin: lifetime_activity_distance_avg
+        duration_sum:
+            type: num
+            garmin: lifetime_activity_duration_sum
+        duration_avg:
+            type: num
+            garmin: lifetime_activity_duration_avg
+        calories_sum:
+            type: num
+            garmin: lifetime_activity_calories_sum
+        calories_avg:
+            type: num
+            garmin: lifetime_activity_calories_avg
+        elevation_gain_sum:
+            type: num
+            garmin: lifetime_activity_elevationGain_sum
+        elevation_gain_avg:
+            type: num
+            garmin: lifetime_activity_elevationGain_avg
+        moving_duration_sum:
+            type: num
+            garmin: lifetime_activity_movingDuration_sum
+        moving_duration_avg:
+            type: num
+            garmin: lifetime_activity_movingDuration_avg
+        heart_rate_avg:
+            type: num
+            garmin: lifetime_activity_avgHr_avg
+        cycling_count:
+            type: num
+            garmin: lifetime_activity_cycling_count
+        running_count:
+            type: num
+            garmin: lifetime_activity_running_count
+        hiking_count:
+            type: num
+            garmin: lifetime_activity_hiking_count
+        walking_count:
+            type: num
+            garmin: lifetime_activity_walking_count
+        swimming_count:
+            type: num
+            garmin: lifetime_activity_swimming_count
 
 logic_parameters: NONE
     # Definition of logic parameters defined by this plugin

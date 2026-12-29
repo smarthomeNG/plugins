@@ -1,6 +1,5 @@
 import json
 import logging
-import sqlite3
 from datetime import datetime, timezone
 from threading import RLock
 from pathlib import Path
@@ -13,11 +12,7 @@ from garminconnect import GarminConnectAuthenticationError
 from jinja2 import DictLoader, Environment, FileSystemLoader
 
 from lib.model.smartplugin import Modules, SmartPlugin
-from lib.db import Database as Connection
 from lib.shtime import Shtime
-from plugins.database import Database
-from plugins.database.store import ItemStore, LogStore
-from dateutil.tz import gettz
 from plugins.garminconnect import GarminConnect, WebInterface as ExportedWebInterface
 from plugins.garminconnect.webif import WebInterface
 from tests import common
@@ -32,9 +27,7 @@ def test_webif_registers_from_its_own_module(monkeypatch):
     common.register_shng_log_levels()
     monkeypatch.setattr(Modules, 'get_instance', lambda: None)
     plugin = make_plugin_instance(
-        GarminConnect,
-        MockSmartHome(),
-        {'email': 'test', 'password': 'test', 'is_cn': False, 'cycle': 3600, 'database_plugin': ''},
+        GarminConnect, MockSmartHome(), {'email': 'test', 'password': 'test', 'is_cn': False, 'cycle': 3600}
     )
     http = Mock()
     http.gtemplates_dir = str(Path(__file__).resolve().parents[3] / 'modules' / 'http' / 'webif' / 'gtemplates')
@@ -109,22 +102,23 @@ def test_overview_renders_without_fetching_secondary_data():
     assert 'detailsUrl.searchParams.set' in html
     assert '2026-12-28' in html
     assert html.count('class="garmin-datepicker"') == 2
-    assert 'id="update-history"' in html
+    assert 'id="update-history"' not in html
     assert '<output id="garmin-page-loading"' in html
     assert 'id="garmin-page-loading" role="status"' not in html
-    assert '<output id="history-update-status"' in html
-    assert 'id="history-update-status" role="status"' not in html
     assert '<output id="items-status"' in html
     assert 'id="items-status" role="status"' not in html
     assert '<output id="heart-rate-status"' in html
     assert 'id="heart-rate-status" role="status"' not in html
     assert '<output id="activities-content"' in html
     assert 'id="activities-content" role="status"' not in html
-    missing_neighbours = (
-        'Einfügen nicht möglich: Ein abgeschlossener früherer und ein späterer gespeicherter Datenbankeintrag '
-        'werden benötigt.'
-    )
-    assert f"'missing-neighbours': {json.dumps(missing_neighbours)}" in html
+    assert '<output id="lifetime-status"' in html
+    assert 'id="lifetime-distance"' in html
+    assert 'id="lifetime-calories"' in html
+    assert 'id="lifetime-steps"' in html
+    assert 'id="lifetime-active-days"' in html
+    assert 'id="lifetime-activity-body"' in html
+    assert "new URL('get_lifetime_activity_stats', window.location.href)" in html
+    assert "new URL('get_lifetime_totals', window.location.href)" in html
     assert '<th scope="row" class="py-1 text-left" style="width: 50%"><strong>E-Mail</strong></th>' in html
     assert '<th scope="row" class="py-1 text-left" style="font-weight: bold;">Schritte</th>' in html
     for chart in ('activity-time', 'energy', 'activity-comparison', 'steps', 'stress', 'body_battery'):
@@ -348,298 +342,34 @@ def test_items_endpoint_reads_registered_items_without_garmin_requests():
     assert webif.get_items()[1]['value'] == '12'
 
 
-@pytest.fixture
-def history_webif(monkeypatch):
-    common.register_shng_log_levels()
-    clock = SimpleNamespace(
-        now=lambda: datetime(2026, 12, 30, tzinfo=gettz('Europe/Berlin')), tzinfo=lambda: gettz('Europe/Berlin')
-    )
-    sh = MockSmartHome()
-    plugin = object.__new__(GarminConnect)
-    SmartPlugin.__init__(plugin)
-    plugin._items = {}
-    plugin.shtime = clock
-    plugin._database_plugin = ''
-    plugin.get_stats = Mock(return_value={'totalSteps': 321})
-    item = sh.items.create_item(
-        'garmin_test_history', {'type': 'num', 'garmin_history': 'total_steps', 'database': 'init'}, persist=False
-    )
-    plugin.parse_item(item)
-    connection = Connection('garmin-history-test', 'sqlite3', {'database': ':memory:'})
-    connection.connect()
-    with connection.transaction() as cur:
-        connection.execute(
-            'CREATE TABLE item (id INTEGER PRIMARY KEY, name TEXT, time BIGINT, '
-            'val_str TEXT, val_num REAL, val_bool BOOLEAN, changed BIGINT)',
-            cur=cur,
-        )
-        connection.execute(
-            'CREATE TABLE log (time BIGINT, item_id INTEGER, duration BIGINT, val_str TEXT, '
-            'val_num REAL, val_bool BOOLEAN, changed BIGINT, val_quality INTEGER DEFAULT 0)',
-            cur=cur,
-        )
-    tables = {
-        'item': 'item',
-        'log': 'log',
-        'item_columns': 'id, name, time, val_str, val_num, val_bool, changed',
-        'log_columns': 'time, item_id, duration, val_str, val_num, val_bool, changed, val_quality',
-    }
-    database = object.__new__(Database)
-    database._db = connection
-    database._item_store = ItemStore(connection, tables)
-    database._log_store = LogStore(connection, tables)
-    database._item_id_cache = {}
-    database._db_initialized = True
-    database._shortname = 'database'
-    database._configname = 'database_timescale'
-    database.alive = True
-    with connection.transaction() as cur:
-        item_id = database.insertItem(item.property.path, cur=cur)
-    item(88)
-    item.add_method_trigger(database.update_item)
-    plugin._set_sh(
-        SimpleNamespace(
-            plugins=SimpleNamespace(return_plugin=lambda name: database if name == database.get_configname() else None)
-        )
-    )
-    monkeypatch.setattr(cherrypy.request, 'method', 'POST')
-    monkeypatch.setattr(cherrypy.request, 'headers', {'X-Garmin-History': '1'})
+@pytest.mark.parametrize('totals', [{'totalDistance': 0, 'totalCalories': 456, 'totalSteps': 789}, {}])
+def test_lifetime_endpoint_returns_available_values(totals):
     webif = object.__new__(WebInterface)
-    webif.plugin = plugin
-    webif.logger = logging.getLogger(__name__)
-    snapshot = int(datetime(2026, 12, 28, 23, 59, 59, tzinfo=clock.tzinfo()).timestamp() * 1000)
-    yield SimpleNamespace(webif=webif, database=database, item=item, item_id=item_id, snapshot=snapshot)
-    connection.close()
+    webif.plugin = SimpleNamespace(_get_lifetime_totals=Mock(return_value=totals))
+
+    assert webif.get_lifetime_totals() == totals
+    assert cherrypy.response.headers['Cache-Control'] == 'no-store'
 
 
-@pytest.mark.parametrize('configuration', ['', 'database_timescale'])
-def test_history_update_changes_only_closed_log_not_current_items(history_webif, configuration):
-    h = history_webif
-    h.webif.plugin._database_plugin = configuration
-    h.item(88)
-    h.database.insertLog(h.item_id, h.snapshot + 123, duration=86400000, val=1, it='num')
-    h.database.insertLog(h.item_id, h.snapshot + 86400123, duration=None, val=88, it='num')
-    h.database.updateItem(h.item_id, h.snapshot + 86400123, val=88, it='num')
+def test_lifetime_endpoint_reports_request_failure():
+    webif = object.__new__(WebInterface)
+    webif.plugin = SimpleNamespace(_get_lifetime_totals=Mock(return_value=None))
 
-    result = h.webif.update_history('2026-12-28')
-
-    assert result['results'] == [{'item': h.item.property.path, 'status': 'updated', 'value': 321}]
-    h.webif.plugin.get_stats.assert_called_once_with('2026-12-28')
-    row = h.database.readLog(h.item_id, h.snapshot + 123)[0]
-    assert row[2] == 86400000
-    assert row[4] == 321
-    assert h.database.readItem(h.item_id)[4] == 88
-    assert h.item() == 88
-    assert h.webif.plugin._items == {}
-
-
-@pytest.mark.parametrize('problem', ['missing-callback', 'inactive', 'multiple-callbacks', 'wrong-explicit-name'])
-def test_history_database_resolution_rejects_invalid_owners_before_fetching(history_webif, problem):
-    h = history_webif
-    if problem == 'missing-callback':
-        h.item.remove_method_trigger(h.database.update_item)
-    elif problem == 'inactive':
-        h.database.alive = False
-    elif problem == 'wrong-explicit-name':
-        h.webif.plugin._database_plugin = 'database'
-    else:
-        other = object.__new__(Database)
-        other._configname = 'other_database'
-        other.alive = True
-        h.item.add_method_trigger(other.update_item)
     with pytest.raises(cherrypy.HTTPError) as exc:
-        h.webif.update_history('2026-12-28')
-    assert exc.value.status == (400 if problem == 'multiple-callbacks' else 503)
-    h.webif.plugin.get_stats.assert_not_called()
-    assert h.database.readLogs(h.item_id) == []
-
-
-def test_history_items_using_different_databases_are_rejected_before_fetching(history_webif):
-    h = history_webif
-    second = MockSmartHome().items.create_item(
-        'garmin_test_other_history', {'type': 'num', 'garmin_history': 'total_steps', 'database': 'init'}, persist=False
-    )
-    other = object.__new__(Database)
-    other._configname = 'other_database'
-    other.alive = True
-    second.add_method_trigger(other.update_item)
-    h.webif.plugin.parse_item(second)
-    with pytest.raises(cherrypy.HTTPError) as exc:
-        h.webif.update_history('2026-12-28')
-    assert exc.value.status == 400
-    assert 'same database plugin' in str(exc.value)
-    h.webif.plugin.get_stats.assert_not_called()
-    assert h.database.readLogs(h.item_id) == []
-
-
-def test_history_detects_instance_specific_database_from_item(history_webif):
-    h = history_webif
-    h.item.conf.pop('database')
-    h.item.conf['database@timescale'] = 'init'
-    h.database._set_instance_name('timescale')
-    h.database.insertLog(h.item_id, h.snapshot, duration=86400000, val=1, it='num')
-    h.database.insertLog(h.item_id, h.snapshot + 86400000, duration=None, val=88, it='num')
-
-    assert h.webif.update_history('2026-12-28')['results'][0]['status'] == 'updated'
-    assert h.database.readLog(h.item_id, h.snapshot)[0][4] == 321
-
-
-@pytest.mark.parametrize('selected', ['2026-12-28', '2026-03-29', '2026-10-25'])
-def test_history_inserts_missing_local_snapshot_and_preserves_neighbours(history_webif, selected):
-    h = history_webif
-    end_day = datetime.fromisoformat(selected).date()
-    snapshot = int(
-        datetime(
-            end_day.year, end_day.month, end_day.day, 23, 59, 59, tzinfo=h.webif.plugin.shtime.tzinfo()
-        ).timestamp()
-        * 1000
-    )
-    previous, following = snapshot - 172800000, snapshot + 86400000
-    h.database.insertLog(h.item_id, previous, duration=following - previous, val=5, it='num', quality=2)
-    h.database.insertLog(h.item_id, following, duration=None, val=88, it='num')
-
-    assert h.webif.update_history(selected)['results'][0]['status'] == 'inserted'
-
-    rows = sorted(h.database.readLogs(h.item_id))
-    assert [row[0] for row in rows] == [previous, snapshot, following]
-    assert [(row[2], row[4], row[7]) for row in rows] == [
-        (snapshot - previous, 5, 2),
-        (following - snapshot, 321, 0),
-        (None, 88, 0),
-    ]
-    assert datetime.fromtimestamp(rows[1][0] / 1000, h.webif.plugin.shtime.tzinfo()).strftime('%H:%M:%S') == '23:59:59'
-    assert h.webif.update_history(selected)['results'][0]['status'] == 'updated'
-    assert len(h.database.readLogs(h.item_id)) == 3
-
-
-@pytest.mark.parametrize('duration', [None, 86400000])
-def test_history_rejects_latest_snapshot_even_if_closed(history_webif, duration):
-    h = history_webif
-    h.database.insertLog(h.item_id, h.snapshot, duration=duration, val=1, it='num')
-    assert h.webif.update_history('2026-12-28')['results'][0]['reason'] == 'open-snapshot'
-    assert h.database.readLog(h.item_id, h.snapshot)[0][4] == 1
-
-
-@pytest.mark.parametrize('missing', ['previous', 'following', 'closed-previous'])
-def test_history_does_not_insert_without_safe_neighbours(history_webif, missing):
-    h = history_webif
-    if missing != 'previous':
-        h.database.insertLog(
-            h.item_id,
-            h.snapshot - 86400000,
-            duration=None if missing == 'closed-previous' else 172800000,
-            val=1,
-            it='num',
-        )
-    if missing != 'following':
-        h.database.insertLog(h.item_id, h.snapshot + 86400000, duration=None, val=88, it='num')
-    before = h.database.readLogs(h.item_id)
-    assert h.webif.update_history('2026-12-28')['results'][0]['reason'] == 'missing-neighbours'
-    assert h.database.readLogs(h.item_id) == before
-
-
-def test_history_ambiguous_snapshots_are_not_modified(history_webif):
-    h = history_webif
-    for offset in (0, 500, 86400000):
-        h.database.insertLog(h.item_id, h.snapshot + offset, duration=86400000, val=1, it='num')
-    before = h.database.readLogs(h.item_id)
-    assert h.webif.update_history('2026-12-28')['results'][0]['reason'] == 'multiple-snapshots'
-    assert h.database.readLogs(h.item_id) == before
-
-
-@pytest.mark.parametrize('stats', [None, {'calendarDate': '2026-12-29', 'totalSteps': 999}])
-def test_history_failed_garmin_request_preserves_database(history_webif, stats):
-    h = history_webif
-    h.webif.plugin.get_stats.return_value = stats
-    h.database.insertLog(h.item_id, h.snapshot, duration=86400000, val=1, it='num')
-    with pytest.raises(cherrypy.HTTPError) as exc:
-        h.webif.update_history('2026-12-28')
+        webif.get_lifetime_totals()
     assert exc.value.status == 502
-    assert h.database.readLog(h.item_id, h.snapshot)[0][4] == 1
 
 
-@pytest.mark.parametrize('value', [None, True, float('nan'), '321', -1])
-def test_history_missing_values_do_not_overwrite_existing_data(history_webif, value):
-    h = history_webif
-    h.webif.plugin.get_stats.return_value = {'totalSteps': value}
-    h.database.insertLog(h.item_id, h.snapshot, duration=86400000, val=1, it='num')
-    h.database.insertLog(h.item_id, h.snapshot + 86400000, duration=None, val=88, it='num')
-    assert h.webif.update_history('2026-12-28')['results'][0]['reason'] == 'missing-value'
-    assert h.database.readLog(h.item_id, h.snapshot)[0][4] == 1
+def test_lifetime_activity_endpoint_returns_grouped_data():
+    stats = {'running': {'distance': {'sum': 100, 'avg': 10}}}
+    webif = object.__new__(WebInterface)
+    webif.plugin = SimpleNamespace(_get_lifetime_activity_stats=Mock(return_value=stats))
 
+    assert webif.get_lifetime_activity_stats() == stats
+    webif.plugin._get_lifetime_activity_stats.assert_called_once_with(grouped=True)
+    assert cherrypy.response.headers['Cache-Control'] == 'no-store'
 
-@pytest.mark.parametrize(('problem', 'reason'), [('disabled', 'wrong-database'), ('missing', 'missing-item')])
-def test_history_skips_disabled_or_missing_database_items(history_webif, problem, reason):
-    h = history_webif
-    if problem == 'disabled':
-        h.item.conf['database'] = 'no'
-    else:
-        h.database.deleteItem(h.item_id)
-
-    result = h.webif.update_history('2026-12-28')
-
-    assert result['results'] == [{'item': h.item.property.path, 'status': 'skipped', 'reason': reason}]
-    assert h.database.readLogs(h.item_id) == []
-
-
-def test_history_insert_failure_rolls_back_shortened_predecessor(history_webif):
-    h = history_webif
-    previous, following = h.snapshot - 86400000, h.snapshot + 86400000
-    h.database.insertLog(h.item_id, previous, duration=172800000, val=1, it='num')
-    h.database.insertLog(h.item_id, following, duration=None, val=88, it='num')
-    with h.database.db().transaction() as cur:
-        h.database.db().execute(
-            'CREATE TRIGGER fail_insert BEFORE INSERT ON log BEGIN SELECT RAISE(ABORT, "test failure"); END', cur=cur
-        )
-    with pytest.raises(sqlite3.IntegrityError, match='test failure'):
-        h.webif.update_history('2026-12-28')
-    assert h.database.readLog(h.item_id, previous)[0][2] == 172800000
-    assert len(h.database.readLogs(h.item_id)) == 2
-
-
-def test_history_failure_rolls_back_earlier_item_updates(history_webif):
-    h = history_webif
-    second = MockSmartHome().items.create_item(
-        'garmin_test_second_history',
-        {'type': 'num', 'garmin_history': 'total_steps', 'database': 'init'},
-        persist=False,
-    )
-    second.add_method_trigger(h.database.update_item)
-    h.webif.plugin.parse_item(second)
-    with h.database.db().transaction() as cur:
-        second_id = h.database.insertItem(second.property.path, cur=cur)
-    h.database.insertLog(h.item_id, h.snapshot, duration=86400000, val=1, it='num')
-    h.database.insertLog(h.item_id, h.snapshot + 86400000, duration=None, val=88, it='num')
-    h.database.insertLog(second_id, h.snapshot - 86400000, duration=172800000, val=2, it='num')
-    h.database.insertLog(second_id, h.snapshot + 86400000, duration=None, val=88, it='num')
-    with h.database.db().transaction() as cur:
-        h.database.db().execute(
-            f'CREATE TRIGGER fail_second BEFORE INSERT ON log WHEN NEW.item_id = {second_id} '
-            'BEGIN SELECT RAISE(ABORT, "test failure"); END',
-            cur=cur,
-        )
-
-    with pytest.raises(sqlite3.IntegrityError, match='test failure'):
-        h.webif.update_history('2026-12-28')
-
-    assert h.database.readLog(h.item_id, h.snapshot)[0][4] == 1
-    assert h.database.readLog(second_id, h.snapshot - 86400000)[0][2] == 172800000
-    assert len(h.database.readLogs(second_id)) == 2
-
-
-@pytest.mark.parametrize(
-    ('method', 'headers', 'date', 'status'),
-    [
-        ('GET', {}, '2026-12-28', 405),
-        ('POST', {}, '2026-12-28', 403),
-        ('POST', {'X-Garmin-History': '1'}, 'invalid', 400),
-        ('POST', {'X-Garmin-History': '1'}, '2026-12-30', 400),
-    ],
-)
-def test_history_rejects_invalid_requests_before_garmin(history_webif, monkeypatch, method, headers, date, status):
-    monkeypatch.setattr(cherrypy.request, 'method', method)
-    monkeypatch.setattr(cherrypy.request, 'headers', headers)
+    webif.plugin._get_lifetime_activity_stats.return_value = None
     with pytest.raises(cherrypy.HTTPError) as exc:
-        history_webif.webif.update_history(date)
-    assert exc.value.status == status
-    history_webif.webif.plugin.get_stats.assert_not_called()
+        webif.get_lifetime_activity_stats()
+    assert exc.value.status == 502

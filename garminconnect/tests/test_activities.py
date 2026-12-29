@@ -12,14 +12,13 @@ class TestGarminConnectContract(base.BasePluginContractTest, with_yaml.YamlPlugi
     """Validate the Garmin plugin's lifecycle, item registry, and metadata contracts."""
 
     PLUGIN_CLASS = GarminConnect
-    PLUGIN_INIT_PARAMS = {
-        'email': 'test@example.com',
-        'password': 'test',
-        'is_cn': False,
-        'cycle': 3600,
-        'database_plugin': 'database',
-    }
-    ITEM_ATTR_SETS = [{'garmin': 'total_steps'}, {'garmin': 'activities'}]
+    PLUGIN_INIT_PARAMS = {'email': 'test@example.com', 'password': 'test', 'is_cn': False, 'cycle': 3600}
+    ITEM_ATTR_SETS = [
+        {'garmin': 'total_steps'},
+        {'garmin': 'activities'},
+        {'garmin': 'lifetime_steps'},
+        {'garmin': 'lifetime_activity_distance_sum'},
+    ]
 
 
 class _Shtime:

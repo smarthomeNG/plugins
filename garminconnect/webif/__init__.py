@@ -26,8 +26,8 @@
 import logging
 import math
 from collections.abc import Iterable
-from datetime import date as Date, datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Any
+from datetime import datetime, timezone
+from typing import Any
 
 import cherrypy
 from garminconnect import (
@@ -37,10 +37,6 @@ from garminconnect import (
 )
 
 from lib.model.smartplugin import SmartPluginWebIf
-
-if TYPE_CHECKING:
-    from lib.item import Item
-    from plugins.database import Database
 
 INVALID_DATE = 'Invalid date'
 
@@ -107,167 +103,23 @@ class WebInterface(SmartPluginWebIf):
 
     @cherrypy.expose
     @cherrypy.tools.json_out()
-    def update_history(self, date: str) -> dict:
-        """Refresh mapped, completed database snapshots for a past date.
-
-        :param date: Historical date in YYYY-MM-DD format.
-        :return: Per-item update, insertion, or skip results.
-        """
-        if cherrypy.request.method != 'POST':
-            raise cherrypy.HTTPError(405, 'POST required')
-        if cherrypy.request.headers.get('X-Garmin-History') != '1':
-            raise cherrypy.HTTPError(403, 'History update header required')
-        try:
-            selected = datetime.strptime(date, '%Y-%m-%d').date()
-        except (TypeError, ValueError) as err:
-            raise cherrypy.HTTPError(400, INVALID_DATE) from err
-        if selected >= self.plugin.shtime.now().date():
-            raise cherrypy.HTTPError(400, 'Only past dates may be updated')
-        items = [item for item in self.plugin.get_item_list() if self.plugin.has_iattr(item.conf, 'garmin_history')]
-        if not items:
-            raise cherrypy.HTTPError(400, 'No Garmin history items configured')
-        database = self._history_database(items)
-        stats = self.plugin.get_stats(selected.isoformat())
-        if not isinstance(stats, dict) or not stats:
-            raise cherrypy.HTTPError(502, 'Garmin daily statistics unavailable')
-        if stats.get('calendarDate') not in (None, selected.isoformat()):
-            raise cherrypy.HTTPError(502, 'Garmin returned statistics for a different date')
-        results = self._write_history(database, items, stats, selected)
-        for result in results:
-            self.logger.info('Garmin history %s: %s', date, result)
+    def get_lifetime_totals(self):
+        """Return lifetime totals independently of the selected date."""
+        totals = self.plugin._get_lifetime_totals()
+        if totals is None:
+            raise cherrypy.HTTPError(502, 'Garmin lifetime totals unavailable')
         cherrypy.response.headers['Cache-Control'] = 'no-store'
-        return {'date': date, 'results': results}
+        return totals
 
-    def _history_database(self, items: list['Item']) -> 'Database':
-        from plugins.database import Database
-
-        configured = self.plugin._database_plugin
-        explicit = self.plugin.get_sh().plugins.return_plugin(configured) if configured else None
-        if configured and not isinstance(explicit, Database):
-            raise cherrypy.HTTPError(503, f'Database plugin "{configured}" not found')
-        database = None
-        for item in items:
-            owner = self._history_database_owner(item, explicit)
-            if database is not None and owner is not database:
-                raise cherrypy.HTTPError(400, 'Garmin history items must use the same database plugin')
-            database = owner
-        if database is None:
-            raise cherrypy.HTTPError(400, 'No Garmin history items configured')
-        return database
-
-    def _history_database_owner(self, item: 'Item', explicit: 'Database | None') -> 'Database':
-        from plugins.database import Database
-
-        owners = set()
-        for callback in item.get_method_triggers():
-            owner = getattr(callback, '__self__', None)
-            if isinstance(owner, Database) and (explicit is None or owner is explicit):
-                owners.add(owner)
-        if not owners:
-            raise cherrypy.HTTPError(503, f'No database callback registered for item "{item.property.path}"')
-        if len(owners) != 1:
-            raise cherrypy.HTTPError(400, f'Multiple database plugins handle item "{item.property.path}"')
-        owner = owners.pop()
-        if not owner.alive:
-            raise cherrypy.HTTPError(503, f'Database plugin "{owner.get_configname()}" is not active')
-        return owner
-
-    def _write_history(self, database: 'Database', items: list['Item'], stats: dict, selected: Date) -> list[dict]:
-        from plugins.database.constants import COL_ITEM_ID
-
-        tz = self.plugin.shtime.tzinfo()
-        end = datetime.combine(selected + timedelta(days=1), datetime.min.time(), tzinfo=tz)
-        snapshot = int(end.timestamp() * 1000) - 1000
-        end_ms = int(end.timestamp() * 1000)
-        changed = int(self.plugin.shtime.now().timestamp() * 1000)
-        results = []
-        connection = database.db()
-        if connection.verify(2) == 0:
-            raise cherrypy.HTTPError(503, 'Database connection unavailable')
-        with connection.transaction() as cur:
-            for item in items:
-                field = self.plugin.get_iattr_value(item.conf, 'garmin_history')
-                value = (
-                    self.plugin._moderately_active_seconds(stats)
-                    if field == 'moderately_active_seconds'
-                    else next(
-                        (stats[key] for key in self.plugin.DAILY_FIELDS[field] if stats.get(key) is not None), None
-                    )
-                )
-                result = {'item': item.property.path, 'status': 'skipped'}
-                results.append(result)
-                if (
-                    isinstance(value, bool)
-                    or not isinstance(value, (int, float))
-                    or not math.isfinite(value)
-                    or value < 0
-                ):
-                    result['reason'] = 'missing-value'
-                    continue
-                if not database.has_iattr(item.conf, 'database') or str(
-                    database.get_iattr_value(item.conf, 'database')
-                ).lower() in ('no', 'false'):
-                    result['reason'] = 'wrong-database'
-                    continue
-                stored_item = database.readItem(item.property.path, cur=cur)
-                if stored_item is None:
-                    result['reason'] = 'missing-item'
-                    continue
-                status = self._write_history_snapshot(
-                    database, stored_item[COL_ITEM_ID], snapshot, end_ms, changed, value, cur
-                )
-                if status in ('updated', 'inserted'):
-                    result['status'] = status
-                    result['value'] = value
-                else:
-                    result['reason'] = status
-        return results
-
-    def _write_history_snapshot(
-        self, database: 'Database', item_id: int, snapshot: int, end_ms: int, changed: int, value: int | float, cur: Any
-    ) -> str:
-        from plugins.database.constants import COL_LOG_DURATION, COL_LOG_TIME, COL_LOG_VAL_NUM, COL_LOG_VAL_QUALITY
-
-        rows = database.readLogs(item_id, time_start=snapshot - 1, time_end=end_ms, cur=cur)
-        if len(rows) > 1:
-            return 'multiple-snapshots'
-        if rows:
-            row = rows[0]
-            latest = database.readLatestLog(item_id, cur=cur)
-            if row[COL_LOG_DURATION] is None or latest == row[COL_LOG_TIME]:
-                return 'open-snapshot'
-            database.updateLog(
-                item_id,
-                row[COL_LOG_TIME],
-                duration=row[COL_LOG_DURATION],
-                val=value,
-                it='num',
-                changed=changed,
-                cur=cur,
-            )
-            return 'updated'
-
-        previous_time = database.readLatestLog(item_id, time=snapshot, cur=cur)
-        previous = database.readLog(item_id, previous_time, cur=cur) if previous_time is not None else []
-        following = database.readLogs(item_id, time_start=snapshot, cur=cur)
-        if len(previous) != 1 or previous[0][COL_LOG_DURATION] is None or not following:
-            return 'missing-neighbours'
-        next_time = min(row[COL_LOG_TIME] for row in following)
-        row = previous[0]
-        database.updateLog(
-            item_id,
-            row[COL_LOG_TIME],
-            duration=min(row[COL_LOG_DURATION], snapshot - row[COL_LOG_TIME]),
-            val=row[COL_LOG_VAL_NUM],
-            it='num',
-            changed=changed,
-            cur=cur,
-            quality=row[COL_LOG_VAL_QUALITY],
-        )
-        database.insertLog(
-            item_id, snapshot, duration=next_time - snapshot, val=value, it='num', changed=changed, cur=cur
-        )
-        return 'inserted'
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def get_lifetime_activity_stats(self):
+        """Return lifetime activity aggregates grouped by activity type."""
+        stats = self.plugin._get_lifetime_activity_stats(grouped=True)
+        if stats is None:
+            raise cherrypy.HTTPError(502, 'Garmin lifetime activity statistics unavailable')
+        cherrypy.response.headers['Cache-Control'] = 'no-store'
+        return stats
 
     @cherrypy.expose
     @cherrypy.tools.json_out()

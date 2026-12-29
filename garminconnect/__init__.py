@@ -23,6 +23,7 @@
 #
 #########################################################################
 
+import math
 import threading
 from garminconnect import (
     Garmin,
@@ -58,6 +59,29 @@ class GarminConnect(SmartPlugin):
         'min_heart_rate': ('minHeartRate',),
         'max_heart_rate': ('maxHeartRate',),
     }
+    LIFETIME_FIELDS = {
+        'lifetime_distance_meters': 'totalDistance',
+        'lifetime_kilocalories': 'totalCalories',
+        'lifetime_steps': 'totalSteps',
+        'lifetime_active_days': 'totalActiveDays',
+    }
+    ACTIVITY_METRICS = {
+        'distance': 100,
+        'duration': 1000,
+        'calories': 1,
+        'elevationGain': 100,
+        'movingDuration': 1000,
+        'avgHr': 1,
+    }
+    ACTIVITY_FIELDS = {
+        f'lifetime_activity_{metric}_{operation}': (metric, operation)
+        for metric in ACTIVITY_METRICS
+        for operation in (('avg',) if metric == 'avgHr' else ('sum', 'avg'))
+    }
+    ACTIVITY_COUNT_FIELDS = {
+        f'lifetime_activity_{activity}_count': activity
+        for activity in ('cycling', 'running', 'hiking', 'walking', 'swimming')
+    }
 
     def __init__(self, sh, *args, **kwargs):
         # Call init code of parent class (SmartPlugin or MqttPlugin)
@@ -68,7 +92,6 @@ class GarminConnect(SmartPlugin):
         self._password = self.get_parameter_value('password')
         self._is_cn = self.get_parameter_value('is_cn')
         self._cycle = self.get_parameter_value('cycle')
-        self._database_plugin = self.get_parameter_value('database_plugin')
         self._api_lock = threading.RLock()
         self._api = None
         self._items = {}
@@ -79,8 +102,14 @@ class GarminConnect(SmartPlugin):
         self.alive = True
         self.scheduler_add('garmin_daily', self._update_daily_items, cycle=self._cycle, prio=5)
         self.scheduler_add('garmin_activities', self._update_activity_items, cycle=self._cycle, prio=5)
+        self.scheduler_add('garmin_lifetime', self._update_lifetime_items, cycle=self._cycle, prio=5)
+        self.scheduler_add(
+            'garmin_lifetime_activities', self._update_lifetime_activity_items, cycle=self._cycle, prio=5
+        )
         self._update_daily_items()
         self._update_activity_items()
+        self._update_lifetime_items()
+        self._update_lifetime_activity_items()
 
     def stop(self):
         """
@@ -88,24 +117,24 @@ class GarminConnect(SmartPlugin):
         """
         self.scheduler_remove('garmin_daily')
         self.scheduler_remove('garmin_activities')
+        self.scheduler_remove('garmin_lifetime')
+        self.scheduler_remove('garmin_lifetime_activities')
         self.alive = False
 
     def parse_item(self, item):
-        """Register current-day items and separate historical snapshot mappings."""
-        if self.has_iattr(item.conf, 'garmin_history'):
-            field = self.get_iattr_value(item.conf, 'garmin_history')
-            if field not in self.DAILY_FIELDS or item.property.type != 'num' or self.has_iattr(item.conf, 'garmin'):
-                self.logger.error('Invalid Garmin history mapping for item %s', item)
-                return None
-            self.add_item(item, mapping=field)
-            return None
+        """Register current-day and lifetime item mappings."""
         if self.has_iattr(item.conf, 'garmin'):
             field = self.get_iattr_value(item.conf, 'garmin')
             if field == 'activities':
                 self.add_item(item, mapping=field)
                 self._items.setdefault(field, []).append(item)
                 return self.update_item
-            if field not in self.DAILY_FIELDS:
+            if (
+                field not in self.DAILY_FIELDS
+                and field not in self.LIFETIME_FIELDS
+                and field not in self.ACTIVITY_FIELDS
+                and field not in self.ACTIVITY_COUNT_FIELDS
+            ):
                 self.logger.error('Invalid Garmin item field "%s" for item %s', field, item)
                 return None
             self.add_item(item, mapping=field)
@@ -121,10 +150,18 @@ class GarminConnect(SmartPlugin):
             return
 
         if self.has_iattr(item.conf, 'garmin'):
-            self._update_daily_items()
+            if self.get_iattr_value(item.conf, 'garmin') in self.LIFETIME_FIELDS:
+                self._update_lifetime_items()
+            elif (
+                self.get_iattr_value(item.conf, 'garmin') in self.ACTIVITY_FIELDS
+                or self.get_iattr_value(item.conf, 'garmin') in self.ACTIVITY_COUNT_FIELDS
+            ):
+                self._update_lifetime_activity_items()
+            else:
+                self._update_daily_items()
 
     def _update_daily_items(self):
-        if not self.alive or not self._items:
+        if not self.alive or not any(field in self.DAILY_FIELDS for field in self._items):
             return
 
         today = self._get_date(None).strftime('%Y-%m-%d')
@@ -134,7 +171,7 @@ class GarminConnect(SmartPlugin):
             return
 
         for field, items in self._items.items():
-            if field == 'activities':
+            if field not in self.DAILY_FIELDS:
                 continue
             if field == 'moderately_active_seconds':
                 value = self._moderately_active_seconds(stats)
@@ -171,6 +208,127 @@ class GarminConnect(SmartPlugin):
 
         for item in activity_items:
             item(stats, self.get_fullname())
+
+    def _update_lifetime_items(self):
+        if not self.alive or not any(field in self.LIFETIME_FIELDS for field in self._items):
+            return
+
+        totals = self._get_lifetime_totals()
+        if totals is None:
+            return
+        for field, key in self.LIFETIME_FIELDS.items():
+            if key in totals:
+                for item in self._items.get(field, []):
+                    item(totals[key], self.get_fullname())
+
+    def _update_lifetime_activity_items(self):
+        if not self.alive or not any(
+            field in self.ACTIVITY_FIELDS or field in self.ACTIVITY_COUNT_FIELDS for field in self._items
+        ):
+            return
+        stats = self._get_lifetime_activity_stats(grouped=False)
+        if stats is not None and 'all' not in stats:
+            self.logger.warning('No Garmin lifetime activity statistics available for overall items')
+        if stats is not None and 'all' in stats:
+            overall = stats['all']
+            for field, (metric, operation) in self.ACTIVITY_FIELDS.items():
+                value = overall.get(metric, {}).get(operation)
+                if value is not None:
+                    for item in self._items.get(field, []):
+                        item(value, self.get_fullname())
+
+        if not any(field in self.ACTIVITY_COUNT_FIELDS for field in self._items):
+            return
+        grouped = self._get_lifetime_activity_stats(grouped=True)
+        if grouped is None:
+            return
+        total = (stats or {}).get('all', {}).get('duration', {}).get('count')
+        counts = [metrics.get('duration', {}).get('count') for metrics in grouped.values()]
+        complete = total is not None and bool(grouped) and all(count is not None for count in counts)
+        if complete:
+            complete = sum(count for count in counts if count is not None) == total
+        for field, activity in self.ACTIVITY_COUNT_FIELDS.items():
+            if field not in self._items:
+                continue
+            count = grouped.get(activity, {}).get('duration', {}).get('count')
+            if count is None and activity not in grouped and complete:
+                count = 0
+            if count is None:
+                self.logger.warning('Missing Garmin lifetime activity count: %s', activity)
+                continue
+            for item in self._items[field]:
+                item(count, self.get_fullname())
+
+    def _get_lifetime_activity_stats(self, grouped: bool) -> dict | None:
+        """Return available activity aggregates, grouped by activity type when requested."""
+        with self._api_lock:
+            api = self.login()
+            if api is None:
+                return None
+            try:
+                response = api.connectapi(
+                    '/fitnessstats-service/activity',
+                    params={
+                        'startDate': '1970-01-01',
+                        'endDate': self._get_date(None).strftime('%Y-%m-%d'),
+                        'aggregation': 'lifetime',
+                        'groupByParentActivityType': str(grouped).lower(),
+                        'metric': list(self.ACTIVITY_METRICS),
+                    },
+                )
+            except (
+                GarminConnectAuthenticationError,
+                GarminConnectConnectionError,
+                GarminConnectTooManyRequestsError,
+            ) as err:
+                if isinstance(err, GarminConnectAuthenticationError):
+                    self._api = None
+                self.logger.error('Error retrieving Garmin lifetime activity statistics: %s', err)
+                return None
+        if not isinstance(response, list) or len(response) > 1:
+            self.logger.error('Invalid Garmin lifetime activity statistics response')
+            return None
+        if not response:
+            return {}
+        entry = response[0]
+        if not isinstance(entry, dict) or not isinstance(entry.get('stats'), dict):
+            self.logger.error('Invalid Garmin lifetime activity statistics response')
+            return None
+        result = {}
+        for group, metrics in entry['stats'].items():
+            if not isinstance(group, str) or not isinstance(metrics, dict):
+                self.logger.warning('Invalid Garmin lifetime activity statistics group')
+                if grouped:
+                    return None
+                continue
+            values = {}
+            for metric, scale in self.ACTIVITY_METRICS.items():
+                aggregate = metrics.get(metric)
+                if not isinstance(aggregate, dict):
+                    if aggregate is not None:
+                        self.logger.warning('Invalid Garmin activity aggregate: %s (%s)', metric, group)
+                    continue
+                valid = {}
+                for operation in ('sum', 'avg'):
+                    value = aggregate.get(operation)
+                    if (
+                        isinstance(value, (int, float))
+                        and not isinstance(value, bool)
+                        and math.isfinite(value)
+                        and value >= 0
+                    ):
+                        valid[operation] = value / scale
+                    elif value is not None:
+                        self.logger.warning('Invalid Garmin activity value: %s.%s (%s)', metric, operation, group)
+                count = aggregate.get('count')
+                if isinstance(count, int) and not isinstance(count, bool) and count >= 0:
+                    valid['count'] = count
+                elif count is not None:
+                    self.logger.warning('Invalid Garmin activity value: %s.count (%s)', metric, group)
+                if valid:
+                    values[metric] = valid
+            result[group] = values
+        return result
 
     def login(self):
         """Return an authenticated Garmin client, or None if authentication fails."""
@@ -209,6 +367,35 @@ class GarminConnect(SmartPlugin):
                     self._api = None
                 self.logger.error('Error retrieving Garmin daily statistics: %s', err)
                 return None
+
+    def _get_lifetime_totals(self) -> dict[str, int | float] | None:
+        """Return available lifetime totals, or None on request failure."""
+        with self._api_lock:
+            api = self.login()
+            if api is None:
+                return None
+            try:
+                totals = api.get_lifetime_totals()
+            except (
+                GarminConnectAuthenticationError,
+                GarminConnectConnectionError,
+                GarminConnectTooManyRequestsError,
+            ) as err:
+                if isinstance(err, GarminConnectAuthenticationError):
+                    self._api = None
+                self.logger.error('Error retrieving Garmin lifetime totals: %s', err)
+                return None
+        if not isinstance(totals, dict):
+            self.logger.error('Invalid Garmin lifetime totals response')
+            return None
+        result = {}
+        for key in self.LIFETIME_FIELDS.values():
+            value = totals.get(key)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+                self.logger.warning('Missing or invalid Garmin lifetime value: %s', key)
+                continue
+            result[key] = value
+        return result
 
     def get_heart_rates(self, date_str=None):
         date = self._get_date(date_str)

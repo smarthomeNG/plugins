@@ -1,19 +1,16 @@
 plugin_translations:
-    'Gespeicherten Tag aktualisieren': {'de': '=', 'en': 'Update stored day', 'fr': 'Actualiser le jour enregistré'}
-    'Nur abgeschlossene Schnappschüsse. Aktuelle Items bleiben unverändert.': {'de': '=', 'en': 'Completed snapshots only. Current items remain unchanged.', 'fr': 'Instantanés terminés uniquement. Les éléments actuels restent inchangés.'}
-    'Gespeicherte Tageswerte mit frischen Garmin-Daten überschreiben? Fehlende Schnappschüsse werden nur zwischen vorhandenen Einträgen ergänzt.': {'de': '=', 'en': 'Overwrite stored daily values with fresh Garmin data? Missing snapshots are inserted only between existing entries.', 'fr': 'Remplacer les valeurs enregistrées par de nouvelles données Garmin ? Les instantanés manquants sont ajoutés uniquement entre des entrées existantes.'}
-    'Aktualisiert': {'de': '=', 'en': 'Updated', 'fr': 'Actualisé'}
-    'Ergänzt': {'de': '=', 'en': 'Inserted', 'fr': 'Ajouté'}
-    'Übersprungen': {'de': '=', 'en': 'Skipped', 'fr': 'Ignoré'}
-    'Garmin-Wert fehlt': {'de': '=', 'en': 'Garmin value unavailable', 'fr': 'Valeur Garmin indisponible'}
-    'Item gehört nicht zur konfigurierten Datenbank': {'de': '=', 'en': 'Item does not belong to the configured database', 'fr': "L'élément ne correspond pas à la base configurée"}
-    'Item fehlt in der Datenbank': {'de': '=', 'en': 'Item missing from database', 'fr': 'Élément absent de la base de données'}
-    'Mehrere Schnappschüsse in der letzten Sekunde': {'de': '=', 'en': 'Multiple snapshots in the final second', 'fr': 'Plusieurs instantanés dans la dernière seconde'}
-    'Neuester oder noch offener Schnappschuss': {'de': '=', 'en': 'Latest or still-open snapshot', 'fr': 'Instantané le plus récent ou encore ouvert'}
-    'Einfügen nicht möglich: Ein abgeschlossener früherer und ein späterer gespeicherter Datenbankeintrag werden benötigt.': {'de': '=', 'en': 'Cannot insert: A completed earlier database entry and a later stored entry are required.', 'fr': 'Ajout impossible : une entrée précédente terminée et une entrée ultérieure enregistrée sont nécessaires.'}
-    'Gespeicherter Tag konnte nicht aktualisiert werden': {'de': '=', 'en': 'Could not update stored day', 'fr': "Impossible d'actualiser le jour enregistré"}
     # Translations for the plugin specially for the web interface
     'Tagesüberblick':      {'de': '=', 'en': 'Daily Overview', 'fr': 'Aperçu quotidien'}
+    'Gesamtwerte':         {'de': '=', 'en': 'Lifetime totals', 'fr': 'Totaux cumulés'}
+    'Aktive Tage':         {'de': '=', 'en': 'Active days', 'fr': 'Jours actifs'}
+    'Aktivitäten gesamt':  {'de': '=', 'en': 'Lifetime activities', 'fr': 'Activités cumulées'}
+    'Aktivitätsart':       {'de': '=', 'en': 'Activity type', 'fr': "Type d'activité"}
+    'Kennzahl':            {'de': '=', 'en': 'Metric', 'fr': 'Mesure'}
+    'Summe':               {'de': '=', 'en': 'Total', 'fr': 'Total'}
+    'Durchschnitt':        {'de': '=', 'en': 'Average', 'fr': 'Moyenne'}
+    'Höhengewinn':         {'de': '=', 'en': 'Elevation gain', 'fr': 'Dénivelé positif'}
+    'Bewegungsdauer':      {'de': '=', 'en': 'Moving duration', 'fr': 'Durée en mouvement'}
+    'Durchschnittspuls':   {'de': '=', 'en': 'Average heart rate', 'fr': 'Fréquence cardiaque moyenne'}
     'Plugin-API':          {'de': '=', 'en': '=', 'fr': 'API du plugin'}
     'Rohdaten':            {'de': '=', 'en': 'Raw Data', 'fr': 'Données brutes'}
     'E-Mail':              {'de': '=', 'en': 'Email', 'fr': 'Adresse e-mail'}

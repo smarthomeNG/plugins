@@ -118,6 +118,18 @@
                     </tbody>
                 </table>
             </div>
+            <h5>{{ _('Gesamtwerte') }}</h5>
+            <output id="lifetime-status" class="d-block mb-3"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> {{ _('Daten werden geladen') }}</output>
+            <div class="table-responsive" style="width: 500px; max-width: 100%;">
+                <table class="table table-striped table-hover pluginList">
+                    <tbody>
+                        <tr><th scope="row" class="py-1">{{ _('Gesamtdistanz') }}</th><td id="lifetime-distance" class="py-1">-</td></tr>
+                        <tr><th scope="row" class="py-1">{{ _('Kilokalorien') }}</th><td id="lifetime-calories" class="py-1">-</td></tr>
+                        <tr><th scope="row" class="py-1">{{ _('Schritte') }}</th><td id="lifetime-steps" class="py-1">-</td></tr>
+                        <tr><th scope="row" class="py-1">{{ _('Aktive Tage') }}</th><td id="lifetime-active-days" class="py-1">-</td></tr>
+                    </tbody>
+                </table>
+            </div>
         </div>
         <div class="col-12 col-lg mb-3 mb-lg-0" style="min-width: 0;">
             <output id="heart-rate-status"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> {{ _('Daten werden geladen') }}</output>
@@ -127,12 +139,15 @@
         </div>
         <div class="col-12 col-lg-3">
             <div class="garmin-datepicker"></div>
-            {% if selected_date and selected_date < now.strftime('%Y-%m-%d') %}
-            <button id="update-history" type="button" class="btn btn-outline-primary mt-3">{{ _('Gespeicherten Tag aktualisieren') }}</button>
-            <p class="small mt-2">{{ _('Nur abgeschlossene Schnappschüsse. Aktuelle Items bleiben unverändert.') }}</p>
-            <output id="history-update-status" class="small" style="white-space: pre-wrap;"></output>
-            {% endif %}
         </div>
+    </div>
+    <h5 class="mt-3">{{ _('Aktivitäten gesamt') }}</h5>
+    <output id="lifetime-activity-status" class="d-block mb-3"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> {{ _('Daten werden geladen') }}</output>
+    <div class="table-responsive">
+        <table class="table table-striped table-hover">
+            <thead><tr><th scope="col">{{ _('Aktivitätsart') }}</th><th scope="col">{{ _('Anzahl') }}</th><th scope="col">{{ _('Kennzahl') }}</th><th scope="col">{{ _('Summe') }}</th><th scope="col">{{ _('Durchschnitt') }}</th></tr></thead>
+            <tbody id="lifetime-activity-body"></tbody>
+        </table>
     </div>
     <div class="row mt-3">
         {% for id, title in [('activity-time', 'Aktivitätszeiten'), ('energy', 'Energieverbrauch'), ('activity-comparison', 'Aktivitätsvergleich'), ('steps', 'Schritte im Tagesverlauf'), ('stress', 'Stress im Tagesverlauf'), ('body_battery', 'Body Battery')] %}
@@ -206,54 +221,6 @@
     });
 
     document.addEventListener('DOMContentLoaded', () => {
-    const historyButton = document.getElementById('update-history');
-    if (historyButton) {
-        historyButton.addEventListener('click', async () => {
-            if (!window.confirm({{ _('Gespeicherte Tageswerte mit frischen Garmin-Daten überschreiben? Fehlende Schnappschüsse werden nur zwischen vorhandenen Einträgen ergänzt.') | tojson }})) return;
-            const status = document.getElementById('history-update-status');
-            historyButton.disabled = true;
-            status.replaceChildren();
-            const spinner = document.createElement('span');
-            spinner.className = 'spinner-border spinner-border-sm';
-            spinner.setAttribute('aria-hidden', 'true');
-            status.append(spinner, ' ', {{ _('Daten werden geladen') | tojson }});
-            try {
-                const response = await fetch(new URL('update_history', window.location.href), {
-                    method: 'POST',
-                    headers: {'X-Garmin-History': '1'},
-                    body: new URLSearchParams({date: {{ selected_date | tojson }}}),
-                    cache: 'no-store'
-                });
-                if (!response.ok) {
-                    const errorPage = new DOMParser().parseFromString(await response.text(), 'text/html');
-                    const message = errorPage.querySelector('body > p');
-                    throw new Error('HTTP ' + response.status + (message ? ': ' + message.textContent.trim() : ''));
-                }
-                const data = await response.json();
-                const labels = {
-                    updated: {{ _('Aktualisiert') | tojson }},
-                    inserted: {{ _('Ergänzt') | tojson }},
-                    skipped: {{ _('Übersprungen') | tojson }}
-                };
-                const reasons = {
-                    'missing-value': {{ _('Garmin-Wert fehlt') | tojson }},
-                    'wrong-database': {{ _('Item gehört nicht zur konfigurierten Datenbank') | tojson }},
-                    'missing-item': {{ _('Item fehlt in der Datenbank') | tojson }},
-                    'multiple-snapshots': {{ _('Mehrere Schnappschüsse in der letzten Sekunde') | tojson }},
-                    'open-snapshot': {{ _('Neuester oder noch offener Schnappschuss') | tojson }},
-                    'missing-neighbours': {{ _('Einfügen nicht möglich: Ein abgeschlossener früherer und ein späterer gespeicherter Datenbankeintrag werden benötigt.') | tojson }}
-                };
-                status.textContent = data.results.map(result =>
-                    result.item + ': ' + labels[result.status] +
-                    (result.reason ? ' — ' + reasons[result.reason] : ' (' + result.value + ')')
-                ).join('\n');
-            } catch (error) {
-                status.textContent = {{ _('Gespeicherter Tag konnte nicht aktualisiert werden') | tojson }} + ' (' + error.message + ')';
-            } finally {
-                historyButton.disabled = false;
-            }
-        });
-    }
     $('.garmin-datepicker').datepicker({
         language: "{{ language }}",
         autoclose: true,
@@ -271,6 +238,65 @@
     {% if selected_date %}detailsUrl.searchParams.set('date', {{ selected_date | tojson }});{% endif %}
     const loadError = {{ _('Daten konnten nicht geladen werden') | tojson }};
     const noData = {{ _('Keine Daten verfügbar') | tojson }};
+    fetch(new URL('get_lifetime_totals', window.location.href), {credentials: 'same-origin'})
+        .then(response => {
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            return response.json();
+        })
+        .then(totals => {
+            const fields = [
+                ['totalDistance', 'lifetime-distance', ' m'],
+                ['totalCalories', 'lifetime-calories', ' kcal'],
+                ['totalSteps', 'lifetime-steps', ''],
+                ['totalActiveDays', 'lifetime-active-days', '']
+            ];
+            let available = false;
+            for (const [key, id, unit] of fields) {
+                if (typeof totals[key] === 'number' && Number.isFinite(totals[key])) {
+                    document.getElementById(id).textContent = totals[key] + unit;
+                    available = true;
+                }
+            }
+            document.getElementById('lifetime-status').textContent = available ? '' : noData;
+        })
+        .catch(error => {
+            console.error('Garmin lifetime totals request failed:', error);
+            document.getElementById('lifetime-status').textContent = loadError;
+        });
+    const activityMetrics = {
+        distance: [{{ _('Distanz') | tojson }}, 'm'],
+        duration: [{{ _('Dauer') | tojson }}, 's'],
+        calories: [{{ _('Kalorien') | tojson }}, 'kcal'],
+        elevationGain: [{{ _('Höhengewinn') | tojson }}, 'm'],
+        movingDuration: [{{ _('Bewegungsdauer') | tojson }}, 's'],
+        avgHr: [{{ _('Durchschnittspuls') | tojson }}, 'bpm']
+    };
+    fetch(new URL('get_lifetime_activity_stats', window.location.href), {credentials: 'same-origin'})
+        .then(response => {
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            return response.json();
+        })
+        .then(groups => {
+            const body = document.getElementById('lifetime-activity-body');
+            for (const [group, metrics] of Object.entries(groups)) {
+                for (const [metric, values] of Object.entries(metrics)) {
+                    if (!Object.prototype.hasOwnProperty.call(activityMetrics, metric)) continue;
+                    const row = body.insertRow();
+                    const [label, unit] = activityMetrics[metric];
+                    for (const [value, suffix] of [[group, ''], [metrics.duration?.count, ''], [label, ''], [metric === 'avgHr' ? null : values.sum, unit], [values.avg, unit]]) {
+                        const cell = row.insertCell();
+                        cell.textContent = typeof value === 'number' && Number.isFinite(value)
+                            ? value.toLocaleString(undefined, {maximumFractionDigits: 2}) + (suffix ? ' ' + suffix : '')
+                            : (typeof value === 'string' ? value : '-');
+                    }
+                }
+            }
+            document.getElementById('lifetime-activity-status').textContent = body.rows.length ? '' : noData;
+        })
+        .catch(error => {
+            console.error('Garmin lifetime activity statistics request failed:', error);
+            document.getElementById('lifetime-activity-status').textContent = loadError;
+        });
     function renderChart(id, type, labels, values, unit) {
         const status = document.getElementById(id + '-status');
         if (!values.some(value => typeof value === 'number' && Number.isFinite(value) && value >= 0)) {

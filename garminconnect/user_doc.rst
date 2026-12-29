@@ -30,10 +30,14 @@ Items
 =====
 
 Das Struct ``garminconnect.daily`` legt Items für die Daten des aktuellen
-Tages an::
+Tages an. Das optionale Struct ``garminconnect.lifetime`` ergänzt Garmin-
+Gesamtwerte::
 
     garmin_connect:
-        struct: garminconnect.daily
+        struct:
+            - garminconnect.daily
+            - garminconnect.lifetime
+            - garminconnect.lifetime_activities
 
 Alternativ können einzelne Items mit dem Attribut ``garmin`` definiert
 werden::
@@ -64,85 +68,36 @@ Liste ``activities`` und ``totals`` mit Anzahl (``count``), Distanz
 Sekunden) und Schritten (``steps``). Die Summen beziehen sich auf die
 gelieferten Aktivitäten, nicht auf die Tagesgesamtwerte.
 
+Die Gesamtwerte ``lifetime_distance_meters``, ``lifetime_kilocalories`` und
+``lifetime_steps`` sowie ``lifetime_active_days`` werden von Garmin unabhängig vom ausgewählten Datum
+abgerufen. Die Distanz wird in Metern und die Energie in Kilokalorien geliefert.
+Welche Zeiträume Garmin berücksichtigt, bestimmt Garmin selbst. Fehlende oder
+ungültige Gesamtwerte überschreiben vorhandene Itemwerte nicht.
+
+Das Struct ``garminconnect.lifetime_activities`` enthält Summen und Mittelwerte
+der aufgezeichneten Aktivitäten für Distanz, Dauer, Kalorien, Höhengewinn und
+Bewegungsdauer sowie den Mittelwert der mittleren Pulswerte pro Aktivität.
+Distanz und Höhengewinn sind in Metern, Dauer und Bewegungsdauer in Sekunden.
+Diese Werte beziehen sich auf aufgezeichnete Aktivitäten und sind nicht mit
+den Garmin-Gesamtwerten für den gesamten Alltag gleichzusetzen. Bei fehlenden
+Messwerten bleiben die bisherigen Itemwerte erhalten. Mit ``database: init``
+können die einzelnen numerischen Items in der Datenbank gespeichert werden.
+Im Webinterface werden die Aktivitätswerte zusätzlich nach Aktivitätsart
+aufgeschlüsselt. Garmin bestimmt, welche Kennzahlen verfügbar sind.
+
+Das Struct enthält außerdem die Gesamtzahlen für Radfahren, Laufen, Wandern,
+Gehen und Schwimmen. Garmin gruppiert dabei die zugehörigen Unterarten; Wandern
+und Gehen sind getrennte Gruppen. Die Werte umfassen bereits aufgezeichnete
+Aktivitäten. Fehlt eine Gruppe und stimmen die Gruppenzahlen mit der
+Gesamtzahl überein, wird ihre Anzahl als Null gesetzt. Bei unvollständigen
+oder ungültigen Daten bleibt der bisherige Itemwert erhalten. Mit ``database: init``
+werden künftige Änderungen gespeichert; frühere Datenbankeinträge werden nicht
+nachträglich erzeugt. Die Anzahl ist auch im Webinterface sichtbar.
+
 Fehlende numerische Felder in einer erfolgreichen Antwort werden als ``0``
-gesetzt. Eine Null bedeutet daher nicht zwingend, dass tatsächlich keine
+gesetzt (nur Tageswerte). Eine Null bedeutet daher nicht zwingend, dass tatsächlich keine
 Aktivität stattgefunden hat. Schlägt die Abfrage fehl, behalten die Items
 ihren letzten Wert. Fehler werden im Log ausgegeben.
-
-Tageswerte in der Datenbank speichern
------------------------------------
-
-Für die Speicherung wird ein konfiguriertes und aktives ``database``-Plugin
-benötigt. Separate Verlaufsitems übernehmen um 23:59:59 Uhr den zuletzt
-abgefragten Wert. Die laufend aktualisierten Garmin-Items selbst erhalten
-kein ``database``-Attribut. Beispiel für die Schritte::
-
-    garmin_connect:
-        struct: garminconnect.daily
-        history:
-            total_steps:
-                type: num
-                garmin_history: total_steps
-                eval: sh.garmin_connect.total_steps()
-                crontab: '59 59 23 * * *'
-                enforce_change: true
-                database: init
-                database_write_on_shutdown: false
-
-Für weitere numerische Werte kann das Verlaufsitem mit passendem Itemnamen und
-``eval``-Ausdruck wiederholt werden. ``enforce_change`` ermöglicht einen
-Eintrag auch bei gleichem Wert an aufeinanderfolgenden Tagen. ``database: init``
-stellt den letzten gespeicherten Wert beim Start wieder her;
-``database_write_on_shutdown: false`` unterdrückt die zusätzliche Speicherung
-beim Beenden.
-
-Der Schnappschuss verwendet den letzten verfügbaren Itemwert, nicht zwingend
-einen frisch von Garmin abgerufenen Endstand. Synchronisiert das Gerät oder
-Garmin später, fehlen diese Daten im Schnappschuss. Ist SmartHomeNG zum
-Ausführungszeitpunkt nicht verfügbar, wird die Aufzeichnung nicht nachgeholt.
-Bei einem Fehler beim Abruf kann ein veralteter Wert gespeichert werden. Das
-``database``-Plugin puffert Schreibvorgänge; die tatsächliche Speicherung kann
-später erfolgen. Initialisierung und Datenbankverwaltung können zusätzliche
-Einträge erzeugen.
-
-Historische Tageswerte korrigieren
----------------------------------
-
-Nach einer verspäteten Synchronisation kann im Tagesüberblick ein vergangener
-Tag ausgewählt und mit ``Gespeicherten Tag aktualisieren`` erneut von Garmin
-abgerufen werden. Nach Bestätigung werden nur die numerischen Verlaufsitems
-mit ``garmin_history`` korrigiert. Das Attribut benennt denselben Tageswert wie
-``garmin``; beide Attribute dürfen nicht auf demselben Item stehen. Für alle
-Verlaufsitems das passende ``garmin_history`` ergänzen. Die laufenden Items,
-der aktuelle Wert der Verlaufsitems und der neueste Datenbankwert bleiben
-unverändert.
-
-Standardmäßig wird das zuständige ``database``-Plugin automatisch aus den
-registrierten Datenbank-Callbacks der Verlaufsitems ermittelt. Damit werden
-auch abweichende Konfigurationsnamen wie ``database_timescale`` und
-instanzbezogene Itemattribute berücksichtigt, ohne die Plugin-Konfiguration
-lesen zu müssen. Alle Verlaufsitems müssen eindeutig demselben aktiven
-Datenbank-Plugin zugeordnet sein; fehlende, mehrdeutige oder unterschiedliche
-Zuordnungen werden vor dem Abruf und vor Datenbankänderungen abgelehnt.
-``database_plugin`` bleibt als optionaler Konfigurationsname zur expliziten
-Auswahl verfügbar; auch dann muss das Plugin für jedes Verlaufsitem einen
-Callback registriert haben. Der Standardwert ist leer.
-
-Korrigiert wird ein einzelner gespeicherter Schnappschuss in der letzten
-Sekunde des Tages. Er muss abgeschlossen sein und einen späteren Eintrag
-besitzen. Fehlende Schnappschüsse werden um 23:59:59 Uhr nur zwischen einem
-abgeschlossenen Vorgänger und einem späteren Eintrag ergänzt. Dabei wird das
-Vorgängerintervall nötigenfalls verkürzt und das neue Intervall bis zum
-Folgeeintrag angelegt. Die Zeitgrenzen verwenden die SmartHomeNG-Zeitzone,
-auch an Tagen mit Zeitumstellung.
-
-Der neueste oder noch offene Schnappschuss wird ausdrücklich übersprungen,
-da gepufferte Schreibvorgänge eine Korrektur wieder überschreiben könnten.
-Das kann auch gestern betreffen, bis der nächste nächtliche Schnappschuss
-gespeichert ist. Fehlende oder ungültige Garmin-Werte werden nicht durch
-Nullen ersetzt. Das Webinterface zeigt pro Item, ob es aktualisiert, ergänzt
-oder mit Begründung übersprungen wurde. Datenbankfehler brechen die gemeinsame
-Transaktion ab. Das database-Plugin selbst wird nicht verändert.
 
 Webinterface
 ============
@@ -153,7 +108,9 @@ Daten anderer Tage angezeigt werden. Die Seite ``Aktivitäten`` zeigt die
 Einzelaktivitäten und deren Summen für das gewählte Datum. Zeitdauern werden
 auf Sekunden und Distanzen auf Meter gerundet dargestellt; die Distanz wird in
 Kilometern und Metern angezeigt. Die Datumsauswahl im Webinterface ändert keine
-Items: diese enthalten weiterhin die Daten des aktuellen Tages. Die Seite
+Items: diese enthalten weiterhin die Daten des aktuellen Tages beziehungsweise
+die Gesamtwerte. Die Gesamtwerte im Tagesüberblick werden unabhängig vom
+gewählten Datum geladen. Die Seite
 ``Items`` zeigt die Typen und aktuell gespeicherten Werte aller dem Plugin
 zugeordneten Items. Das Aktivitäten-Dictionary wird als aufklappbares,
 formatiertes JSON angezeigt. Beim Öffnen der Seite und über die Schaltfläche
