@@ -44,9 +44,17 @@ import urllib3
 from lib.model.smartplugin import SmartPlugin
 from .webif import WebInterface
 from .item_attributes_master import AVM_DATA_TYPES
+from .tr064_links import READ_ACTIONS, READ_METHODS, SET_ACTIONS, TENTH_DEGREES, TRUE_RESPONSES
 
 ERROR_COUNT_TO_BE_BLACKLISTED = 2
 AIN_MAX_PARENT_LEVELS = 5  # number of parent levels searched for 'avm_ain'
+
+# attribute with the index and its highest value by group of the avm_data_types, which need an index
+INDEX_ATTRIBUTES = {
+    'wlan_config': ('avm_wlan_index', 3),
+    'tam': ('avm_tam_index', 5),
+    'deflection': ('avm_deflection_index', 32),
+}
 
 # properties of all avm_data_types and the lists used by the plugin
 ATTRIBUTES = {name: properties for attributes in AVM_DATA_TYPES.values() for name, properties in attributes.items()}
@@ -67,15 +75,7 @@ ALL_ATTRIBUTES_WRITEABLE = ALL_ATTRIBUTES_WRITEONLY + _get_attributes(access='rw
 TR064_ATTRIBUTES = _get_attributes(interface='tr064')
 TR064_RW_ATTRIBUTES = _get_attributes(interface='tr064', access='rw')
 CALL_MONITOR_ATTRIBUTES = _get_attributes(group='call_monitor')
-CALL_MONITOR_ATTRIBUTES_TRIGGER = _get_attributes(group='call_monitor', sub_group='trigger')
-CALL_MONITOR_ATTRIBUTES_GEN = _get_attributes(group='call_monitor', sub_group='generic')
-CALL_MONITOR_ATTRIBUTES_IN = _get_attributes(group='call_monitor', sub_group='in')
-CALL_MONITOR_ATTRIBUTES_OUT = _get_attributes(group='call_monitor', sub_group='out')
-CALL_MONITOR_ATTRIBUTES_DURATION = _get_attributes(group='call_monitor', sub_group='duration')
-TAM_ATTRIBUTES = _get_attributes(group='tam')
-WLAN_CONFIG_ATTRIBUTES = _get_attributes(group='wlan_config')
 HOST_ATTRIBUTES_CHILD = _get_attributes(group='host', sub_group='child')  # avm_mac needed
-DEFLECTION_ATTRIBUTES = _get_attributes(group='deflection')
 
 SMARTHOME_ATTRIBUTES = _get_attributes(interface='smarthome')
 SMARTHOME_WO_ATTRIBUTES = _get_attributes(interface='smarthome', access='wo')
@@ -165,24 +165,6 @@ def subtract_months(timestamp: int, months: int) -> int:
 
 def clamp(n, min_n, max_n):
     return max(min(max_n, n), min_n)
-
-
-def walk_nodes(root, nodes: list):
-    data = root
-    for atype, arg in nodes:
-        if atype == 'attr':
-            data = getattr(data, arg)
-        elif atype == 'sub':
-            data = data[arg]
-        elif atype == 'arg':
-            if arg is None:
-                data = data()
-            else:
-                if isinstance(arg, dict):
-                    data = data(**arg)
-                else:
-                    data = data(arg)
-    return data
 
 
 class AVM(SmartPlugin):
@@ -551,238 +533,102 @@ class AVM(SmartPlugin):
                         can be sent to the knx with a knx write function within the knx plugin.
         """
 
-        item_config = dict()
+        avm_data_type = self.get_iattr_value(item.conf, 'avm_data_type')
+        if avm_data_type is None:
+            return None
 
-        def _find_attribute(attribute: str, level: int = 1):
-            """
-            Get attribute of the item or the closest of its parents
-
-            :param attribute: attribute to be searched
-            :param level: number of parent levels to be searched
-            """
-            return item.find_attribute_with_instance(attribute, None, level=level, plugin=self)
-
-        def _get_item_ain() -> Union[str, None]:
-            """
-            Get AIN of device from item.conf
-            """
-            ain_device = _find_attribute('ain')
-            if ain_device:
-                # deprecated warning for attribute 'ain'
-                self.logger.warning(
-                    f"Item {item.property.path} uses deprecated 'ain' attribute. Please consider to switch to 'avm_ain'."
-                )
-            else:
-                ain_device = _find_attribute('avm_ain', AIN_MAX_PARENT_LEVELS)
-
-            if ain_device is None:
-                self.logger.error(f'Device AIN for {item.property.path} is not defined or instance not given')
-
-            return ain_device
-
-        def _get_index(attribute: str, max_index: int) -> Union[int, None]:
-            """
-            Get zero based index from an attribute, which starts with 1
-            """
-            index = _find_attribute(attribute)
-            if index is None:
-                return None
-
-            if not 1 <= int(index) <= max_index:
-                self.logger.warning(
-                    f'Attribute {attribute!r} for item {item.property.path} not in valid range 1-{max_index}.'
-                )
-                return None
-
-            return int(index) - 1
-
-        def get_smarthome_index() -> bool:
-            index = _get_item_ain()
-            if index:
-                self.logger.debug(
-                    f'Item {item.property.path} with avm device attribute and defined avm_ain={index} found; append to list.'
-                )
-                item_config.update({'interface': 'smarthome', 'index': index})
-                return True
-            else:
-                self.logger.warning(
-                    f"Item {item.property.path} with avm attribute found, but 'avm_ain' is not defined; Item will be ignored."
-                )
-                return False
-
-        def get_tr064_index() -> bool:
-            index = None
-            # handle wlan items
-            if avm_data_type in WLAN_CONFIG_ATTRIBUTES:
-                index = _get_index('avm_wlan_index', 3)
-                if index is not None:
-                    self.logger.debug(
-                        f"Item {item.property.path} with avm device attribute {avm_data_type!r} and defined 'avm_wlan_index' with {index!r} found; append to list."
-                    )
-                else:
-                    self.logger.warning(
-                        f"Item {item.property.path} with avm attribute {avm_data_type!r} found, but 'avm_wlan_index' is not defined; Item will be ignored."
-                    )
-                    return False
-
-            # handle network_device / host child related items
-            elif avm_data_type in HOST_ATTRIBUTES_CHILD:
-                index = _find_attribute('avm_mac')
-                if index is not None:
-                    self.logger.debug(
-                        f"Item {item.property.path} with avm device attribute {avm_data_type!r} and defined 'avm_mac' with {index!r} found; append to list."
-                    )
-                else:
-                    self.logger.warning(
-                        f"Item {item.property.path} with avm attribute {avm_data_type!r} found, but 'avm_mac' is not defined; Item will be ignored."
-                    )
-                    return False
-
-            # handle tam related items
-            elif avm_data_type in TAM_ATTRIBUTES:
-                index = _get_index('avm_tam_index', 5)
-                if index is not None:
-                    self.logger.debug(
-                        f"Item {item.property.path} with avm device attribute {avm_data_type!r} and defined 'avm_tam_index' with {index!r} found; append to list."
-                    )
-                else:
-                    self.logger.warning(
-                        f"Item {item.property.path} with avm attribute {avm_data_type!r} found, but 'avm_tam_index' is not defined; Item will be ignored."
-                    )
-                    return False
-
-            # handle smarthome items using tr-064 interface
-            elif avm_data_type in ('aha_device', 'hkr_device'):
-                index = _get_item_ain()
-                if not index:
-                    self.logger.warning(
-                        f"Item {item.property.path} with avm attribute {avm_data_type!r} found, but 'avm_ain' is not defined; Item will be ignored."
-                    )
-                    return False
-
-            # handle deflection related items
-            elif avm_data_type in DEFLECTION_ATTRIBUTES:
-                index = _get_index('avm_deflection_index', 32)
-                if index is not None:
-                    self.logger.debug(
-                        f"Item {item.property.path} with avm device attribute {avm_data_type!r} and defined 'avm_deflection_index' with {index!r} found; append to list."
-                    )
-                else:
-                    self.logger.warning(
-                        f"Item {item.property.path} with avm attribute {avm_data_type!r} found, but 'avm_deflection_index' is not defined; Item will be ignored."
-                    )
-                    return False
-
-            item_config.update({'interface': 'tr064', 'index': index, 'error_count': 0})
-            return True
-
-        def get_monitor_index() -> bool:
-            # handle CALL_MONITOR_ATTRIBUTES_IN
-            if avm_data_type in CALL_MONITOR_ATTRIBUTES_IN:
-                monitor_item_type = 'incoming'
-
-            elif avm_data_type in CALL_MONITOR_ATTRIBUTES_OUT:
-                monitor_item_type = 'outgoing'
-
-            elif avm_data_type in CALL_MONITOR_ATTRIBUTES_GEN:
-                monitor_item_type = 'generic'
-
-            elif avm_data_type in CALL_MONITOR_ATTRIBUTES_TRIGGER:
-                avm_incoming_allowed = self.get_iattr_value(item.conf, 'avm_incoming_allowed')
-                avm_target_number = self.get_iattr_value(item.conf, 'avm_target_number')
-
-                if not avm_incoming_allowed or not avm_target_number:
-                    self.logger.error(
-                        f"For Trigger-item={item.property.path} both 'avm_incoming_allowed' and 'avm_target_number' must be specified as attributes. Item will be ignored."
-                    )
-                    return False
-                else:
-                    monitor_item_type = 'trigger'
-                    item_config.update(
-                        {'avm_incoming_allowed': avm_incoming_allowed, 'avm_target_number': avm_target_number}
-                    )
-
-            elif avm_data_type in CALL_MONITOR_ATTRIBUTES_DURATION:
-                if avm_data_type == 'call_duration_incoming':
-                    monitor_item_type = 'duration_in'
-                else:
-                    monitor_item_type = 'duration_out'
-
-            else:
-                monitor_item_type = 'generic'
-
-            item_config.update({'interface': 'monitor', 'monitor_item_type': monitor_item_type})
-            return True
-
-        if self.has_iattr(item.conf, 'avm_data_type'):
-            self.logger.debug(f'parse item: {item.property.path}')
-
-            # get avm_data_type and avm_data_cycle
-            avm_data_type = self.get_iattr_value(item.conf, 'avm_data_type')
-            avm_data_cycle = self.get_iattr_value(item.conf, 'avm_data_cycle')
-            if avm_data_cycle is None:
-                avm_data_cycle = self._cycle
-            if 0 < avm_data_cycle < 30:
-                avm_data_cycle = 30
-
-            # define initial item_config
-            item_config.update(
-                {'avm_data_type': avm_data_type, 'avm_data_cycle': avm_data_cycle, 'next_update': int(time.time())}
-            )
-
-            # handle items specific to call monitor
+        try:
             if avm_data_type in CALL_MONITOR_ATTRIBUTES:
-                if not self._call_monitor:
-                    self.logger.warning(
-                        f'Items with avm attribute {avm_data_type!r} found, which needs Call-Monitoring-Service. This is not enabled for that plugin; Item will be ignored.'
-                    )
-                    return
-
-                if not get_monitor_index():
-                    return
-
-            # handle smarthome items using the REST API or the AHA-HTTP-Interface
+                item_config = self._get_monitor_item_config(item, avm_data_type)
             elif avm_data_type in SMARTHOME_ATTRIBUTES:
-                rest_enabled = 'rest' in self._smarthome_interfaces
-                aha_enabled = 'aha' in self._smarthome_interfaces
-
-                if not self._smarthome_interfaces:
-                    self.logger.warning(
-                        f"Items with avm attribute {avm_data_type!r} found, which needs the plugin parameter 'avm_smarthome'. This is not set; Item will be ignored."
-                    )
-                    return
-
-                if avm_data_type in SMARTHOME_REST_ONLY_ATTRIBUTES and not rest_enabled:
-                    self.logger.warning(
-                        f"Item {item.property.path} uses {avm_data_type!r}, which needs the REST API. Please set plugin parameter 'avm_smarthome' to 'REST' or 'REST+AHA'; Item will be ignored."
-                    )
-                    return
-
-                if avm_data_type not in SMARTHOME_REST_ATTRIBUTES and not aha_enabled:
-                    self.logger.warning(
-                        f"Item {item.property.path} uses {avm_data_type!r}, which is not part of the REST API. Please set plugin parameter 'avm_smarthome' to 'REST+AHA' to use it; Item will be ignored."
-                    )
-                    return
-
-                if not get_smarthome_index():
-                    return
-
-                if rest_enabled and avm_data_type not in SMARTHOME_REST_ATTRIBUTES:
-                    self.logger.info(
-                        f'Item {item.property.path} uses {avm_data_type!r}, which is not part of the REST API; the AHA-HTTP-Interface will be used in addition.'
-                    )
-
-            # handle items updated by tr-064 interface
+                item_config = self._get_smarthome_item_config(item, avm_data_type)
             elif avm_data_type in TR064_ATTRIBUTES:
-                if not get_tr064_index():
-                    return
+                item_config = self._get_tr064_item_config(item, avm_data_type)
+            else:
+                raise ValueError('unknown avm_data_type')
+        except ValueError as e:
+            self.logger.warning(f'Item {item.property.path} with avm_data_type {avm_data_type!r} will be ignored: {e}')
+            return None
 
-            # add item
-            self.add_item(item, config_data_dict=item_config)
+        cycle = self.get_iattr_value(item.conf, 'avm_data_cycle')
+        if cycle is None:
+            cycle = self._cycle
+        item_config.update(
+            avm_data_type=avm_data_type,
+            avm_data_cycle=max(cycle, 30) if cycle > 0 else cycle,
+            next_update=int(time.time()),
+        )
+        self.logger.debug(f'Item {item.property.path} added: {item_config}')
+        self.add_item(item, config_data_dict=item_config)
 
-            # items which can be changed outside the plugin context
-            if avm_data_type in ALL_ATTRIBUTES_WRITEABLE:
-                return self.update_item
+        # items which can be changed outside the plugin context
+        return self.update_item if avm_data_type in ALL_ATTRIBUTES_WRITEABLE else None
+
+    def _get_monitor_item_config(self, item, avm_data_type: str) -> dict:
+        """Get configuration of a call monitor item; raises ValueError, if the item cannot be used"""
+        if not self._call_monitor:
+            raise ValueError("plugin parameter 'call_monitor' is not enabled")
+
+        item_config = {'interface': 'monitor', 'direction': ATTRIBUTES[avm_data_type]['sub_group']}
+        if avm_data_type == 'monitor_trigger':
+            for attribute in ('avm_incoming_allowed', 'avm_target_number'):
+                item_config[attribute] = self.get_iattr_value(item.conf, attribute)
+                if not item_config[attribute]:
+                    raise ValueError(f'attribute {attribute!r} is missing')
+        return item_config
+
+    def _get_smarthome_item_config(self, item, avm_data_type: str) -> dict:
+        """Get configuration of an item using REST API or AHA; raises ValueError, if the item cannot be used"""
+        if not self._smarthome_interfaces:
+            raise ValueError("plugin parameter 'avm_smarthome' is not set")
+
+        apis = ATTRIBUTES[avm_data_type]['api']
+        if not any(api.lower() in self._smarthome_interfaces for api in apis):
+            raise ValueError(f"it needs {apis[0]}, which is not enabled by plugin parameter 'avm_smarthome'")
+
+        return {'interface': 'smarthome', 'index': self._get_item_ain(item)}
+
+    def _get_tr064_item_config(self, item, avm_data_type: str) -> dict:
+        """Get configuration of an item using TR-064; raises ValueError, if the item cannot be used"""
+        group = ATTRIBUTES[avm_data_type]['group']
+        if group in INDEX_ATTRIBUTES:
+            index = self._get_item_index(item, *INDEX_ATTRIBUTES[group])
+        elif avm_data_type in HOST_ATTRIBUTES_CHILD:
+            index = self._find_item_attribute(item, 'avm_mac')
+            if index is None:
+                raise ValueError("attribute 'avm_mac' is missing")
+        elif avm_data_type in ('aha_device', 'hkr_device'):
+            index = self._get_item_ain(item)
+        else:
+            index = None
+        return {'interface': 'tr064', 'index': index, 'error_count': 0}
+
+    def _find_item_attribute(self, item, attribute: str, level: int = 1):
+        """Get attribute of the item or the closest of its parents, searching the given number of parent levels"""
+        return item.find_attribute_with_instance(attribute, None, level=level, plugin=self)
+
+    def _get_item_ain(self, item) -> str:
+        """Get AIN of the device; raises ValueError, if it is missing"""
+        ain = self._find_item_attribute(item, 'ain')
+        if ain:
+            self.logger.warning(
+                f"Item {item.property.path} uses deprecated 'ain' attribute. Please consider to switch to 'avm_ain'."
+            )
+            return ain
+
+        ain = self._find_item_attribute(item, 'avm_ain', AIN_MAX_PARENT_LEVELS)
+        if not ain:
+            raise ValueError("attribute 'avm_ain' is missing or belongs to another instance")
+        return ain
+
+    def _get_item_index(self, item, attribute: str, max_index: int) -> int:
+        """Get zero based index from an attribute, which starts with 1; raises ValueError, if it is not valid"""
+        index = self._find_item_attribute(item, attribute)
+        if index is None:
+            raise ValueError(f'attribute {attribute!r} is missing')
+        if not 1 <= int(index) <= max_index:
+            raise ValueError(f'attribute {attribute!r} is not in valid range 1-{max_index}')
+        return int(index) - 1
 
     def update_item(self, item, caller=None, source=None, dest=None):
         """
@@ -927,10 +773,12 @@ class AVM(SmartPlugin):
     def log_level(self):
         return self.logger.getEffectiveLevel()
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def monitoring_service_connect(self):
         if self.monitoring_service:
             self.monitoring_service.connect()
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def monitoring_service_disconnect(self):
         if self.monitoring_service:
             self.monitoring_service.disconnect()
@@ -1286,6 +1134,7 @@ class FritzDevice:
     def item_list(self):
         return self._plugin_instance.get_tr064_items()
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def manufacturer_name(self):
         return self._poll_fritz_device('manufacturer')
 
@@ -1301,6 +1150,7 @@ class FritzDevice:
     def description(self):
         return self._poll_fritz_device('description')
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def safe_port(self):
         return self._poll_fritz_device('security_port')
 
@@ -1487,347 +1337,6 @@ class FritzDevice:
         :param index:           index or avm_data_type
         :param enforce_read:    reading of data from fritz device will be enforced (currently cached data will not be used)
         """
-        link_ppp = {
-            'wan_connection_status': (
-                'WANConnectionDevice',
-                'WANPPPConnection',
-                'GetInfo',
-                None,
-                'NewConnectionStatus',
-            ),
-            'wan_connection_error': (
-                'WANConnectionDevice',
-                'WANPPPConnection',
-                'GetInfo',
-                None,
-                'NewLastConnectionError',
-            ),
-            'wan_is_connected': ('WANConnectionDevice', 'WANPPPConnection', 'GetInfo', None, 'NewConnectionStatus'),
-            'wan_uptime': ('WANConnectionDevice', 'WANPPPConnection', 'GetInfo', None, 'NewUptime'),
-            'wan_ip': ('WANConnectionDevice', 'WANPPPConnection', 'GetExternalIPAddress', None, 'NewExternalIPAddress'),
-            'wan_ip_v6': (
-                'WANConnectionDevice',
-                'WANIPConnection',
-                'X_AVM_DE_GetExternalIPv6Address',
-                None,
-                'NewExternalIPv6Address',
-            ),
-        }
-
-        link_ip = {
-            'wan_connection_status': ('WANConnectionDevice', 'WANIPConnection', 'GetInfo', None, 'NewConnectionStatus'),
-            'wan_connection_error': (
-                'WANConnectionDevice',
-                'WANIPConnection',
-                'GetInfo',
-                None,
-                'NewLastConnectionError',
-            ),
-            'wan_is_connected': ('WANConnectionDevice', 'WANIPConnection', 'GetInfo', None, 'NewConnectionStatus'),
-            'wan_uptime': ('WANConnectionDevice', 'WANIPConnection', 'GetInfo', None, 'NewUptime'),
-            'wan_ip': ('WANConnectionDevice', 'WANIPConnection', 'GetExternalIPAddress', None, 'NewExternalIPAddress'),
-            'wan_ip_v6': (
-                'WANConnectionDevice',
-                'WANIPConnection',
-                'X_AVM_DE_GetExternalIPv6Address',
-                None,
-                'NewExternalIPv6Address',
-            ),
-        }
-
-        link = {
-            # 'avm_data_type':              ('Device',                'Service',                  'Action',                        'In_Argument',      'Out_Argument'),
-            'manufacturer': ('InternetGatewayDevice', 'DeviceInfo', 'GetInfo', None, 'NewManufacturerName'),
-            'product_class': ('InternetGatewayDevice', 'DeviceInfo', 'GetInfo', None, 'NewProductClass'),
-            'manufacturer_oui': ('InternetGatewayDevice', 'DeviceInfo', 'GetInfo', None, 'NewManufacturerOUI'),
-            'model_name': ('InternetGatewayDevice', 'DeviceInfo', 'GetInfo', None, 'NewModelName'),
-            'description': ('InternetGatewayDevice', 'DeviceInfo', 'GetInfo', None, 'NewDescription'),
-            'uptime': ('InternetGatewayDevice', 'DeviceInfo', 'GetInfo', None, 'NewUpTime'),
-            'serial_number': ('InternetGatewayDevice', 'DeviceInfo', 'GetInfo', None, 'NewSerialNumber'),
-            'software_version': ('InternetGatewayDevice', 'DeviceInfo', 'GetInfo', None, 'NewSoftwareVersion'),
-            'hardware_version': ('InternetGatewayDevice', 'DeviceInfo', 'GetInfo', None, 'NewHardwareVersion'),
-            'device_log': ('InternetGatewayDevice', 'DeviceInfo', 'GetDeviceLog', None, 'NewDeviceLog'),
-            'security_port': ('InternetGatewayDevice', 'DeviceInfo', 'GetSecurityPort', None, 'NewSecurityPort'),
-            'myfritz_status': ('InternetGatewayDevice', 'X_AVM_DE_MyFritz', 'GetInfo', None, 'NewEnabled'),
-            'tam': ('InternetGatewayDevice', 'X_AVM_DE_TAM', 'GetInfo', 'NewIndex', 'NewEnable'),
-            'tam_name': ('InternetGatewayDevice', 'X_AVM_DE_TAM', 'GetInfo', 'NewIndex', 'NewName'),
-            'tamlist_url': ('InternetGatewayDevice', 'X_AVM_DE_TAM', 'GetMessageList', 'NewIndex', 'NewURL'),
-            'aha_device': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_Homeauto',
-                'GetSpecificDeviceInfos',
-                'NewAIN',
-                'NewSwitchState',
-            ),
-            'hkr_device': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_Homeauto',
-                'GetSpecificDeviceInfos',
-                'NewAIN',
-                'NewHkrSetVentilStatus',
-            ),
-            'set_temperature': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_Homeauto',
-                'GetSpecificDeviceInfos',
-                'NewAIN',
-                'NewFirmwareVersion',
-            ),
-            'temperature': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_Homeauto',
-                'GetSpecificDeviceInfos',
-                'NewAIN',
-                'NewTemperatureCelsius',
-            ),
-            'set_temperature_reduced': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_Homeauto',
-                'GetSpecificDeviceInfos',
-                'NewAIN',
-                'NewHkrReduceTemperature',
-            ),
-            'set_temperature_comfort': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_Homeauto',
-                'GetSpecificDeviceInfos',
-                'NewAIN',
-                'NewHkrComfortTemperature',
-            ),
-            'firmware_version': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_Homeauto',
-                'GetSpecificDeviceInfos',
-                'NewAIN',
-                'NewFirmwareVersion',
-            ),
-            'number_of_deflections': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_OnTel',
-                'GetNumberOfDeflections',
-                None,
-                'NewNumberOfDeflections',
-            ),
-            'deflection_details': ('InternetGatewayDevice', 'X_AVM_DE_OnTel', 'GetDeflection', 'NewDeflectionId', None),
-            'deflections_details': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_OnTel',
-                'GetDeflections',
-                None,
-                'NewDeflectionList',
-            ),
-            'deflection_enable': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_OnTel',
-                'GetDeflection',
-                'NewDeflectionId',
-                'NewEnable',
-            ),
-            'deflection_type': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_OnTel',
-                'GetDeflection',
-                'NewDeflectionId',
-                'NewType',
-            ),
-            'deflection_number': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_OnTel',
-                'GetDeflection',
-                'NewDeflectionId',
-                'NewNumber',
-            ),
-            'deflection_to_number': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_OnTel',
-                'GetDeflection',
-                'NewDeflectionId',
-                'NewDeflectionToNumber',
-            ),
-            'deflection_mode': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_OnTel',
-                'GetDeflection',
-                'NewDeflectionId',
-                'NewMode',
-            ),
-            'deflection_outgoing': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_OnTel',
-                'GetDeflection',
-                'NewDeflectionId',
-                'NewOutgoing',
-            ),
-            'deflection_phonebook_id': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_OnTel',
-                'GetDeflection',
-                'NewDeflectionId',
-                'NewPhonebookID',
-            ),
-            'calllist_url': ('InternetGatewayDevice', 'X_AVM_DE_OnTel', 'GetCallList', None, 'NewCallListURL'),
-            'phonebook_url': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_OnTel',
-                'GetPhonebook',
-                'NewPhonebookID',
-                'NewPhonebookURL',
-            ),
-            'call_origin': ('InternetGatewayDevice', 'X_VoIP', 'X_AVM_DE_DialGetConfig', None, 'NewX_AVM_DE_PhoneName'),
-            'phone_name': (
-                'InternetGatewayDevice',
-                'X_VoIP',
-                'X_AVM_DE_GetPhonePort',
-                'NewIndex',
-                'NewX_AVM_DE_PhoneName',
-            ),
-            'default_connection_service': (
-                'InternetGatewayDevice',
-                'Layer3Forwarding',
-                'GetDefaultConnectionService',
-                None,
-                'NewDefaultConnectionService',
-            ),
-            'wan_upstream': ('WANDevice', 'WANDSLInterfaceConfig', 'GetInfo', None, 'NewUpstreamCurrRate'),
-            'wan_downstream': ('WANDevice', 'WANDSLInterfaceConfig', 'GetInfo', None, 'NewDownstreamCurrRate'),
-            'wan_total_packets_sent': (
-                'WANDevice',
-                'WANCommonInterfaceConfig',
-                'GetTotalPacketsSent',
-                None,
-                'NewTotalPacketsSent',
-            ),
-            'wan_total_packets_received': (
-                'WANDevice',
-                'WANCommonInterfaceConfig',
-                'GetTotalPacketsReceived',
-                None,
-                'NewTotalPacketsReceived',
-            ),
-            'wan_current_packets_sent': (
-                'WANDevice',
-                'WANCommonInterfaceConfig',
-                'GetAddonInfos',
-                None,
-                'NewPacketSendRate',
-            ),
-            'wan_current_packets_received': (
-                'WANDevice',
-                'WANCommonInterfaceConfig',
-                'GetAddonInfos',
-                None,
-                'NewPacketReceiveRate',
-            ),
-            'wan_total_bytes_sent': (
-                'WANDevice',
-                'WANCommonInterfaceConfig',
-                'GetTotalBytesSent',
-                None,
-                'NewTotalBytesSent',
-            ),
-            'wan_total_bytes_received': (
-                'WANDevice',
-                'WANCommonInterfaceConfig',
-                'GetTotalBytesReceived',
-                None,
-                'NewTotalBytesReceived',
-            ),
-            'wan_current_bytes_sent': (
-                'WANDevice',
-                'WANCommonInterfaceConfig',
-                'GetAddonInfos',
-                None,
-                'NewByteSendRate',
-            ),
-            'wan_current_bytes_received': (
-                'WANDevice',
-                'WANCommonInterfaceConfig',
-                'GetAddonInfos',
-                None,
-                'NewByteReceiveRate',
-            ),
-            'wan_link': (
-                'WANDevice',
-                'WANCommonInterfaceConfig',
-                'GetCommonLinkProperties',
-                None,
-                'NewPhysicalLinkStatus',
-            ),
-            'wlanconfig': ('LANDevice', 'WLANConfiguration', 'GetInfo', 'NewWLAN', 'NewEnable'),
-            'wlanconfig_ssid': ('LANDevice', 'WLANConfiguration', 'GetInfo', 'NewWLAN', 'NewSSID'),
-            'wlan_guest_time_remaining': (
-                'LANDevice',
-                'WLANConfiguration',
-                'X_AVM_DE_GetWLANExtInfo',
-                'NewWLAN',
-                'NewX_AVM_DE_TimeRemain',
-            ),
-            'wlan_associates': (
-                'LANDevice',
-                'WLANConfiguration',
-                'GetTotalAssociations',
-                'NewWLAN',
-                'NewTotalAssociations',
-            ),
-            'wps_status': ('LANDevice', 'WLANConfiguration', 'X_AVM_DE_GetWPSInfo', 'NewWLAN', 'NewX_AVM_DE_WPSStatus'),
-            'wps_mode': ('LANDevice', 'WLANConfiguration', 'X_AVM_DE_GetWPSInfo', 'NewWLAN', 'NewX_AVM_DE_WPSMode'),
-            'wps_active': ('LANDevice', 'WLANConfiguration', 'X_AVM_DE_GetWPSInfo', 'NewWLAN', 'NewX_AVM_DE_WPSMode'),
-            'wlandevice_url': (
-                'LANDevice',
-                'WLANConfiguration',
-                'X_AVM_DE_GetWLANDeviceListPath',
-                'NewWLAN',
-                'NewX_AVM_DE_WLANDeviceListPath',
-            ),
-            'device_ip': ('LANDevice', 'Hosts', 'GetSpecificHostEntry', 'NewMACAddress', 'NewIPAddress'),
-            'device_connection_type': (
-                'LANDevice',
-                'Hosts',
-                'GetSpecificHostEntry',
-                'NewMACAddress',
-                'NewInterfaceType',
-            ),
-            'device_hostname': ('LANDevice', 'Hosts', 'GetSpecificHostEntry', 'NewMACAddress', 'NewHostName'),
-            'network_device': ('LANDevice', 'Hosts', 'GetSpecificHostEntry', 'NewMACAddress', 'NewActive'),
-            'connection_status': ('LANDevice', 'Hosts', 'GetSpecificHostEntry', 'NewMACAddress', 'NewActive'),
-            'is_host_active': ('LANDevice', 'Hosts', 'GetSpecificHostEntry', 'NewMACAddress', 'NewActive'),
-            'number_of_hosts': ('LANDevice', 'Hosts', 'GetHostNumberOfEntries', None, 'NewHostNumberOfEntries'),
-            'host_info': ('LANDevice', 'Hosts', 'GetGenericHostEntry', 'NewIndex', None),
-            'hosts_url': ('LANDevice', 'Hosts', 'X_AVM_DE_GetHostListPath', None, 'NewX_AVM_DE_HostListPath'),
-            'mesh_url': ('LANDevice', 'Hosts', 'X_AVM_DE_GetMeshListPath', None, 'NewX_AVM_DE_MeshListPath'),
-        }
-
-        link2 = {
-            'tam_total_message_number': (
-                'get_tam_message_count',
-                {'count_type': 'total', 'enforce_read': enforce_read},
-            ),
-            'tam_new_message_number': ('get_tam_message_count', {'count_type': 'new', 'enforce_read': enforce_read}),
-            'tam_old_message_number': ('get_tam_message_count', {'count_type': 'old', 'enforce_read': enforce_read}),
-            'wlan_total_associates': ('wlan_devices_count', None),
-            'hosts_info': ('get_hosts_dict', {'enforce_read': enforce_read}),
-            'hosts_count': ('get_hosts_count', {'enforce_read': enforce_read}),
-            'mesh_topology': ('get_mesh_topology', None),
-            'device_vpn': ('get_host_vpn', {'enforce_read': enforce_read}),
-        }
-
-        # turn data to True if string is as listed
-        str_to_bool = {
-            'wan_is_connected': 'Connected',
-            'wan_link': 'Up',
-            'wps_active': 'active',
-            'wlanconfig': '1',
-            'tam': '1',
-            'deflection_enable': '1',
-            'myfritz_status': '1',
-        }
-
-        # Update link dict depending on connection type
-        if self.default_connection_service == 'PPP':
-            link.update(link_ppp)
-        elif self.default_connection_service == 'IP':
-            link.update(link_ip)
-
         # define client
         client = 'client'
         if avm_data_type.startswith('wan_current') or avm_data_type == 'wan_ip_v6':
@@ -1852,34 +1361,38 @@ class FritzDevice:
             return 'offline'
 
         # check if avm_data_type is linked and gather data
-        if avm_data_type in link:
-            device, service, action, in_arg, out_arg = link[avm_data_type]
+        if avm_data_type in READ_ACTIONS:
+            device, service, action, in_arg, out_arg = READ_ACTIONS[avm_data_type]
+            if device == 'WANConnectionDevice':
+                if self.default_connection_service not in ('IP', 'PPP'):
+                    return
+                service = service.format(self.default_connection_service)
             if in_arg is not None and index is None:
                 self.logger.warning(
                     f"avm_data_type={avm_data_type} used but required index '{in_arg[3:]}' not given. Request will be aborted."
                 )
                 return
             data = self._poll_data(client, device, service, action, in_arg, out_arg, index, enforce_read)
-        elif avm_data_type in link2:
-            attr, arg = link2[avm_data_type]
-            if not arg and index is not None:
-                arg = {'index': index}
-                data = getattr(self, attr)(**arg)
-            elif arg and index is not None:
-                arg.update({'index': index})
-                data = getattr(self, attr)(**arg)
-            elif arg and index is None:
-                data = getattr(self, attr)(**arg)
-            else:
-                data = getattr(self, attr)()
+        elif avm_data_type in READ_METHODS:
+            method, args, cached = READ_METHODS[avm_data_type]
+            args = dict(args)
+            if cached:
+                args['enforce_read'] = enforce_read
+            if index is not None:
+                args['index'] = index
+            data = getattr(self, method)(**args)
         else:
             return
 
         # correct data / adapt type of data
-        if avm_data_type in str_to_bool:
+        if avm_data_type in TRUE_RESPONSES:
             # keep error codes and missing values, they must not be taken for False
             if isinstance(data, str):
-                data = data == str_to_bool[avm_data_type]
+                data = data == TRUE_RESPONSES[avm_data_type]
+        elif avm_data_type in TENTH_DEGREES:
+            # error codes are no strings
+            if isinstance(data, str):
+                data = int(data) / 10
         elif avm_data_type == 'aha_device':
             # keep error codes and missing values, they must not be taken for OFF
             data = {'ON': True, 'OFF': False}.get(data, data)
@@ -1903,38 +1416,20 @@ class FritzDevice:
         """
         # self.logger.warning(f"_get_update_data called with device={device}, service={service}, action={action}, in_argument={in_argument}, out_argument={out_argument}, in_argument_value={in_argument_value}, enforce_read={enforce_read}")
 
-        data_args = []
-        cache_dict_key = f'{device}_{service}_{action}_{in_argument}_{in_argument_value}'
-
-        # create data_string for polling data from tr064 client
-        if in_argument is None:
-            data_args = [('attr', client), ('attr', device), ('attr', service), ('attr', action), ('arg', None)]
-        elif in_argument_value is not None:
-            if service.lower().startswith('wlan'):
-                data_args = [
-                    ('attr', client),
-                    ('attr', device),
-                    ('attr', service),
-                    ('sub', in_argument_value),
-                    ('attr', action),
-                    ('arg', None),
-                ]
-            else:
-                data_args = [
-                    ('attr', client),
-                    ('attr', device),
-                    ('attr', service),
-                    ('attr', action),
-                    ('arg', {in_argument: in_argument_value}),
-                ]
-
-        if not data_args:
+        if in_argument is not None and in_argument_value is None:
             return
+
+        cache_dict_key = f'{device}_{service}_{action}_{in_argument}_{in_argument_value}'
 
         # poll data from tr064 client
         if cache_dict_key not in self._data_cache or enforce_read:
             try:
-                data = walk_nodes(self, data_args)
+                if in_argument is None:
+                    data = self._call_action(client, device, service, action)
+                elif service == 'WLANConfiguration':
+                    data = self._call_action(client, device, service, action, wlan_index=in_argument_value)
+                else:
+                    data = self._call_action(client, device, service, action, {in_argument: in_argument_value})
             except Exception as e:
                 if isinstance(e, (requests.exceptions.ConnectionError, requests.exceptions.Timeout)):
                     self._reachable = False
@@ -1964,6 +1459,13 @@ class FritzDevice:
         else:
             return data
 
+    def _call_action(self, client: str, device: str, service: str, action: str, args=None, wlan_index=None):
+        """Call an action of the TR-064 client, e.g. self.client.LANDevice.Hosts.GetHostNumberOfEntries()"""
+        node = getattr(getattr(getattr(self, client), device), service)
+        if service == 'WLANConfiguration':
+            node = node[wlan_index]
+        return getattr(node, action)(**(args or {}))
+
     def _set_fritz_device(self, avm_data_type: str, args=None, wlan_index=None):
         """Set AVM Device based on avm_data_type and args"""
         if self.debug_log:
@@ -1971,57 +1473,29 @@ class FritzDevice:
                 f'_set_fritz_device called: avm_data_type={avm_data_type}, args={args}, wlan_index{wlan_index}'
             )
 
-        link = {
-            'set_call_origin': ('InternetGatewayDevice', 'X_VoIP', 'X_AVM_DE_DialSetConfig'),
-            'set_tam': ('InternetGatewayDevice', 'X_AVM_DE_TAM', 'SetEnable'),
-            'set_aha_device': ('InternetGatewayDevice', 'X_AVM_DE_Homeauto', 'SetSwitch'),
-            'set_deflection': ('InternetGatewayDevice', 'X_AVM_DE_OnTel', 'SetDeflectionEnable'),
-            'set_wlan': ('LANDevice', 'WLANConfiguration', 'SetEnable'),
-            'set_wps': ('LANDevice', 'WLANConfiguration', 'X_AVM_DE_SetWPSEnable'),
-            'reboot': ('InternetGatewayDevice', 'DeviceConfig', 'Reboot'),
-            'wol': ('LANDevice', 'Hosts', 'X_AVM_DE_GetAutoWakeOnLANByMACAddress'),
-            'reconnect_ppp': ('WANConnectionDevice', 'WANPPPConnection', 'ForceTermination'),
-            'reconnect_ipp': ('WANConnectionDevice', 'WANIPConnection', 'ForceTermination'),
-            'start_call': ('InternetGatewayDevice', 'X_VoIP', 'X_AVM_DE_DialNumber'),
-            'cancel_call': ('InternetGatewayDevice', 'X_VoIP', 'X_AVM_DE_DialHangup'),
-        }
-
-        if avm_data_type not in link:
+        if avm_data_type not in SET_ACTIONS:
             return
 
-        device, service, action = link[avm_data_type]
+        device, service, action = SET_ACTIONS[avm_data_type]
         if self.debug_log:
             self.logger.debug(f'avm_data_type={avm_data_type} -> {device}.{service}.{action}')
 
-        if service.lower().startswith('wlan'):
-            if wlan_index is None:
-                return
-            cmd_args = [
-                ('attr', 'client'),
-                ('attr', device),
-                ('attr', service),
-                ('sub', wlan_index),
-                ('attr', action),
-                ('arg', args),
-            ]
-        elif args is None:
-            cmd_args = [('attr', 'client'), ('attr', device), ('attr', service), ('attr', action), ('arg', None)]
-        else:
-            cmd_args = [('attr', 'client'), ('attr', device), ('attr', service), ('attr', action), ('arg', args)]
+        if service == 'WLANConfiguration' and wlan_index is None:
+            return
 
         try:
-            response = walk_nodes(self, cmd_args)
+            response = self._call_action('client', device, service, action, args, wlan_index)
         except Exception as e:
             self.logger.warning(f"Set FritzDevice with TR064 Client caused Error '{e}'")
             return
 
         if self.debug_log:
-            self.logger.debug(f'response={response} for cmd={cmd_args}.')
+            self.logger.debug(f'response={response} for {action}, args={args}.')
 
         # return response
         if isinstance(response, int) and 99 < response < 1000:
             self.logger.info(
-                f"Response was ErrorCode: {response} '{self.ERROR_CODES.get(response, None)}' for cmd={cmd_args}"
+                f"Response was ErrorCode: {response} '{self.ERROR_CODES.get(response, None)}' for {action}, args={args}"
             )
             return
         return response
@@ -2335,6 +1809,7 @@ class FritzDevice:
                 if data is not None:
                     item(data, self._plugin_instance.get_fullname())
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_wlan(self, wlan_index: int):
         """
         Get WLAN ON/OFF State
@@ -2374,6 +1849,7 @@ class FritzDevice:
         args = {'NewX_AVM_DE_WPSEnable': int(wps_enable)}
         return self._set_fritz_device('set_wps', args, wlan_index)
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_wps(self, wlan_index: int):
         """
         Get WPS state
@@ -2400,6 +1876,7 @@ class FritzDevice:
         args = {'NewIndex': tam_index, 'NewEnable': int(new_enable)}
         return self._set_fritz_device('set_tam', args)
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_tam(self, tam_index: int = 0):
         """
         Get TAM
@@ -3309,6 +2786,7 @@ class FritzHome:
         """
         return self._get_listinfo_elements('device')
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_device_element(self, ain: str):
         """
         Get the DOM element for the specified device.
@@ -3344,12 +2822,14 @@ class FritzHome:
         """
         return self.get_devices_as_dict().get(ain)
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_device_present(self, ain: str):
         """
         Get the device presence.
         """
         return self.aha_request('getswitchpresent', ain=ain, result_type='bool')
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_device_name(self, ain: str):
         """
         Get the device name.
@@ -3448,6 +2928,7 @@ class FritzHome:
         else:
             return self.set_switch_state_off(ain)
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_switch_power(self, ain: str):
         """
         Get the switch power consumption in W.
@@ -3457,6 +2938,7 @@ class FritzHome:
         if isinstance(value, int):
             return value / 1000  # value in 0.001W
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_switch_energy(self, ain: str):
         """
         Get the switch energy in Wh.
@@ -3465,6 +2947,7 @@ class FritzHome:
 
     # thermostat-related methods
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_temperature(self, ain: str):
         """
         Get the device temperature sensor value.
@@ -3556,12 +3039,14 @@ class FritzHome:
         """
         return self.get_devices_as_dict()[ain].hkr_boost
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_comfort_temperature(self, ain: str):
         """
         Get the thermostate comfort temperature.
         """
         return self._get_temperature(ain, 'gethkrkomfort')
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_eco_temperature(self, ain: str):
         """
         Get the thermostate eco temperature.
@@ -3582,6 +3067,7 @@ class FritzHome:
         """
         return self.aha_request('setsimpleonoff', ain=ain, param={'onoff': 1}, result_type='bool')
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def set_state_toggle(self, ain: str):
         """
         Toggle the switch/actuator/lightbulb state.
@@ -3660,20 +3146,24 @@ class FritzHome:
     def _set_blind_state(self, ain: str, state: str) -> None:
         self.aha_request('setblind', ain=ain, param={'target': state})
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def set_blind_open(self, ain: str) -> None:
         """Open the blind."""
         self._set_blind_state(ain, 'open')
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def set_blind_close(self, ain: str) -> None:
         """Close the blind."""
         self._set_blind_state(ain, 'close')
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def set_blind_stop(self, ain: str) -> None:
         """Stop the blind."""
         self._set_blind_state(ain, 'stop')
 
     # Color-related methods
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def _get_colordefaults(self, ain: str):
         """
         Get colour defaults
@@ -3801,6 +3291,7 @@ class FritzHome:
         )
         return False
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_colors(self, ain: str) -> dict:
         """
         Get colors (HSV-space) supported by this lightbulb.
@@ -3906,6 +3397,7 @@ class FritzHome:
         self.logger.debug(f"set_hsv: in mapped '{mapped}': result_hs={result_hs}, result_l={result_l}")
         return bool(result_hs) and bool(result_l)
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def set_color_discrete(self, ain: str, hue: int, duration: int = 0):
         """
         Set Led color to the closest discrete hue value. Currently, only those are supported for FritzDect500 RGB LED bulbs
@@ -3952,6 +3444,7 @@ class FritzHome:
 
         return self.aha_request('setcolor', ain=ain, param=param, result_type='int')
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_color_temps(self, ain: str):
         """
         Get temperatures supported by this lightbulb.
@@ -3990,6 +3483,7 @@ class FritzHome:
 
     # Template-related methods
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def update_templates(self):
         """
         Update templates
@@ -4015,18 +3509,21 @@ class FritzHome:
             pass
         return True
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_template_elements(self):
         """
         Get the DOM elements for the template list.
         """
         return self._get_listinfo_elements('template')
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_templates(self):
         """
         Get the list of all known templates.
         """
         return list(self.get_templates_as_dict().values())
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_templates_as_dict(self):
         """
         Get the list of all known templates.
@@ -4035,6 +3532,7 @@ class FritzHome:
             self.update_templates()
         return self._templates
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     @NoAttributeError
     def get_template_by_ain(self, ain: str):
         """
@@ -4042,6 +3540,7 @@ class FritzHome:
         """
         return self.get_templates_as_dict()[ain]
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def apply_template(self, ain: str):
         """
         Applies a template.
@@ -4212,6 +3711,7 @@ class FritzHome:
             if self._has_feature(FritzHome.FritzhomeDeviceFeatures.HUM_SENSOR):
                 self.device_functions.append('humidity_sensor')
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     class FritzhomeTemplate(FritzhomeEntityBase):
         """The Fritzhome Template class."""
 
@@ -4287,6 +3787,7 @@ class FritzHome:
             self.battery_level = get_optional_node_value_as_int(node, 'battery')
 
         # General
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def get_present(self):
             """Check if the device is present."""
             return self._fritz.get_device_present(self.ain)
@@ -4340,6 +3841,7 @@ class FritzHome:
                 button = FritzHome.FritzhomeButton(element)
                 self.buttons[button.button_identifier] = button
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def get_button_by_ain(self, ain):
             return self.buttons[ain]
 
@@ -4381,6 +3883,7 @@ class FritzHome:
             if not self.connected:
                 return
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def has_light(self):
             """Check if the device has LightBulb function."""
             return self._has_feature(FritzHome.FritzhomeDeviceFeatures.LIGHT)
@@ -4418,10 +3921,12 @@ class FritzHome:
                 else:
                     self.current = 0.0
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def get_switch_power(self):
             """The switch state."""
             return self._fritz.get_switch_power(self.ain)
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def get_switch_energy(self):
             """Get the switch energy."""
             return self._fritz.get_switch_energy(self.ain)
@@ -4434,6 +3939,7 @@ class FritzHome:
             if not self.connected:
                 return
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def has_repeater(self):
             """Check if the device has repeater function."""
             return self._has_feature(FritzHome.FritzhomeDeviceFeatures.DECT_REPEATER)
@@ -4507,6 +4013,7 @@ class FritzHome:
                 self.temperature_offset = get_node_value_as_float_10(temperature_element, 'offset')  # value in 0.1 °C
                 self.current_temperature = get_node_value_as_float_10(temperature_element, 'celsius')  # value in 0.1 °C
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def get_temperature(self):
             """Get the device temperature value."""
             return self._fritz.get_temperature(self.ain)
@@ -4572,6 +4079,7 @@ class FritzHome:
                 self.nextchange_endperiod = get_node_value_as_int(nextchange_element, 'endperiod')
                 self.nextchange_temperature = get_temp_from_node(nextchange_element, 'tchange')
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def get_temperature(self):
             """Get the device temperature value."""
             return self._fritz.get_temperature(self.ain)
@@ -4592,14 +4100,17 @@ class FritzHome:
             """Set the thermostate to window open."""
             return self._fritz.set_boost(self.ain, seconds)
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def get_comfort_temperature(self):
             """Get the thermostate comfort temperature."""
             return self._fritz.get_comfort_temperature(self.ain)
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def get_eco_temperature(self):
             """Get the thermostate eco temperature."""
             return self._fritz.get_eco_temperature(self.ain)
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def get_hkr_state(self):
             """Get the thermostate state."""
             return {
@@ -4609,6 +4120,7 @@ class FritzHome:
                 self.temperature_comfort: 'comfort',
             }.get(self.target_temperature, 'manual')
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def set_hkr_state(self, state):
             """Set the state of the thermostat.
             Possible values for state are: 'on', 'off', 'comfort', 'eco'.
@@ -4647,14 +4159,17 @@ class FritzHome:
                 self.endpositionsset = get_node_value_as_int_as_bool(blind_element, 'endpositionsset')
                 self.blind_mode = get_node_value(blind_element, 'mode')
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def set_blind_open(self):
             """Open the blind."""
             self._fritz.set_blind_open(self.ain)
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def set_blind_close(self):
             """Close the blind."""
             self._fritz.set_blind_close(self.ain)
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def set_blind_stop(self):
             """Stop the blind."""
             self._fritz.set_blind_stop(self.ain)
@@ -4693,6 +4208,7 @@ class FritzHome:
             self.simpleonoff = True
             self._fritz.set_state_on(self.ain)
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def set_state_toggle(self):
             """Toggle light bulb state."""
             self.simpleonoff = not self.simpleonoff
@@ -4800,6 +4316,7 @@ class FritzHome:
 
                 self.hsv = None if self.color is None else [*self.color, level]
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def get_colors(self):
             """Get the supported colors."""
             if self.has_color():
@@ -4812,11 +4329,13 @@ class FritzHome:
             if self.has_color():
                 self._fritz.set_color(self.ain, hsv, duration, True)
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def set_unmapped_color(self, hsv, duration=0):
             """Set unmapped HSV color (Free color selection)."""
             if self.has_color():
                 self._fritz.set_color(self.ain, hsv, duration, False)
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def get_color_temps(self):
             """Get the supported color temperatures energy."""
             if self.has_color():
@@ -4851,6 +4370,7 @@ class FritzHome:
             if humidity_element:
                 self.humidity = get_node_value_as_int(humidity_element, 'rel_humidity')
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     class FritzhomeDeviceHanFunUnit(FritzhomeDeviceBase):
         """The Fritzhome Device class."""
 
@@ -5375,6 +4895,7 @@ class FritzHomeRest(FritzHome):
             return super().set_state_off(ain)
         return self._put_unit(ain, {'onOffInterface': {'active': False}})
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def set_state_toggle(self, ain: str):
         value = self._read_rest_value(ain, 'simpleonoff')
         if value is None:
@@ -5698,12 +5219,13 @@ class Callmonitor:
 
     def item_list_incoming(self) -> list:
         """Returns duration item list of items for incoming direction"""
-        return self._plugin_instance.get_item_list(filter_key='monitor_item_type', filter_value='incoming')
+        return self._plugin_instance.get_item_list(filter_key='direction', filter_value='in')
 
     def item_list_outgoing(self) -> list:
         """Returns duration item list of items for outgoing direction"""
-        return self._plugin_instance.get_item_list(filter_key='monitor_item_type', filter_value='outgoing')
+        return self._plugin_instance.get_item_list(filter_key='direction', filter_value='out')
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def item_count_total(self):
         """Returns number of monitor items (all items of MonitoringService service)"""
         return len(self.item_list())

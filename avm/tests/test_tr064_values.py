@@ -1,11 +1,47 @@
 """Values read from the device using TR-064."""
 
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 import requests
 
+from plugins.avm import CALL_MONITOR_ATTRIBUTES, TR064_ATTRIBUTES, FritzDevice
 from plugins.avm.tests.test_plugin_lifecycle import Item, create_device, create_plugin
+from plugins.avm.tr064_links import READ_ACTIONS, READ_METHODS, TRUE_RESPONSES
+
+
+class TestLinks(unittest.TestCase):
+    """Tables of tr064_links.py"""
+
+    def test_all_readable_values_are_linked(self):
+        links = {*READ_ACTIONS, *READ_METHODS, 'device_connection_location'}
+        self.assertEqual(set(TR064_ATTRIBUTES) - set(CALL_MONITOR_ATTRIBUTES) - {'reboot'} - links, set())
+        self.assertEqual(set(TRUE_RESPONSES) - links, set())
+
+    def test_action_is_called_by_type_of_connection(self):
+        device = create_device(create_plugin())
+        for connection, service in (('IP', 'WANIPConnection'), ('PPP', 'WANPPPConnection'), (None, None)):
+            with self.subTest(connection=connection):
+                device._data_cache.clear()
+                device.default_connection_service = connection
+                action = mock.Mock(return_value={'NewUptime': '5'})
+                device.client = SimpleNamespace(
+                    WANConnectionDevice=SimpleNamespace(**{str(service): SimpleNamespace(GetInfo=action)})
+                )
+                self.assertEqual(device._poll_fritz_device('wan_uptime'), '5' if connection else None)
+                self.assertEqual(action.call_count, 1 if connection else 0)
+
+    def test_index_of_wlan_selects_the_service(self):
+        device = create_device(create_plugin())
+        services = [mock.Mock(), mock.Mock()]
+        services[1].GetInfo.return_value = {'NewSSID': 'guest'}
+        device.client = SimpleNamespace(LANDevice=SimpleNamespace(WLANConfiguration=services))
+        self.assertEqual(device._poll_fritz_device('wlanconfig_ssid', 1), 'guest')
+        device._set_fritz_device('set_wlan', {'NewEnable': 1}, 1)
+        services[1].GetInfo.assert_called_once_with()
+        services[1].SetEnable.assert_called_once_with(NewEnable=1)
+        self.assertEqual(services[0].mock_calls, [])
 
 
 class TestUnavailableValues(unittest.TestCase):
@@ -22,6 +58,28 @@ class TestUnavailableValues(unittest.TestCase):
 
         self.device._poll_data.return_value = '1'
         self.assertIs(self.device._poll_fritz_device('wlanconfig', 0), True)
+
+    def test_temperatures_are_converted(self):
+        infos = {
+            'NewFirmwareVersion': '04.94',
+            'NewTemperatureCelsius': '215',
+            'NewHkrSetTemperature': '210',
+            'NewHkrReduceTemperature': '165',
+            'NewHkrComfortTemperature': '220',
+        }
+        device = create_device(create_plugin())
+        for response in (infos, 713, dict.fromkeys(infos)):
+            for avm_data_type, expected in (
+                ('temperature', 21.5),
+                ('set_temperature', 21.0),
+                ('set_temperature_reduced', 16.5),
+                ('set_temperature_comfort', 22.0),
+            ):
+                with self.subTest(avm_data_type=avm_data_type, response=response):
+                    if response is not infos:
+                        expected = 713 if response == 713 else None
+                    with mock.patch.object(device, '_call_action', return_value=response):
+                        self.assertEqual(device._poll_fritz_device(avm_data_type, '1', enforce_read=True), expected)
 
     def test_item_keeps_its_value(self):
         item = Item(True)
@@ -110,7 +168,7 @@ class TestCyclicUpdate(unittest.TestCase):
         others = [self.add_item('software_version')[0], self.add_item('serial_number')[0]]
         timeout = requests.exceptions.ReadTimeout('timeout')
         with (
-            mock.patch('plugins.avm.walk_nodes', side_effect=timeout) as request,
+            mock.patch.object(FritzDevice, '_call_action', side_effect=timeout) as request,
             mock.patch('plugins.avm.time.time', return_value=1000) as now,
         ):
             self.device.cyclic_item_update()
@@ -258,7 +316,7 @@ class TestRequestsPerCycle(TestCyclicUpdate):
             self.assertEqual(self.device._request.call_count, 6)
 
     def test_value_read_before_the_cycle_is_not_used(self):
-        with mock.patch('plugins.avm.walk_nodes', side_effect=[{'NewUpTime': '1'}, {'NewUpTime': '2'}]):
+        with mock.patch.object(FritzDevice, '_call_action', side_effect=[{'NewUpTime': '1'}, {'NewUpTime': '2'}]):
             self.device._poll_fritz_device('uptime', enforce_read=True)
             self.device.cyclic_item_update()
         self.assertEqual([value for value, _ in self.item.writes], ['2'])

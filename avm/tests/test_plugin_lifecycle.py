@@ -305,6 +305,27 @@ class TestTr064Items(unittest.TestCase):
                         config = self.plugin.add_item.call_args.kwargs['config_data_dict']
                         self.assertEqual(config['index'], expected)
 
+    def test_ignored_items_are_logged_once_with_reason(self):
+        self.plugin._call_monitor = True
+        for avm_data_type, conf, interfaces, reason in (
+            ('tam', {}, (), "attribute 'avm_tam_index' is missing"),
+            ('tam', {'avm_tam_index': 6}, (), "attribute 'avm_tam_index' is not in valid range 1-5"),
+            ('network_device', {}, (), "attribute 'avm_mac' is missing"),
+            ('aha_device', {}, (), "attribute 'avm_ain' is missing or belongs to another instance"),
+            ('monitor_trigger', {'avm_incoming_allowed': '1'}, (), "attribute 'avm_target_number' is missing"),
+            ('power', {'avm_ain': self.AIN}, (), "plugin parameter 'avm_smarthome' is not set"),
+            ('unit_type', {'avm_ain': self.AIN}, ('aha',), 'it needs REST'),
+            ('switch_mode', {'avm_ain': self.AIN}, ('rest',), 'it needs AHA'),
+            ('unknown', {}, (), 'unknown avm_data_type'),
+        ):
+            with self.subTest(avm_data_type=avm_data_type, conf=conf):
+                self.plugin._smarthome_interfaces = interfaces
+                with self.assertLogs(self.plugin.logger, 'WARNING') as logs:
+                    self.assertIsNone(self.plugin.parse_item(Item(None, avm_data_type=avm_data_type, **conf)))
+                self.assertEqual(len(logs.output), 1)
+                self.assertIn(f"avm_data_type '{avm_data_type}' will be ignored: {reason}", logs.output[0])
+        self.plugin.add_item.assert_not_called()
+
     def test_vpn_hostname_is_inherited_from_up_to_two_levels(self):
         for levels, expected in ((0, 'phone'), (2, 'phone'), (3, None)):
             with self.subTest(levels=levels):
