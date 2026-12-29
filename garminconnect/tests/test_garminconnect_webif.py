@@ -110,6 +110,12 @@ def test_overview_renders_without_fetching_secondary_data():
     assert '2026-12-28' in html
     assert html.count('class="garmin-datepicker"') == 2
     assert 'id="update-history"' in html
+    assert '<output id="garmin-page-loading"' in html
+    assert 'id="garmin-page-loading" role="status"' not in html
+    assert '<output id="history-update-status"' in html
+    assert 'id="history-update-status" role="status"' not in html
+    assert '<output id="items-status"' in html
+    assert 'id="items-status" role="status"' not in html
     assert '<th scope="row" class="py-1 text-left" style="width: 50%"><strong>E-Mail</strong></th>' in html
     assert '<th scope="row" class="py-1 text-left" style="font-weight: bold;">Schritte</th>' in html
     for chart in ('activity-time', 'energy', 'activity-comparison', 'steps', 'stress', 'body_battery'):
@@ -198,11 +204,10 @@ def test_chart_endpoint_uses_selected_date_and_preserves_missing_values(chart, p
 
 
 @pytest.mark.parametrize(('chart', 'payload'), [('steps', {}), ('stress', []), ('body_battery', {})])
-def test_chart_rejects_invalid_response_shapes(chart, payload, caplog):
+def test_chart_rejects_invalid_response_shapes(chart, payload, caplog, monkeypatch):
     api = Mock()
-    {'steps': api.get_steps_data, 'stress': api.get_stress_data, 'body_battery': api.get_body_battery}[
-        chart
-    ].return_value = payload
+    method = {'steps': api.get_steps_data, 'stress': api.get_stress_data, 'body_battery': api.get_body_battery}[chart]
+    monkeypatch.setattr(method, 'return_value', payload)
     webif = object.__new__(WebInterface)
     webif.logger = logging.getLogger(__name__)
     webif.plugin = SimpleNamespace(_api_lock=RLock(), login=lambda: api, _get_date=lambda date: datetime(2026, 12, 28))

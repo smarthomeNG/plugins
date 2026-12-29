@@ -42,6 +42,8 @@ if TYPE_CHECKING:
     from lib.item import Item
     from plugins.database import Database
 
+INVALID_DATE = 'Invalid date'
+
 
 class WebInterface(SmartPluginWebIf):
     def __init__(self, webif_dir, plugin):
@@ -118,7 +120,7 @@ class WebInterface(SmartPluginWebIf):
         try:
             selected = datetime.strptime(date, '%Y-%m-%d').date()
         except (TypeError, ValueError) as err:
-            raise cherrypy.HTTPError(400, 'Invalid date') from err
+            raise cherrypy.HTTPError(400, INVALID_DATE) from err
         if selected >= self.plugin.shtime.now().date():
             raise cherrypy.HTTPError(400, 'Only past dates may be updated')
         items = [item for item in self.plugin.get_item_list() if self.plugin.has_iattr(item.conf, 'garmin_history')]
@@ -145,25 +147,30 @@ class WebInterface(SmartPluginWebIf):
             raise cherrypy.HTTPError(503, f'Database plugin "{configured}" not found')
         database = None
         for item in items:
-            owners = {
-                owner
-                for callback in item.get_method_triggers()
-                if isinstance(owner := getattr(callback, '__self__', None), Database)
-                and (explicit is None or owner is explicit)
-            }
-            if not owners:
-                raise cherrypy.HTTPError(503, f'No database callback registered for item "{item.property.path}"')
-            if len(owners) != 1:
-                raise cherrypy.HTTPError(400, f'Multiple database plugins handle item "{item.property.path}"')
-            owner = owners.pop()
-            if not owner.alive:
-                raise cherrypy.HTTPError(503, f'Database plugin "{owner.get_configname()}" is not active')
+            owner = self._history_database_owner(item, explicit)
             if database is not None and owner is not database:
                 raise cherrypy.HTTPError(400, 'Garmin history items must use the same database plugin')
             database = owner
         if database is None:
             raise cherrypy.HTTPError(400, 'No Garmin history items configured')
         return database
+
+    def _history_database_owner(self, item: 'Item', explicit: 'Database | None') -> 'Database':
+        from plugins.database import Database
+
+        owners = set()
+        for callback in item.get_method_triggers():
+            owner = getattr(callback, '__self__', None)
+            if isinstance(owner, Database) and (explicit is None or owner is explicit):
+                owners.add(owner)
+        if not owners:
+            raise cherrypy.HTTPError(503, f'No database callback registered for item "{item.property.path}"')
+        if len(owners) != 1:
+            raise cherrypy.HTTPError(400, f'Multiple database plugins handle item "{item.property.path}"')
+        owner = owners.pop()
+        if not owner.alive:
+            raise cherrypy.HTTPError(503, f'Database plugin "{owner.get_configname()}" is not active')
+        return owner
 
     def _write_history(self, database: 'Database', items: list['Item'], stats: dict, selected: Date) -> list[dict]:
         from plugins.database.constants import COL_ITEM_ID
@@ -276,7 +283,7 @@ class WebInterface(SmartPluginWebIf):
         try:
             selected_date = self.plugin._get_date(date).strftime('%Y-%m-%d')
         except (TypeError, ValueError, OverflowError) as err:
-            raise cherrypy.HTTPError(400, 'Invalid date') from err
+            raise cherrypy.HTTPError(400, INVALID_DATE) from err
         with self.plugin._api_lock:
             api = self.plugin.login()
             if api is None:
@@ -354,7 +361,7 @@ class WebInterface(SmartPluginWebIf):
         try:
             selected_date = self.plugin._get_date(date).strftime('%Y-%m-%d')
         except (ValueError, TypeError, OverflowError) as err:
-            raise cherrypy.HTTPError(400, 'Invalid date') from err
+            raise cherrypy.HTTPError(400, INVALID_DATE) from err
 
         heart_rates = self.plugin.get_heart_rates(selected_date)
         activities = self.plugin.get_activities(selected_date)

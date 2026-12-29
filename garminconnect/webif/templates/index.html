@@ -38,11 +38,11 @@
 {% set tab5title = _('Rohdaten') %}
 
 {% block headtable %}
-<div id="garmin-page-loading" role="status" hidden style="position: fixed; inset: 0; z-index: 2000; background: rgba(0, 0, 0, 0.3);">
+<output id="garmin-page-loading" hidden style="position: fixed; inset: 0; z-index: 2000; background: rgba(0, 0, 0, 0.3);">
     <div class="card p-3" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);">
         <span><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> {{ _('Daten werden geladen') }}</span>
     </div>
-</div>
+</output>
 <table class="table table-striped table-hover">
 	<tbody>
 		<tr>
@@ -130,7 +130,7 @@
             {% if selected_date and selected_date < now.strftime('%Y-%m-%d') %}
             <button id="update-history" type="button" class="btn btn-outline-primary mt-3">{{ _('Gespeicherten Tag aktualisieren') }}</button>
             <p class="small mt-2">{{ _('Nur abgeschlossene Schnappschüsse. Aktuelle Items bleiben unverändert.') }}</p>
-            <div id="history-update-status" role="status" class="small" style="white-space: pre-wrap;"></div>
+            <output id="history-update-status" class="small" style="white-space: pre-wrap;"></output>
             {% endif %}
         </div>
     </div>
@@ -469,7 +469,7 @@
     <div class="container-fluid pt-3">
         <p>{{ _('Die Item-Werte sind unabhängig vom ausgewählten Datum.') }}</p>
         <button id="refresh-items" type="button" class="btn btn-shng btn-sm">{{ _('Items aktualisieren') }}</button>
-        <p id="items-status" role="status" hidden><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> {{ _('Daten werden geladen') }}</p>
+        <output id="items-status" hidden><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> {{ _('Daten werden geladen') }}</output>
         <p id="items-error" role="alert" hidden>{{ _('Item-Werte konnten nicht geladen werden') }}</p>
         <p id="items-empty" hidden>{{ _('Keine Garmin-Items konfiguriert') }}</p>
         <div class="table-responsive">
