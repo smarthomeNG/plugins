@@ -184,12 +184,6 @@ class AVM(SmartPlugin):
     # time in seconds between the tries to connect interfaces, which were not reachable at start
     CONNECT_CYCLE = 60
 
-    # ToDo: FritzHome.handle_updated_item: implement 'saturation'
-    # ToDo: FritzHome.handle_updated_item: implement 'unmapped_hue'
-    # ToDo: FritzHome.handle_updated_item: implement 'unmapped_saturation'
-    # ToDo: FritzHome.handle_updated_item: implement 'hsv'
-    # ToDo: FritzHome.handle_updated_item: implement 'color'
-
     def __init__(self, sh):
         """Initializes the plugin."""
         # Call init code of parent class (SmartPlugin)
@@ -862,6 +856,11 @@ class AVM(SmartPlugin):
         def read():
             try:
                 current_value = read_value()
+                if current_value is None:
+                    self.logger.warning(
+                        f'Value of item {item.property.path} could not be read after write, as it is not available'
+                    )
+                    return
                 # check and set the item in one step, so an outdated value can't replace a newer one
                 with self._read_after_write_lock:
                     if not self.alive or self._read_after_write_timers.get(item) is not timer:
@@ -2955,6 +2954,13 @@ class FritzHome:
 
         start_time = int(time.time())
 
+        # do not request the device, if there is nothing to be updated
+        items = [item for item in self.item_list() if self._is_due(item, start_time, read_all)]
+        if not items:
+            self.logger.debug('No smarthome item is due.')
+            self.initial_read_done = True
+            return
+
         # first update aha device data
         if not self.update_devices():
             self.logger.warning('Update of smarthome devices not successful. No update of item values possible.')
@@ -2962,7 +2968,6 @@ class FritzHome:
 
         update_time = int(time.time())
         self.logger.debug(f'Update of AHA-Device data took {update_time - start_time}s')
-        item_count = 0
 
         # add device statistics to devices if activated and due
         if (
@@ -2972,44 +2977,18 @@ class FritzHome:
             self.last_device_statistics_update = update_time
             self.add_device_statistics_to_devices()
 
-        # iterate over items and get data
-        for item in self.item_list():
+        # iterate over due items and get data
+        for item in items:
             if not self._plugin_instance.alive:
                 return
 
-            # get item config
             item_config = self._plugin_instance.get_item_config(item)
             avm_data_type = item_config['avm_data_type']
             ain = item_config['index']
-            cycle = item_config['avm_data_cycle']
-            next_time = item_config['next_update']
 
-            # Just read items with cycle == 0 at init
-            if cycle == 0 and self.initial_read_done and not read_all:
-                self.logger.debug(f'Item={item.property.path} just read at init. No further update.')
-                continue
+            # set next due date, even if there is no value; otherwise the device would be requested in each run
+            item_config['next_update'] = start_time + item_config['avm_data_cycle']
 
-            # check if item is already due
-            if next_time > update_time:
-                # self.logger.debug(f"Item={item.property.path} is not due, yet.")
-                continue
-
-            self.logger.debug(
-                f'Item={item.property.path} with avm_data_type={avm_data_type} and ain={ain} will be updated'
-            )
-
-            # Attributes that are write-only commands with no corresponding read commands are excluded from status updates via update black list:
-            update_black_list = ALL_ATTRIBUTES_WRITEONLY
-            if avm_data_type in update_black_list:
-                self.logger.info(f"avm_data_type '{avm_data_type}' is in update blacklist. Item will not be updated")
-                continue
-
-            # Remove "set_" prefix to set corresponding r/o or r/w item to returned value:
-            if avm_data_type.startswith('set_'):
-                avm_data_type = avm_data_type[len('set_') :]
-
-            # get value
-            item_count += 1
             value = self._get_item_value(ain, avm_data_type)
             if value is None:
                 self.logger.debug(
@@ -3017,16 +2996,25 @@ class FritzHome:
                 )
                 continue
 
-            # set item
             item(value, self._plugin_instance.get_fullname())
-
-            # set next due date
-            item_config['next_update'] = update_time + cycle
 
         # set initial_read_done to True
         self.initial_read_done = True
 
-        self.logger.debug(f'Update of {item_count} AHA-Items took {int(time.time()) - update_time}s')
+        self.logger.debug(f'Update of {len(items)} AHA-Items took {int(time.time()) - update_time}s')
+
+    def _is_due(self, item, current_time: int, read_all: bool) -> bool:
+        """Check, if the item has to be updated"""
+        item_config = self._plugin_instance.get_item_config(item)
+        # write only items have no value to be read
+        if item_config['avm_data_type'] in ALL_ATTRIBUTES_WRITEONLY:
+            return False
+        if read_all:
+            return True
+        # items with cycle == 0 are just read at init
+        if item_config['avm_data_cycle'] == 0 and self.initial_read_done:
+            return False
+        return item_config['next_update'] <= current_time
 
     def _get_item_value(self, ain: str, avm_data_type: str):
         """Return the last value read from the device or None, if it is not available"""
@@ -3160,52 +3148,43 @@ class FritzHome:
         :return:             tuple with content_type, response (as text or json depending on content_type)
         """
 
-        if params is None:
-            params = {}
+        def send(sid):
+            # do not add the Session ID to params, as these are logged
+            return self.connector.session.get(
+                url=url, params={**(params or {}), 'sid': sid}, verify=self.connector.verify, timeout=self._timeout
+            )
 
-        def get_sid():
-            """
-            Generator to provide the sid two times in case the first try failed.
-            This can happen on an invalid or expired sid. In this case the sid is regenerated for the second try.
-            """
+        try:
             sid = self.connector.sid
-            yield sid
-            yield self.connector.renew_sid(sid)
-
-        response = None
-        request_error = None
-        for sid in get_sid():
-            params['sid'] = sid
-            response = None
-
             try:
-                response = self.connector.session.get(
-                    url=url, params=params, verify=self.connector.verify, timeout=self._timeout
-                )
+                response = send(sid)
             except requests.exceptions.Timeout:
-                if self._timeout < 31:
-                    self._timeout += 5
-                    msg = f'HTTP request timed out. Timeout extended by 5s to {self._timeout}'
-                else:
-                    msg = 'HTTP request timed out.'
-                self.logger.info(msg)
-                raise FritzHttpTimeoutError(msg)
-            except requests.exceptions.RequestException as e:
-                request_error = e
-                self.logger.warning(f'Exception occurred in session get: {e}')
-                continue
+                raise
+            except requests.exceptions.ConnectionError:
+                # the device may have closed the connection of the session
+                response = send(sid)
+            if response.status_code == 403:
+                # the Session ID is invalid or expired
+                response = send(self.connector.renew_sid(sid))
+        except requests.exceptions.Timeout:
+            if self._timeout < 31:
+                self._timeout += 5
+                msg = f'HTTP request timed out. Timeout extended by 5s to {self._timeout}'
             else:
-                if response.status_code == 200:
-                    content_type = response.headers.get('content-type')
-                    if not content_type:
-                        raise FritzHttpInterfaceError('HTTP response has no content-type header.')
-                    if 'json' in content_type:
-                        return content_type, response.json()
-                    return content_type, response.text
+                msg = 'HTTP request timed out.'
+            self.logger.info(msg)
+            raise FritzHttpTimeoutError(msg) from None
+        except requests.exceptions.RequestException as e:
+            # the text of the error contains the url including the Session ID
+            raise FritzHttpInterfaceError(f'HTTP request failed: {type(e).__name__}') from None
 
-        if response is None:
-            msg = f'HTTP request failed after SID retry: {request_error!r}'
-            raise FritzHttpInterfaceError(msg)
+        if response.status_code == 200:
+            content_type = response.headers.get('content-type')
+            if not content_type:
+                raise FritzHttpInterfaceError('HTTP response has no content-type header.')
+            if 'json' in content_type:
+                return content_type, response.json()
+            return content_type, response.text
 
         if response.status_code == 403:
             msg = f"{response.status_code!r} Forbidden: 'Session-ID ungültig oder Benutzer nicht autorisiert'"
@@ -3250,8 +3229,8 @@ class FritzHome:
             self.logger.warning(f"Error '{e}' occurred during requesting AHA Interface")
             return None
 
-        content_type, charset = [item.strip() for item in header.split(';')]
-        # encoding = charset.split("=")[-1].strip()
+        # the header may contain further parameters like charset
+        content_type = header.split(';')[0].strip().lower()
 
         if content_type == 'text/xml':
             self.last_request = content
@@ -3477,16 +3456,16 @@ class FritzHome:
         if isinstance(value, int):
             return value / 10
 
-    def _get_temperature(self, ain: str, cmd: str):
+    def _get_temperature(self, ain: str, cmd: str) -> Union[float, None]:
         """
-        Get temperature raw value
+        Get temperature or None, if it is not available
 
         Temperatur-Wert in 0,5 °C:
             Wertebereich: 16 – 56 mit 8 bis 28°C, 16 <= 8°C, 17 = 8,5°C...... 56 >= 28°C
             254 = ON , 253 = OFF
         """
         plain = self.aha_request(cmd=cmd, ain=ain, result_type='int')
-        return (plain - 16) / 2 + 8
+        return None if plain is None else (plain - 16) / 2 + 8
 
     def get_target_temperature(self, ain):
         """
@@ -3500,9 +3479,10 @@ class FritzHome:
         """
         temp = int(16 + ((float(temperature) - 8) * 2))
 
-        if temp < min(range(16, 56)):
+        # 253 is the value for off, which is read as 126.5
+        if temp < 16:
             temp = 253
-        elif (temp > max(range(16, 56))) and (temp != 253):
+        elif temp > 56 and temp != 253:
             temp = 254
 
         self.aha_request('sethkrtsoll', ain=ain, param={'param': temp})
@@ -3696,11 +3676,12 @@ class FritzHome:
             self.logger.error(f'set_hue: hue value must be between 0 and 359. hue set to {hue}')
 
         saturation = getattr(self.get_devices_as_dict()[ain], 'saturation', None)
-        if saturation:
+        if saturation is not None:
             self.logger.debug(f'set_hue: {hue=}, {saturation=}')
             self.set_color(ain, hs=[int(hue), saturation], duration=duration, mapped=False)
             return True
 
+        self.logger.warning(f"set_hue: current saturation of '{ain}' is not available, hue can not be set")
         return False
 
     @NoKeyOrAttributeError
@@ -3723,11 +3704,12 @@ class FritzHome:
             )
 
         hue = getattr(self.get_devices_as_dict()[ain], 'hue', None)
-        if hue:
+        if hue is not None:
             self.logger.debug(f'success: set_saturation: {saturation=}, hue {hue=}')
             self.set_color(ain, hs=[hue, int(saturation)], duration=duration, mapped=False)
             return True
 
+        self.logger.warning(f"set_saturation: current hue of '{ain}' is not available, saturation can not be set")
         return False
 
     @NoKeyOrAttributeError
@@ -3735,7 +3717,6 @@ class FritzHome:
         """
         get unmapped hue value represented in hsv domain as integer value in range 0-359
         """
-        self.logger.debug('get_unmapped_hue called.')
         return self.get_devices_as_dict()[ain].unmapped_hue
 
     def set_unmapped_hue(self, ain: str, hue: int, duration: int = 1) -> bool:
@@ -3749,17 +3730,18 @@ class FritzHome:
             self.logger.error(f'set_unmapped_hue: hue value must be between 0 and 359. hue set to {hue}')
 
         saturation = getattr(self.get_devices_as_dict()[ain], 'unmapped_saturation', None)
-        if not saturation:
+        if saturation is None:
             self.logger.info(
                 "set_unmapped_hue: unable to get value for 'unmapped_saturation', try to use value for 'saturation'"
             )
             saturation = getattr(self.get_devices_as_dict()[ain], 'saturation', None)
 
-        if saturation:
+        if saturation is not None:
             self.logger.debug(f'set_unmapped_hue: hue {hue}, saturation {saturation}')
             self.set_color(ain, hs=[int(hue), saturation], duration=duration, mapped=False)
             return True
 
+        self.logger.warning(f"set_unmapped_hue: current saturation of '{ain}' is not available, hue can not be set")
         return False
 
     @NoKeyOrAttributeError
@@ -3767,7 +3749,6 @@ class FritzHome:
         """
         get saturation as integer value between 0-255.
         """
-        self.logger.warning('Debug: get_unmapped_saturation called.')
         return self.get_devices_as_dict()[ain].unmapped_saturation
 
     def set_unmapped_saturation(self, ain: str, saturation: int, duration: int = 1) -> bool:
@@ -3784,17 +3765,20 @@ class FritzHome:
             )
 
         hue = getattr(self.get_devices_as_dict()[ain], 'unmapped_hue', None)
-        if not hue:
+        if hue is None:
             self.logger.info(
                 "set_unmapped_saturation: unable to get value for 'unmapped_hue', try to use value for 'hue'"
             )
             hue = getattr(self.get_devices_as_dict()[ain], 'hue', None)
 
-        if hue:
+        if hue is not None:
             self.logger.debug(f'success: set_unmapped_saturation: {saturation=}, {hue=}')
             self.set_color(ain, hs=[hue, int(saturation)], duration=duration, mapped=False)
             return True
 
+        self.logger.warning(
+            f"set_unmapped_saturation: current hue of '{ain}' is not available, saturation can not be set"
+        )
         return False
 
     def get_colors(self, ain: str) -> dict:
@@ -4277,15 +4261,10 @@ class FritzHome:
             self.connected = get_node_value_as_int_as_bool(node, 'present')
             self.tx_busy = get_node_value_as_int_as_bool(node, 'txbusy')
 
-            try:
-                self.battery_low = get_node_value_as_int_as_bool(node, 'batterylow')
-            except AttributeError:
-                pass
-
-            try:
-                self.battery_level = get_node_value_as_int(node, 'battery')
-            except AttributeError:
-                pass
+            # not contained for devices without battery
+            battery_low = get_optional_node_value_as_int(node, 'batterylow')
+            self.battery_low = None if battery_low is None else bool(battery_low)
+            self.battery_level = get_optional_node_value_as_int(node, 'battery')
 
         # General
         def get_present(self):
@@ -4340,16 +4319,6 @@ class FritzHome:
             for element in node.findall('button'):
                 button = FritzHome.FritzhomeButton(element)
                 self.buttons[button.button_identifier] = button
-
-            try:
-                self.battery_low = get_node_value_as_int_as_bool(node, 'batterylow')
-            except AttributeError:
-                pass
-
-            try:
-                self.battery_level = get_node_value_as_int(node, 'battery')
-            except AttributeError:
-                pass
 
         def get_button_by_ain(self, ain):
             return self.buttons[ain]
@@ -4779,18 +4748,19 @@ class FritzHome:
             if colorcontrol_element is not None:
                 self.color_mode = int(colorcontrol_element.attrib.get('current_mode'))
                 self.supported_color_mode = int(colorcontrol_element.attrib.get('supported_modes'))
-                self.fullcolorsupport = bool(colorcontrol_element.attrib.get('fullcolorsupport'))
-                self.mapped = bool(colorcontrol_element.attrib.get('mapped'))
-                self.hue = get_node_value_as_int(colorcontrol_element, 'hue')
-                self.saturation = get_node_value_as_int(colorcontrol_element, 'saturation')
-                self.unmapped_hue = get_node_value_as_int(colorcontrol_element, 'unmapped_hue')
-                self.unmapped_saturation = get_node_value_as_int(colorcontrol_element, 'unmapped_saturation')
+                self.fullcolorsupport = bool(to_int(colorcontrol_element.attrib.get('fullcolorsupport')))
+                self.mapped = bool(to_int(colorcontrol_element.attrib.get('mapped')))
+                self.hue = get_optional_node_value_as_int(colorcontrol_element, 'hue')
+                self.saturation = get_optional_node_value_as_int(colorcontrol_element, 'saturation')
+                self.unmapped_hue = get_optional_node_value_as_int(colorcontrol_element, 'unmapped_hue')
+                self.unmapped_saturation = get_optional_node_value_as_int(colorcontrol_element, 'unmapped_saturation')
                 self.colortemperature = get_node_value_as_int(colorcontrol_element, 'temperature')
 
                 if self.mapped:
-                    self.color = [self.hue, self.saturation]
+                    color = [self.hue, self.saturation]
                 else:
-                    self.color = [self.unmapped_hue, self.unmapped_saturation]
+                    color = [self.unmapped_hue, self.unmapped_saturation]
+                self.color = None if None in color else color
 
                 self.logger.debug(f'FritzColor: created color={self.color} with mapped={self.mapped}')
 
@@ -4808,8 +4778,7 @@ class FritzHome:
                     if simpleonoff is False:
                         level = 0
 
-                self.hsv = self.color.copy()
-                self.hsv.append(level)
+                self.hsv = None if self.color is None else [*self.color, level]
 
         def get_colors(self):
             """Get the supported colors."""
@@ -5399,13 +5368,13 @@ class FritzHomeRest(FritzHome):
 
     def set_target_temperature(self, ain: str, temperature: float):
         """
-        Set the thermostate target temperature in steps of 0.5 °C; lower values switch it off, higher values switch it on
+        Set the thermostate target temperature in steps of 0.5 °C; lower values and 126.5 switch it off, higher values switch it on
         """
         if not self._has_rest_interface(ain, 'thermostatInterface'):
             return super().set_target_temperature(ain, temperature)
 
         celsius = int(float(temperature) * 2) / 2
-        if celsius < self.HKR_TEMP_RANGE['min']:
+        if celsius < self.HKR_TEMP_RANGE['min'] or celsius == self.TEMPERATURE_MODES['off']:
             set_point = {'mode': 'off'}
         elif celsius > self.HKR_TEMP_RANGE['max']:
             set_point = {'mode': 'on'}
@@ -6118,6 +6087,11 @@ def get_node_value_as_int(elem, node) -> int:
         return 0
     except ValueError:
         return 0
+
+
+def get_optional_node_value_as_int(elem, node) -> Union[int, None]:
+    """Return the value or None, if it is not contained or empty"""
+    return get_node_value_as_int(elem, node) if get_node_value(elem, node) else None
 
 
 def get_node_value_as_int_as_bool(elem, node) -> bool:

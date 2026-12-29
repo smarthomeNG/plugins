@@ -164,6 +164,20 @@ class TestReadAfterWrite(unittest.TestCase):
                     time.sleep(0.01)
             self.assertIn(text, logs.output[0])
 
+    def test_unavailable_value_is_logged(self):
+        read, item = threading.Event(), Item(21)
+        with self.assertLogs(__name__, 'WARNING') as logs:
+            self.plugin.schedule_read_after_write(item, 'target_temperature', 0, 21, lambda: read.set())
+            self.assertTrue(read.wait(2))
+            for _ in range(100):
+                if not self.plugin._read_after_write_timers:
+                    break
+                time.sleep(0.02)
+        self.assertEqual(self.plugin._read_after_write_timers, {})
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn('not available', logs.output[0])
+        self.assertEqual(item.writes, [])
+
     def test_aha_write_schedules_read(self):
         home = object.__new__(FritzHome)
         home._plugin_instance = self.plugin

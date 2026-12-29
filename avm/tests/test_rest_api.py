@@ -529,7 +529,8 @@ class TestCommands(RestTestCase):
             (21.7, {'mode': 'temperature', 'celsius': 21.5}),
             (28, {'mode': 'temperature', 'celsius': 28.0}),
             (0, {'mode': 'off'}),
-            (126.5, {'mode': 'on'}),
+            (126.5, {'mode': 'off'}),
+            (127, {'mode': 'on'}),
         ):
             with self.subTest(value=value):
                 self.home.set_target_temperature(THERMOSTAT, value)
