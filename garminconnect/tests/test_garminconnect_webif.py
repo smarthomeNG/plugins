@@ -1,6 +1,7 @@
 import json
 import logging
 from datetime import datetime, timezone
+from inspect import signature
 from threading import RLock
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,6 +11,7 @@ import cherrypy
 import pytest
 from garminconnect import GarminConnectAuthenticationError
 from jinja2 import DictLoader, Environment, FileSystemLoader
+from ruamel.yaml import YAML
 
 from lib.model.smartplugin import Modules, SmartPlugin
 from lib.shtime import Shtime
@@ -46,6 +48,7 @@ def test_webif_registers_from_its_own_module(monkeypatch):
 
 
 def test_overview_renders_without_fetching_secondary_data():
+    metadata = YAML(typ='safe').load((TEMPLATES.parents[1] / 'plugin.yaml').read_text(encoding='utf-8'))
     plugin = SimpleNamespace(
         get_stats=Mock(
             return_value={
@@ -73,7 +76,7 @@ def test_overview_renders_without_fetching_secondary_data():
         get_version=lambda: GarminConnect.PLUGIN_VERSION,
         get_info=lambda: '',
         get_parameter_value_for_display=lambda name: '',
-        metadata=SimpleNamespace(plugin_functions={}),
+        metadata=SimpleNamespace(plugin_functions=metadata['plugin_functions']),
     )
     base = (
         '{% block scripts %}{% endblock %}{% block styles %}{% endblock %}{% block headtable %}{% endblock %}'
@@ -102,8 +105,9 @@ def test_overview_renders_without_fetching_secondary_data():
     assert '6|Tagesüberblick|Aktivitäten|Aktivitäten gesamt|Items|Plugin-API|Rohdaten' in html
     overview = html.split('<section id="overview">', 1)[1].split('</section>', 1)[0]
     lifetime = html.split('<section id="lifetime">', 1)[1].split('</section>', 1)[0]
-    assert '<tbody id="lifetime-activity-body">' not in overview
-    assert '<tbody id="lifetime-activity-body">' in lifetime
+    assert 'id="lifetime-activity-body"' not in overview
+    assert 'id="lifetime-activity-body"' in lifetime
+    assert '<template id="lifetime-activity-template">' in lifetime
     assert '0 km 20 m' in overview
     assert 'data-bs-target="#bodytab_4"' in html
     assert '1380s' in html
@@ -127,11 +131,23 @@ def test_overview_renders_without_fetching_secondary_data():
     assert 'id="lifetime-activity-body"' in html
     assert "new URL('get_lifetime_activity_stats', window.location.href)" in html
     assert "new URL('get_lifetime_totals', window.location.href)" in html
+    assert "sh.plugins.return_plugin('PLUGIN_CONFIG')" in html
+    assert "plugin.get_activities('2026-12-29')" in html
+    for name in ('get_stats', 'get_heart_rates', 'get_activities'):
+        parameters = metadata['plugin_functions'][name]['parameters']
+        parameter = next(iter(parameters))
+        assert parameter in signature(getattr(GarminConnect, name)).parameters
+        assert f'{name}(date_str: str)' in html
+        assert {'de', 'en', 'fr'} <= metadata['plugin_functions'][name]['description'].keys()
+        assert {'de', 'en', 'fr'} <= parameters[parameter]['description'].keys()
+        for description in parameters[parameter]['description'].values():
+            assert 'yyyy-mm-dd' in description and 'yyyy-mm-ddd' not in description
     assert '<th scope="row" class="py-1 text-left" style="width: 50%"><strong>E-Mail</strong></th>' in html
     assert '<th scope="row" class="py-1 text-left" style="font-weight: bold;">Schritte</th>' in html
     for chart in ('activity-time', 'energy', 'activity-comparison', 'steps', 'stress', 'body_battery'):
         assert f'id="{chart}-chart"' in html
-        assert f'<output id="{chart}-status" class="d-block mb-3">' in html
+        assert f'<output id="{chart}-status" class="d-block mb-2">' in html
+        assert overview.index('id="overview-charts"') < overview.index(f'id="{chart}-chart"')
 
     plugin.get_stats.return_value = None
     html = webif.index(day='28', month='12', year='2026')

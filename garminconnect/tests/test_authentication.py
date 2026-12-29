@@ -367,3 +367,34 @@ def test_lifetime_activity_counts_use_garmin_parent_groups_and_preserve_missing_
     plugin._update_lifetime_activity_items()
     assert [item() for item in items.values()] == [8, 0, 3, 0, 0]
     plugin.logger.warning.assert_any_call('Missing Garmin lifetime activity count: %s', 'swimming')
+
+
+def test_lifetime_water_sports_count_handles_missing_and_invalid_groups():
+    sh = MockSmartHome()
+    plugin = make_plugin_instance(
+        garmin_plugin.GarminConnect, sh, {'email': 'test', 'password': 'test', 'is_cn': False, 'cycle': 3600}
+    )
+    plugin.logger = Mock()
+    plugin.alive = True
+    item = sh.items.create_item(
+        'garmin_test_water_sports', {'type': 'num', 'garmin': 'lifetime_activity_water_sports_count'}, persist=False
+    )
+    assert plugin.parse_item(item) is not None
+    api = Mock()
+    api.connectapi.side_effect = [
+        [{'stats': {'all': {'duration': {'count': 7}}}}],
+        [{'stats': {'water_sports': {'duration': {'count': 4}}, 'cycling': {'duration': {'count': 3}}}}],
+        [{'stats': {'all': {'duration': {'count': 7}}}}],
+        [{'stats': {'water_sports': {'duration': {'count': -1}}, 'cycling': {'duration': {'count': 3}}}}],
+        [{'stats': {'all': {'duration': {'count': 3}}}}],
+        [{'stats': {'cycling': {'duration': {'count': 3}}}}],
+    ]
+    plugin.login = Mock(return_value=api)
+
+    plugin._update_lifetime_activity_items()
+    assert item() == 4
+    plugin._update_lifetime_activity_items()
+    assert item() == 4
+    plugin._update_lifetime_activity_items()
+    assert item() == 0
+    plugin.logger.warning.assert_any_call('Missing Garmin lifetime activity count: %s', 'water_sports')

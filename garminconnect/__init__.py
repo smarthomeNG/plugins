@@ -80,7 +80,7 @@ class GarminConnect(SmartPlugin):
     }
     ACTIVITY_COUNT_FIELDS = {
         f'lifetime_activity_{activity}_count': activity
-        for activity in ('cycling', 'running', 'hiking', 'walking', 'swimming')
+        for activity in ('cycling', 'running', 'hiking', 'walking', 'swimming', 'water_sports')
     }
 
     def __init__(self, sh, *args, **kwargs):

@@ -85,6 +85,7 @@ item_attributes:
             - lifetime_activity_hiking_count
             - lifetime_activity_walking_count
             - lifetime_activity_swimming_count
+            - lifetime_activity_water_sports_count
         valid_list_description:
             de:
                 - 'Alle Garmin-Aktivitäten des aktuellen Tages sowie deren Summen als Dictionary.'
@@ -121,6 +122,7 @@ item_attributes:
                 - 'Gesamtzahl der Wanderaktivitäten.'
                 - 'Gesamtzahl der Gehaktivitäten.'
                 - 'Gesamtzahl der Schwimmaktivitäten.'
+                - 'Gesamtzahl der Wassersportaktivitäten.'
             en:
                 - 'All Garmin activities for the current day and their summed totals as a dictionary.'
                 - 'Total energy expenditure for the day in kilocalories.'
@@ -156,6 +158,7 @@ item_attributes:
                 - 'Lifetime number of hiking activities.'
                 - 'Lifetime number of walking activities.'
                 - 'Lifetime number of swimming activities.'
+                - 'Lifetime number of water sports activities.'
         description:
             de: 'Tages- oder Gesamtwert, der dem Item zugewiesen wird.'
             en: 'Daily or lifetime value to assign to the item.'
@@ -287,6 +290,9 @@ item_structs:
         swimming_count:
             type: num
             garmin: lifetime_activity_swimming_count
+        water_sports_count:
+            type: num
+            garmin: lifetime_activity_water_sports_count
 
 logic_parameters: NONE
     # Definition of logic parameters defined by this plugin
@@ -297,38 +303,44 @@ plugin_functions:
     get_activities:
         type: dict
         description:
-            de: 'Gibt alle Aktivitäten eines Tages und deren Summen zurück.'
-            en: 'Returns all activities for a day and their summed totals.'
+            de: 'Liefert ein Dictionary mit date, activities (Einzelaktivitäten) und totals (Anzahl, Distanz in Metern, Kalorien, Dauer in Sekunden und Schritte). Bei einem Abfragefehler: None.'
+            en: 'Returns a dictionary with date, activities (individual activities) and totals (count, distance in metres, calories, duration in seconds and steps). Returns None if the request fails.'
+            fr: "Renvoie un dictionnaire avec date, activities (activités individuelles) et totals (nombre, distance en mètres, calories, durée en secondes et pas). Renvoie None en cas d'échec de la requête."
         parameters:
-            date:
+            date_str:
                 type: str
                 mandatory: false
                 description:
-                    de: 'Datum im Format yyyy-mm-dd, yy-mm-dd, dd.mm.yyyy oder dd.mm.yy. Standard: heute.'
-                    en: 'Date in yyyy-mm-dd, yy-mm-dd, dd.mm.yyyy or dd.mm.yy format. Default: today.'
+                    de: 'Optionales Datum, z. B. yyyy-mm-dd oder dd.mm.yyyy. Ohne Angabe wird der aktuelle Tag verwendet.'
+                    en: 'Optional date, e.g. yyyy-mm-dd or dd.mm.yyyy. Defaults to the current day.'
+                    fr: 'Date facultative, par exemple yyyy-mm-dd ou dd.mm.yyyy. Par défaut : le jour actuel.'
 
     get_stats:
         type: dict
         description:
-            de: "Gibt die Statistiken von Garmin Connect zu einem Datum zurück. Default, wenn Parameter nicht genutzt wird: now()"
-            en: "Returns statistics from Garmin Connect to a given date (Default, if parameter is left empty: now())."
+            de: 'Liefert die Garmin-Tagesstatistik als Dictionary, z. B. Schritte, Distanz und Kalorien. Bei Anmelde-, Verbindungs- oder Abfragebegrenzungsfehlern: None.'
+            en: 'Returns the Garmin daily statistics dictionary, e.g. steps, distance and calories. Returns None on authentication, connection or rate-limit errors.'
+            fr: "Renvoie le dictionnaire des statistiques Garmin du jour, par exemple les pas, la distance et les calories. Renvoie None en cas d'erreur d'authentification, de connexion ou de limitation des requêtes."
         parameters:
-            date:
+            date_str:
                 type: str
                 mandatory: False
                 description:
-                    de: "Zu prüfendes Datum als String in der Form \"yyyy-mm-ddd\", \"yy-mm-dd\", \"dd.mm.yyyy\" oder \"dd.mm.yy\". Default, wenn Parameter nicht genutzt wird: now()"
-                    en: "Date to check - in the form: \"yyyy-mm-ddd\", \"yy-mm-dd\", \"dd.mm.yyyy\" or \"dd.mm.yy\". (Default, if parameter is left empty: now())."
+                    de: 'Optionales Datum, z. B. yyyy-mm-dd oder dd.mm.yyyy. Ohne Angabe wird der aktuelle Tag verwendet.'
+                    en: 'Optional date, e.g. yyyy-mm-dd or dd.mm.yyyy. Defaults to the current day.'
+                    fr: 'Date facultative, par exemple yyyy-mm-dd ou dd.mm.yyyy. Par défaut : le jour actuel.'
 
     get_heart_rates:
         type: dict
         description:
-            de: "Gibt die Daten zum Puls an einem Datum zurück (aktuelles Datum, falls der Parameter leer gelassen wird)."
-            en: "Returns data about the heart rate to a given date (Default, if parameter is left empty: now())."
+            de: 'Liefert die Garmin-Pulsdaten des Tages als Dictionary. Bei Anmelde-, Verbindungs- oder Abfragebegrenzungsfehlern: None.'
+            en: 'Returns the Garmin heart-rate data dictionary for the day. Returns None on authentication, connection or rate-limit errors.'
+            fr: "Renvoie le dictionnaire des données de fréquence cardiaque Garmin du jour. Renvoie None en cas d'erreur d'authentification, de connexion ou de limitation des requêtes."
         parameters:
-            date:
+            date_str:
                 type: str
                 mandatory: False
                 description:
-                    de: "Zu prüfendes Datum als String in der Form \"yyyy-mm-ddd\", \"yy-mm-dd\", \"dd.mm.yyyy\" oder \"dd.mm.yy\". Default, wenn Parameter nicht genutzt wird: now()"
-                    en: "Date to check - in the form: \"yyyy-mm-ddd\", \"yy-mm-dd\", \"dd.mm.yyyy\" or \"dd.mm.yy\". (Default, if parameter is left empty: now())."
+                    de: 'Optionales Datum, z. B. yyyy-mm-dd oder dd.mm.yyyy. Ohne Angabe wird der aktuelle Tag verwendet.'
+                    en: 'Optional date, e.g. yyyy-mm-dd or dd.mm.yyyy. Defaults to the current day.'
+                    fr: 'Date facultative, par exemple yyyy-mm-dd ou dd.mm.yyyy. Par défaut : le jour actuel.'

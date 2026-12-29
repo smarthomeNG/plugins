@@ -88,8 +88,8 @@ Kennzahlen verfügbar sind. Der Durchschnittspuls wird als Mittelwert der
 Aktivitätspulswerte angezeigt; eine Summe ist nicht sinnvoll.
 
 Das Struct enthält außerdem die Gesamtzahlen für Radfahren, Laufen, Wandern,
-Gehen und Schwimmen. Garmin gruppiert dabei die zugehörigen Unterarten; Wandern
-und Gehen sind getrennte Gruppen. Die Werte umfassen bereits aufgezeichnete
+Gehen, Schwimmen und Wassersport. Garmin gruppiert dabei die zugehörigen Unterarten;
+Wandern, Gehen, Schwimmen und Wassersport sind getrennte Gruppen. Die Werte umfassen bereits aufgezeichnete
 Aktivitäten. Fehlt eine Gruppe und stimmen die Gruppenzahlen mit der
 Gesamtzahl überein, wird ihre Anzahl als Null gesetzt. Bei unvollständigen
 oder ungültigen Daten bleibt der bisherige Itemwert erhalten. Mit ``database: init``
@@ -134,14 +134,17 @@ Im Stressdiagramm werden die vorhandenen Messpunkte über fehlende Werte hinweg
 verbunden. Diese Verbindungen sind keine Messwerte. Im Body-Battery-Verlauf
 bleiben Lücken erhalten.
 Alle Diagramme beziehen sich auf das ausgewählte Datum und ändern keine Items.
+Auf breiten Bildschirmen stehen sie rechts neben den Tages- und Gesamtwerten.
 
 Plugin-Funktionen
 =================
 
-Die Funktionen ``get_stats(date)``, ``get_heart_rates(date)`` und
-``get_activities(date)`` liefern Daten für das angegebene Datum. Ohne Datum
+Die Funktionen ``get_stats(date_str)``, ``get_heart_rates(date_str)`` und
+``get_activities(date_str)`` liefern Daten für das angegebene Datum. Ohne Datum
 wird der aktuelle Tag verwendet. Das Datum kann beispielsweise als
 ``yyyy-mm-dd`` oder ``dd.mm.yyyy`` angegeben werden. ``get_activities``
 liefert die Aktivitätsliste und deren Summen als Dictionary; bei einem
 Anmeldefehler liefern die Funktionen ``None``. Aktivitäten werden direkt für
 den gewählten Tag abgefragt, auch wenn dieser weit zurückliegt.
+Auf der Seite ``Plugin-API`` zeigt ein Beispiel den Aufruf aus einer Logik;
+``PLUGIN_CONFIG`` steht dabei für den Namen des Plugin-Abschnitts.
