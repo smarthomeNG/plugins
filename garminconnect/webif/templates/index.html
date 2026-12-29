@@ -46,13 +46,13 @@
 <table class="table table-striped table-hover">
 	<tbody>
 		<tr>
-			<td class="py-1" style="width: 50%"><strong>{{ _('E-Mail') }}</strong></td>
+			<th scope="row" class="py-1 text-left" style="width: 50%"><strong>{{ _('E-Mail') }}</strong></th>
 			<td class="py-1">
 				{{ p.get_parameter_value_for_display('email') }}
 			</td>
         </tr>
         <tr>
-			<td class="py-1" style="width: 50%"><strong>{{ _('Passwort') }}</strong></td>
+			<th scope="row" class="py-1 text-left" style="width: 50%"><strong>{{ _('Passwort') }}</strong></th>
 			<td class="py-1">
 				{% for c in p.get_parameter_value_for_display('password') %}*{% endfor %}
 			</td>
@@ -71,46 +71,49 @@
                     <tbody>
                         {% if stats %}
                         <tr>
-                            <td class="py-1" style="font-weight: bold;">{{ _('Kilokalorien') }}</td><td class="py-1">{% if stats['totalKilocalories'] is not none %}{{ stats['totalKilocalories'] }} {{ _('kcal') }}{% else %}-{% endif %}</td>
+                            <th scope="row" class="py-1 text-left" style="font-weight: bold;">{{ _('Kilokalorien') }}</th><td class="py-1">{% if stats['totalKilocalories'] is not none %}{{ stats['totalKilocalories'] }} {{ _('kcal') }}{% else %}-{% endif %}</td>
                         </tr>
                         <tr>
-                            <td class="py-1" style="font-weight: bold;">{{ _('Aktivkilokalorien') }}</td><td class="py-1">{% if stats['activeKilocalories'] is not none %}{{ stats['activeKilocalories'] }} {{ _('kcal') }}{% else %}-{% endif %}</td>
+                            <th scope="row" class="py-1 text-left" style="font-weight: bold;">{{ _('Aktivkilokalorien') }}</th><td class="py-1">{% if stats['activeKilocalories'] is not none %}{{ stats['activeKilocalories'] }} {{ _('kcal') }}{% else %}-{% endif %}</td>
                         </tr>
                         <tr>
-                            <td class="py-1" style="font-weight: bold;">{{ _('Schritte') }}</td><td class="py-1">{% if stats['totalSteps'] is not none %}{{ stats['totalSteps'] }}{% else %}-{% endif %}</td>
+                            <th scope="row" class="py-1 text-left" style="font-weight: bold;">{{ _('Schritte') }}</th><td class="py-1">{% if stats['totalSteps'] is not none %}{{ stats['totalSteps'] }}{% else %}-{% endif %}</td>
                         </tr>
                         <tr>
-                            <td class="py-1" style="font-weight: bold;">{{ _('Gesamtdistanz') }}</td><td class="py-1">{% if stats['totalDistanceMeters'] is not none %}{{ stats['totalDistanceMeters'] }} {{ _('m') }}{% else %}-{% endif %}</td>
+                            <th scope="row" class="py-1 text-left" style="font-weight: bold;">{{ _('Gesamtdistanz') }}</th><td class="py-1">{% if stats['totalDistanceMeters'] is not none %}{{ stats['totalDistanceMeters'] }} {{ _('m') }}{% else %}-{% endif %}</td>
                         </tr>
                         <tr>
-                            <td class="py-1" style="font-weight: bold;">{{ _('Hochaktive Zeit') }}</td><td class="py-1">{% if stats['highlyActiveSeconds'] is not none %}{{ p.shtime.seconds_to_displaystring(stats['highlyActiveSeconds']) }}{% else %}-{% endif %}</td>
+                            <th scope="row" class="py-1 text-left" style="font-weight: bold;">{{ _('Hochaktive Zeit') }}</th><td class="py-1">{% if stats['highlyActiveSeconds'] is not none %}{{ p.shtime.seconds_to_displaystring(stats['highlyActiveSeconds']) }}{% else %}-{% endif %}</td>
                         </tr>
                         <tr>
-                            <td class="py-1" style="font-weight: bold;">{{ _('Aktivzeit') }}</td><td class="py-1">{% if stats['activeSeconds'] is not none %}{{ p.shtime.seconds_to_displaystring(stats['activeSeconds']) }}{% else %}-{% endif %}</td>
+                            <th scope="row" class="py-1 text-left" style="font-weight: bold;">{{ _('Aktivzeit') }}</th><td class="py-1">{% if stats['activeSeconds'] is not none %}{{ p.shtime.seconds_to_displaystring(stats['activeSeconds']) }}{% else %}-{% endif %}</td>
                         </tr>
                         <tr>
-                            <td class="py-1" style="font-weight: bold;">{{ _('Moderate Aktivzeit') }}</td><td class="py-1">{% if moderate_seconds is not none %}{{ p.shtime.seconds_to_displaystring(moderate_seconds) }}{% else %}-{% endif %}</td>
+                            <th scope="row" class="py-1 text-left" style="font-weight: bold;">{{ _('Moderate Aktivzeit') }}</th><td class="py-1">{% if moderate_seconds is not none %}{{ p.shtime.seconds_to_displaystring(moderate_seconds) }}{% else %}-{% endif %}</td>
                         </tr>
                         <tr>
-                            <td class="py-1" style="font-weight: bold;">{{ _('Sitzzeit') }}</td><td class="py-1">{% if stats['sedentarySeconds'] is not none %}{{ p.shtime.seconds_to_displaystring(stats['sedentarySeconds']) }}{% else %}-{% endif %}</td>
+                            <th scope="row" class="py-1 text-left" style="font-weight: bold;">{{ _('Sitzzeit') }}</th><td class="py-1">{% if stats['sedentarySeconds'] is not none %}{{ p.shtime.seconds_to_displaystring(stats['sedentarySeconds']) }}{% else %}-{% endif %}</td>
                         </tr>
                         <tr>
-                            <td class="py-1" style="font-weight: bold;">{{ _('Schlafdauer') }}</td><td class="py-1">{% if stats['sleepingSeconds'] is not none %}{{ p.shtime.seconds_to_displaystring(stats['sleepingSeconds']) }}{% else %}-{% endif %}</td>
+                            <th scope="row" class="py-1 text-left" style="font-weight: bold;">{{ _('Schlafdauer') }}</th><td class="py-1">{% if stats['sleepingSeconds'] is not none %}{{ p.shtime.seconds_to_displaystring(stats['sleepingSeconds']) }}{% else %}-{% endif %}</td>
                         </tr>
                         <tr>
-                            <td class="py-1" style="font-weight: bold;">{{ _('Stresslevel') }}</td><td class="py-1">{% if stats['averageStressLevel'] is not none %}{{ stats['averageStressLevel'] }}{% else %}-{% endif %}</td>
+                            <th scope="row" class="py-1 text-left" style="font-weight: bold;">{{ _('Stresslevel') }}</th><td class="py-1">{% if stats['averageStressLevel'] is not none %}{{ stats['averageStressLevel'] }}{% else %}-{% endif %}</td>
                         </tr>
                         <tr>
-                            <td class="py-1" style="font-weight: bold;">{{ _('Ruhepuls') }}</td><td class="py-1">{% if stats.get('restingHeartRate') is not none %}{{ stats['restingHeartRate'] }} {{ _('bpm') }}{% elif stats.get('allDayRestingHeartRate') is not none %}{{ stats['allDayRestingHeartRate'] }} {{ _('bpm') }}{% else %}-{% endif %}</td>
+                            <th scope="row" class="py-1 text-left" style="font-weight: bold;">{{ _('Ruhepuls') }}</th><td class="py-1">{% if stats.get('restingHeartRate') is not none %}{{ stats['restingHeartRate'] }} {{ _('bpm') }}{% elif stats.get('allDayRestingHeartRate') is not none %}{{ stats['allDayRestingHeartRate'] }} {{ _('bpm') }}{% else %}-{% endif %}</td>
                         </tr>
                         <tr>
-                            <td class="py-1" style="font-weight: bold;">{{ _('Niedrigster Puls') }}</td><td class="py-1">{% if stats.get('minHeartRate') is not none %}{{ stats['minHeartRate'] }} {{ _('bpm') }}{% else %}-{% endif %}</td>
+                            <th scope="row" class="py-1 text-left" style="font-weight: bold;">{{ _('Niedrigster Puls') }}</th><td class="py-1">{% if stats.get('minHeartRate') is not none %}{{ stats['minHeartRate'] }} {{ _('bpm') }}{% else %}-{% endif %}</td>
                         </tr>
                         <tr>
-                            <td class="py-1" style="font-weight: bold;">{{ _('Höchster Puls') }}</td><td class="py-1">{% if stats.get('maxHeartRate') is not none %}{{ stats['maxHeartRate'] }} {{ _('bpm') }}{% else %}-{% endif %}</td>
+                            <th scope="row" class="py-1 text-left" style="font-weight: bold;">{{ _('Höchster Puls') }}</th><td class="py-1">{% if stats.get('maxHeartRate') is not none %}{{ stats['maxHeartRate'] }} {{ _('bpm') }}{% else %}-{% endif %}</td>
                         </tr>
                         {% else %}
-                        <td colspan="9"></td>
+                        <tr>
+                            <th scope="row" class="py-1"><span class="sr-only">{{ _('Keine Daten verfügbar') }}</span></th>
+                            <td class="py-1"></td>
+                        </tr>
                         {% endif %}
                     </tbody>
                 </table>

@@ -84,8 +84,14 @@ def test_overview_renders_without_fetching_secondary_data():
     assert '2026-12-28' in html
     assert html.count('class="garmin-datepicker"') == 2
     assert 'id="update-history"' in html
+    assert '<th scope="row" class="py-1 text-left" style="width: 50%"><strong>E-Mail</strong></th>' in html
+    assert '<th scope="row" class="py-1 text-left" style="font-weight: bold;">Schritte</th>' in html
     for chart in ('activity-time', 'energy', 'activity-comparison', 'steps', 'stress', 'body_battery'):
         assert f'id="{chart}-chart"' in html
+
+    plugin.get_stats.return_value = None
+    html = webif.index(day='28', month='12', year='2026')
+    assert '<th scope="row" class="py-1"><span class="sr-only">Keine Daten verfügbar</span></th>' in html
 
 
 def test_details_use_selected_date_and_escape_activity_names():
@@ -212,6 +218,8 @@ def test_activity_display_rounds_durations_and_distances_without_changing_data(m
     assert '0 km 0 m' in html
     assert '0 s' in html
     assert '<td>-</td>' in html
+    assert html.count('<th scope="row"') == 5
+    assert html.count('<th scope="col"') == 6
     assert activities['totals']['distance'] == 5225.66015625
     assert activities['totals']['duration'] == 2210.970947265625
 
