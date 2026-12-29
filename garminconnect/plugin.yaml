@@ -47,10 +47,10 @@ parameters:
             en: 'Interval in seconds between two requests for Garmin daily data.'
     database_plugin:
         type: str
-        default: database
+        default: ''
         description:
-            de: 'Konfigurationsname des database-Plugins für die manuelle Korrektur historischer Tageswerte.'
-            en: 'Configuration name of the database plugin used for manual historical daily corrections.'
+            de: 'Optionaler Konfigurationsname des database-Plugins für historische Korrekturen. Leer: automatisch aus den registrierten Datenbank-Callbacks der Verlaufsitems ermitteln.'
+            en: 'Optional configuration name of the database plugin for historical corrections. Empty: detect automatically from the history items registered database callbacks.'
 
 item_attributes:
     garmin_history:

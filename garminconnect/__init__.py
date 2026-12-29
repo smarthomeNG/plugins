@@ -457,12 +457,10 @@ class WebInterface(SmartPluginWebIf):
             raise cherrypy.HTTPError(400, 'Invalid date') from err
         if selected >= self.plugin.shtime.now().date():
             raise cherrypy.HTTPError(400, 'Only past dates may be updated')
-        database = self.plugin.get_sh().plugins.return_plugin(self.plugin._database_plugin)
-        if database is None or database.get_shortname() != 'database' or not database.alive:
-            raise cherrypy.HTTPError(503, 'Configured database plugin is not active')
         items = [item for item in self.plugin.get_item_list() if self.plugin.has_iattr(item.conf, 'garmin_history')]
         if not items:
             raise cherrypy.HTTPError(400, 'No Garmin history items configured')
+        database = self._history_database(items)
         stats = self.plugin.get_stats(selected.isoformat())
         if not isinstance(stats, dict) or not stats:
             raise cherrypy.HTTPError(502, 'Garmin daily statistics unavailable')
@@ -473,6 +471,35 @@ class WebInterface(SmartPluginWebIf):
             self.logger.info('Garmin history %s: %s', date, result)
         cherrypy.response.headers['Cache-Control'] = 'no-store'
         return {'date': date, 'results': results}
+
+    def _history_database(self, items: list['Item']) -> 'Database':
+        from plugins.database import Database
+
+        configured = self.plugin._database_plugin
+        explicit = self.plugin.get_sh().plugins.return_plugin(configured) if configured else None
+        if configured and not isinstance(explicit, Database):
+            raise cherrypy.HTTPError(503, f'Database plugin "{configured}" not found')
+        database = None
+        for item in items:
+            owners = {
+                owner
+                for callback in item.get_method_triggers()
+                if isinstance(owner := getattr(callback, '__self__', None), Database)
+                and (explicit is None or owner is explicit)
+            }
+            if not owners:
+                raise cherrypy.HTTPError(503, f'No database callback registered for item "{item.property.path}"')
+            if len(owners) != 1:
+                raise cherrypy.HTTPError(400, f'Multiple database plugins handle item "{item.property.path}"')
+            owner = owners.pop()
+            if not owner.alive:
+                raise cherrypy.HTTPError(503, f'Database plugin "{owner.get_configname()}" is not active')
+            if database is not None and owner is not database:
+                raise cherrypy.HTTPError(400, 'Garmin history items must use the same database plugin')
+            database = owner
+        if database is None:
+            raise cherrypy.HTTPError(400, 'No Garmin history items configured')
+        return database
 
     def _write_history(self, database: 'Database', items: list['Item'], stats: dict, selected: Date) -> list[dict]:
         from plugins.database.constants import (

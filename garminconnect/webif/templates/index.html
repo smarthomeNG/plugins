@@ -221,7 +221,11 @@
                     body: new URLSearchParams({date: {{ selected_date | tojson }}}),
                     cache: 'no-store'
                 });
-                if (!response.ok) throw new Error('HTTP ' + response.status);
+                if (!response.ok) {
+                    const errorPage = new DOMParser().parseFromString(await response.text(), 'text/html');
+                    const message = errorPage.querySelector('body > p');
+                    throw new Error('HTTP ' + response.status + (message ? ': ' + message.textContent.trim() : ''));
+                }
                 const data = await response.json();
                 const labels = {
                     updated: {{ _('Aktualisiert') | tojson }},

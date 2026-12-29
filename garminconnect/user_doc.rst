@@ -117,9 +117,16 @@ Verlaufsitems das passende ``garmin_history`` ergänzen. Die laufenden Items,
 der aktuelle Wert der Verlaufsitems und der neueste Datenbankwert bleiben
 unverändert.
 
-``database_plugin`` bezeichnet den Konfigurationsnamen des aktiven
-``database``-Plugins; standardmäßig ``database``. Bei abweichendem Namen
-diesen Parameter in der Garmin-Plugin-Konfiguration setzen.
+Standardmäßig wird das zuständige ``database``-Plugin automatisch aus den
+registrierten Datenbank-Callbacks der Verlaufsitems ermittelt. Damit werden
+auch abweichende Konfigurationsnamen wie ``database_timescale`` und
+instanzbezogene Itemattribute berücksichtigt, ohne die Plugin-Konfiguration
+lesen zu müssen. Alle Verlaufsitems müssen eindeutig demselben aktiven
+Datenbank-Plugin zugeordnet sein; fehlende, mehrdeutige oder unterschiedliche
+Zuordnungen werden vor dem Abruf und vor Datenbankänderungen abgelehnt.
+``database_plugin`` bleibt als optionaler Konfigurationsname zur expliziten
+Auswahl verfügbar; auch dann muss das Plugin für jedes Verlaufsitem einen
+Callback registriert haben. Der Standardwert ist leer.
 
 Korrigiert wird ein einzelner gespeicherter Schnappschuss in der letzten
 Sekunde des Tages. Er muss abgeschlossen sein und einen späteren Eintrag

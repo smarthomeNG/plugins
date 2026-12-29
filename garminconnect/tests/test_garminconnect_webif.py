@@ -250,7 +250,7 @@ def history_webif(monkeypatch):
     SmartPlugin.__init__(plugin)
     plugin._items = {}
     plugin.shtime = clock
-    plugin._database_plugin = 'database'
+    plugin._database_plugin = ''
     plugin.get_stats = Mock(return_value={'totalSteps': 321})
     item = sh.items.create_item(
         'garmin_test_history', {'type': 'num', 'garmin_history': 'total_steps', 'database': 'init'}, persist=False
@@ -282,10 +282,17 @@ def history_webif(monkeypatch):
     database._item_id_cache = {}
     database._db_initialized = True
     database._shortname = 'database'
+    database._configname = 'database_timescale'
     database.alive = True
     with connection.transaction() as cur:
         item_id = database.insertItem(item.property.path, cur=cur)
-    plugin._set_sh(SimpleNamespace(plugins=SimpleNamespace(return_plugin=lambda name: database)))
+    item(88)
+    item.add_method_trigger(database.update_item)
+    plugin._set_sh(
+        SimpleNamespace(
+            plugins=SimpleNamespace(return_plugin=lambda name: database if name == database.get_configname() else None)
+        )
+    )
     monkeypatch.setattr(cherrypy.request, 'method', 'POST')
     monkeypatch.setattr(cherrypy.request, 'headers', {'X-Garmin-History': '1'})
     webif = object.__new__(WebInterface)
@@ -296,8 +303,10 @@ def history_webif(monkeypatch):
     connection.close()
 
 
-def test_history_update_changes_only_closed_log_not_current_items(history_webif):
+@pytest.mark.parametrize('configuration', ['', 'database_timescale'])
+def test_history_update_changes_only_closed_log_not_current_items(history_webif, configuration):
     h = history_webif
+    h.webif.plugin._database_plugin = configuration
     h.item(88)
     h.database.insertLog(h.item_id, h.snapshot + 123, duration=86400000, val=1, it='num')
     h.database.insertLog(h.item_id, h.snapshot + 86400123, duration=None, val=88, it='num')
@@ -313,6 +322,57 @@ def test_history_update_changes_only_closed_log_not_current_items(history_webif)
     assert h.database.readItem(h.item_id)[4] == 88
     assert h.item() == 88
     assert h.webif.plugin._items == {}
+
+
+@pytest.mark.parametrize('problem', ['missing-callback', 'inactive', 'multiple-callbacks', 'wrong-explicit-name'])
+def test_history_database_resolution_rejects_invalid_owners_before_fetching(history_webif, problem):
+    h = history_webif
+    if problem == 'missing-callback':
+        h.item.remove_method_trigger(h.database.update_item)
+    elif problem == 'inactive':
+        h.database.alive = False
+    elif problem == 'wrong-explicit-name':
+        h.webif.plugin._database_plugin = 'database'
+    else:
+        other = object.__new__(Database)
+        other._configname = 'other_database'
+        other.alive = True
+        h.item.add_method_trigger(other.update_item)
+    with pytest.raises(cherrypy.HTTPError) as exc:
+        h.webif.update_history('2026-12-28')
+    assert exc.value.status == (400 if problem == 'multiple-callbacks' else 503)
+    h.webif.plugin.get_stats.assert_not_called()
+    assert h.database.readLogs(h.item_id) == []
+
+
+def test_history_items_using_different_databases_are_rejected_before_fetching(history_webif):
+    h = history_webif
+    second = MockSmartHome().items.create_item(
+        'garmin_test_other_history', {'type': 'num', 'garmin_history': 'total_steps', 'database': 'init'}, persist=False
+    )
+    other = object.__new__(Database)
+    other._configname = 'other_database'
+    other.alive = True
+    second.add_method_trigger(other.update_item)
+    h.webif.plugin.parse_item(second)
+    with pytest.raises(cherrypy.HTTPError) as exc:
+        h.webif.update_history('2026-12-28')
+    assert exc.value.status == 400
+    assert 'same database plugin' in str(exc.value)
+    h.webif.plugin.get_stats.assert_not_called()
+    assert h.database.readLogs(h.item_id) == []
+
+
+def test_history_detects_instance_specific_database_from_item(history_webif):
+    h = history_webif
+    h.item.conf.pop('database')
+    h.item.conf['database@timescale'] = 'init'
+    h.database._set_instance_name('timescale')
+    h.database.insertLog(h.item_id, h.snapshot, duration=86400000, val=1, it='num')
+    h.database.insertLog(h.item_id, h.snapshot + 86400000, duration=None, val=88, it='num')
+
+    assert h.webif.update_history('2026-12-28')['results'][0]['status'] == 'updated'
+    assert h.database.readLog(h.item_id, h.snapshot)[0][4] == 321
 
 
 @pytest.mark.parametrize('selected', ['2026-12-28', '2026-03-29', '2026-10-25'])
