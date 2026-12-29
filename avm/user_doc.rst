@@ -52,6 +52,76 @@ Nicht alle Möglichkeiten dieser Beschreibungen sind umgesetzt. Es fehlen:
 Unterstützung erhält man im Forum unter: https://knx-user-forum.de/forum/supportforen/smarthome-py/934835-avm-plugin
 
 
+Umstellung auf Version 2.4.0
+============================
+
+Voraussetzung
+-------------
+
+Version 2.4.0 benötigt SmartHomeNG ab 2.1.0-dev.3 (bisher 1.8).
+
+Bitte prüfen
+------------
+
+Items und ``etc/plugin.yaml`` können meist unverändert bleiben. Anpassungen sind nötig, wenn einer dieser Punkte zutrifft:
+
+- **Trigger des Anrufmonitors:** Die Nummern in ``avm_incoming_allowed`` und ``avm_target_number`` gehören in
+  Anführungszeichen, sonst gehen führende ``0`` und ``+`` verloren.
+- **Rufnummernfilter:** ``call_monitor_incoming_filter`` gilt jetzt auch für ``call_event``, ``call_direction`` und
+  ``monitor_trigger``. Ein Trigger, dessen ``avm_target_number`` nicht zum Filter passt, löst nicht mehr aus.
+- **Rufumleitungen:** ``deflections_details`` und ``get_deflections()`` liefern ein dict mit der Nummer der Umleitung als
+  Schlüssel statt des XML-Textes. Das Item benötigt ``type: dict``.
+- **Nicht verfügbare Werte:** Items behalten ihren Wert, statt ``False`` zu erhalten, bspw. wenn das Gerät nicht erreichbar
+  ist. ``get_deflection()`` liefert dann ``None``. Für Smarthome Geräte ohne Batterie werden ``battery_level`` und
+  ``battery_low`` nicht mehr gesetzt.
+- **Temperaturen über TR-064:** Die veralteten Werte ``temperature``, ``set_temperature_reduced`` und
+  ``set_temperature_comfort`` werden in °C geliefert statt in 0,1 °C, eine Umrechnung im Item entfällt.
+  ``set_temperature`` liefert jetzt die Solltemperatur statt der Firmwareversion.
+- **Datenzähler:** ``wan_total_bytes_sent`` und ``wan_total_bytes_received`` werden mit 64 Bit gelesen, wenn das Gerät
+  diese Zähler anbietet, und beginnen dann nicht mehr alle 4 GiB bei 0. Bei der Umstellung kann der Wert einmalig springen,
+  was Auswertungen von Differenzen betrifft.
+- **Telefonbuch:** ``get_contact_name_by_phone_number()`` vergleicht vollständige Nummern, Teile einer Nummer finden keinen
+  Kontakt mehr. Nummern ab fünf Ziffern werden auch ohne Vorwahl gefunden.
+- **Logiken:** Die Funktion ``get_aha_items()`` heißt jetzt ``get_smarthome_items()``.
+
+Veraltete Schreibweisen
+-----------------------
+
+Beide funktionieren weiterhin, sollten aber bei Gelegenheit ersetzt werden:
+
+- Plugin Parameter ``avm_home_automation: true`` durch ``avm_smarthome: AHA``, siehe `Smarthome Geräte`_
+- structs ``avm.aha_*`` durch ``avm.smarthome_*``, bspw. ``avm.aha_switch`` durch ``avm.smarthome_switch``
+
+Neu in 2.4.0
+------------
+
+- Smarthome Geräte können zusätzlich oder ausschließlich über die Smart Home REST API angesprochen werden, siehe
+  `Smart Home REST API`_.
+- Neue Werte, die es nur über die REST API gibt: ``illuminance``, ``alert_type``, ``thermostat_state``, ``outlet_state``,
+  ``smartmeter_state``, ``update_available``, ``unit_type``, ``product_category``, ``temperature_lock``,
+  ``temperature_lock_min``, ``temperature_lock_max``, ``electricity_rate``, ``co2_emission``, ``statistics_energy_24h`` und
+  ``statistics_energy_week``.
+- Neue Werte und Befehle für beide Schnittstellen: ``blind_action``, ``template_apply``, ``trigger_enabled``, ``current``,
+  ``adaptive_heating_active``, ``last_alert_time``, ``last_button_time``, ``next_change_time``, ``next_change_temperature``
+  und ``statistics_energy_daily``.
+- Gruppen von Smarthome Geräten werden auch über das AHA-HTTP-Interface gelesen.
+- Das Plugin kann gestoppt, neu gestartet und über ``pause_item`` angehalten werden, siehe `Plugin pausieren`_.
+- Ist ein Gerät beim Start nicht erreichbar, wird die Verbindung nachgeholt, sobald es wieder antwortet.
+
+Korrigiertes Verhalten
+----------------------
+
+Diese Fehler sind behoben, das Ergebnis weicht daher von früheren Versionen ab:
+
+- Die Zeitachse der Statistiken war umgekehrt, und Monatswerte konnten dem falschen Monat zugeordnet werden. Die
+  Statistiken für Feuchtigkeit, Spannung, Leistung und Energie werden jetzt gefüllt.
+- 28 °C über AHA schaltet den Thermostaten nicht mehr auf "an", das Schreiben von 126.5 über REST schaltet ihn aus.
+- ``wol()`` weckt das Gerät auf, und ``wps_active`` zeigt den tatsächlichen Zustand von WPS.
+- ``call_direction`` bleibt während eines eingehenden Anrufs ``incoming``. Zum Verhalten bei einem zweiten Anruf siehe
+  `Anrufmonitor`_.
+- Items werden erst nach mehreren Fehlern in Folge ignoriert, nicht mehr nach zwei Fehlern insgesamt.
+
+
 Konfiguration der Fritz!Box
 ===========================
 
