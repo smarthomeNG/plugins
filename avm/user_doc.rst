@@ -89,7 +89,7 @@ Plugin-Instanz:
         username: smarthome
         password: geheim
 
-Ab SmartHomeNG 2.0 legt das Item-Attribut ``instance`` fest, zu welcher Instanz ein Item gehört. Es gilt für das Item und
+Das Item-Attribut ``instance`` legt fest, zu welcher Instanz ein Item gehört. Es gilt für das Item und
 alle Items darunter, solange diese kein eigenes ``instance`` setzen. Die Attribute des Plugins werden dann ohne Zusatz
 angegeben:
 
@@ -117,13 +117,39 @@ angegeben:
   ``instance: [fritzbox_1, broker1]``.
 - Items ohne Angabe einer Instanz gehören zur Standard-Instanz. Bei mehreren Abschnitten wird sie mit
   ``default_instance: true`` in der ``etc/plugin.yaml`` festgelegt; darunter liegende Items wählen sie mit ``instance: default``.
-- Bis SmartHomeNG 1.12 und mit ``legacy_instances: true`` in der ``etc/smarthome.yaml`` wird der Name der Instanz stattdessen
+- Mit ``legacy_instances: true`` in der ``etc/smarthome.yaml`` wird der Name der Instanz stattdessen
   mit dem Parameter ``instance`` in der ``etc/plugin.yaml`` festgelegt. Im Item wirkt ``instance`` dann nur auf structs; alle
   anderen Attribute benötigen den Zusatz.
 
 Wird nur ein Gerät eingebunden, ist keine Angabe der Instanz nötig. Items aus älteren Versionen können mit
 ``tools/upgrade_check.py`` (Prüfung ``item-instance``) geprüft und angepasst werden. Weitere Informationen stehen unter
 :doc:`Plugins </konfiguration/plugins>` und :doc:`instance </referenz/items/standard_attribute/instance>`.
+
+
+Plugin pausieren
+----------------
+
+Mit dem Plugin Parameter ``pause_item`` wird ein Item angegeben, das die Ausführung des Plugins steuert:
+
+.. code-block:: yaml
+
+    # etc/plugin.yaml
+    fritzbox:
+        plugin_name: avm
+        host: 192.168.178.1
+        username: smarthome
+        password: geheim
+        pause_item: avm.pause
+
+    # items/avm.yaml
+    avm:
+        pause:
+            type: bool
+
+Bei ``True`` beendet das Plugin alle Verbindungen zum Gerät, die Items behalten ihren Wert. Werte, die in dieser Zeit auf Items
+geschrieben werden, werden nicht an das Gerät gesendet. Bei ``False`` werden die Verbindungen neu aufgebaut und die Items wieder
+aktualisiert. Ist das Item bereits beim Start von SmartHomeNG ``True``, bspw. durch ``cache: true``, wird keine Verbindung
+aufgebaut.
 
 
 Smarthome Geräte
@@ -1044,7 +1070,7 @@ Es werden nur die Tabs angezeigt, deren Funktionen im Plugin aktiviert sind bzw.
 Im Kopf der Seite wird angezeigt, ob die Verbindungen zum Gerät bestehen und welche Schnittstellen für Smarthome Geräte
 aktiv sind (REST-API und AHA). Kann die REST API nicht genutzt werden, steht dort der Grund.
 
-Im WebIF stehen folgende Reiter zur Verfügung. Die Abbildungen können vom aktuellen Stand abweichen.
+Im WebIF stehen folgende Reiter zur Verfügung:
 
 
 AVM TR-064 Items
@@ -1052,17 +1078,11 @@ AVM TR-064 Items
 
 Tabellarische Auflistung aller Items, die mit dem TR-064 Protokoll ausgelesen werden
 
-.. image:: user_doc/assets/webif_tab1.jpg
-   :class: screenshot
-
 
 AVM Smarthome Items
 -------------------
 Tabellarische Auflistung aller Items, die mit dem AHA Protokoll oder der Smart Home REST API ausgelesen werden (Items der AVM HomeAutomation Geräte).
 Die Spalte "Quelle" zeigt, über welche Schnittstelle der Wert kommt.
-
-.. image:: user_doc/assets/webif_tab2.jpg
-   :class: screenshot
 
 
 AVM Smarthome Devices
@@ -1071,17 +1091,11 @@ AVM Smarthome Devices
 Auflistung der mit der Fritzbox verbundenen AVM HomeAutomation Geräte. Bei Verwendung der Smart Home REST API werden auch
 Vorlagen, Szenarien und Routinen mit ihrer Kennung aufgelistet, die als ``avm_ain`` angegeben wird.
 
-.. image:: user_doc/assets/webif_tab3.jpg
-   :class: screenshot
-
 
 AVM Call Monitor Items
 ----------------------
 
 Tabellarische Auflistung des Anrufmonitors (nur wenn dieser konfiguriert ist)
-
-.. image:: user_doc/assets/webif_tab4.jpg
-   :class: screenshot
 
 
 AVM Log-Einträge
@@ -1089,18 +1103,12 @@ AVM Log-Einträge
 
 Listung der Logeinträge der Fritzbox
 
-.. image:: user_doc/assets/webif_tab5.jpg
-   :class: screenshot
-
 
 AVM Plugin-API
 --------------
 
 Beschreibung der Plugin-API. Ist für das Plugin das Log-Level INFO oder DEBUG eingestellt, wird stattdessen der Reiter "AVM Maintenance"
 mit Informationen zur Fehlersuche angezeigt, u.a. mit der letzten Antwort von AHA-HTTP-Interface und REST API.
-
-.. image:: user_doc/assets/webif_tab6.jpg
-   :class: screenshot
 
 
 Vorgehen bei Funktionserweiterung des Plugins bzw. Ergänzung weiterer Werte für Itemattribut `avm_data_type`

@@ -9,7 +9,8 @@ from unittest import mock
 
 import requests
 
-from plugins.avm import AVM, FritzBoxConnector, FritzDevice, FritzHome
+from lib.item._internal._pathresolution import find_attribute_with_instance
+from plugins.avm import AVM, FritzAuthorizationError, FritzBoxConnector, FritzDevice, FritzHome
 
 
 class Item:
@@ -34,6 +35,8 @@ class Item:
     def _is_top_of_item_tree(self):
         return self.parent is None
 
+    find_attribute_with_instance = find_attribute_with_instance
+
 
 def create_plugin():
     plugin = object.__new__(AVM)
@@ -45,10 +48,13 @@ def create_plugin():
     plugin.connector = None
     plugin.monitoring_service = None
     plugin._cycle = 60
+    plugin._call_monitor = False
+    plugin._smarthome_interfaces = []
+    plugin._run_lock = threading.RLock()
     plugin._read_after_write_timers = {}
     plugin._read_after_write_lock = threading.RLock()
     plugin.get_fullname = lambda: 'avm'
-    plugin.get_iattr_value = lambda conf, attribute: conf.get(attribute)
+    plugin.get_iattr_value = lambda conf, attribute, default=None: conf.get(attribute, default)
     plugin.has_iattr = lambda conf, attribute: attribute in conf
     plugin.scheduler_remove = mock.Mock()
     plugin.add_item = mock.Mock()
@@ -259,6 +265,41 @@ class TestTr064Items(unittest.TestCase):
         self.plugin.parse_item(item)
         self.assertEqual(self.plugin.add_item.call_args.kwargs['config_data_dict']['index'], 'near')
 
+    def test_index_is_inherited_from_parent_and_checked(self):
+        for avm_data_type, attribute, maximum in (
+            ('wlanconfig', 'avm_wlan_index', 3),
+            ('tam', 'avm_tam_index', 5),
+            ('deflection_enable', 'avm_deflection_index', 32),
+        ):
+            for index, levels, expected in (
+                (1, 0, 0),
+                (maximum, 1, maximum - 1),
+                (1, 2, None),
+                (0, 0, None),
+                (maximum + 1, 0, None),
+            ):
+                with self.subTest(attribute=attribute, index=index, levels=levels):
+                    self.plugin.add_item.reset_mock()
+                    item = Item(None, **{attribute: index})
+                    for _ in range(levels):
+                        item = Item(None, parent=item)
+                    item.conf['avm_data_type'] = avm_data_type
+                    self.plugin.parse_item(item)
+                    self.assertEqual(self.plugin.add_item.called, expected is not None)
+                    if expected is not None:
+                        config = self.plugin.add_item.call_args.kwargs['config_data_dict']
+                        self.assertEqual(config['index'], expected)
+
+    def test_vpn_hostname_is_inherited_from_up_to_two_levels(self):
+        for levels, expected in ((0, 'phone'), (2, 'phone'), (3, None)):
+            with self.subTest(levels=levels):
+                item = Item(None, avm_vpn_hostname='phone')
+                for _ in range(levels):
+                    item = Item(None, parent=item)
+                with mock.patch.object(self.device, '_poll_fritz_device', return_value=True) as poll:
+                    self.assertTrue(self.device._update_item_value(item, 'network_device', 'mac'))
+                poll.assert_called_once_with('network_device', 'mac', vpn_identifier=expected)
+
     def test_tam_and_deflection_send_index(self):
         tam = mock.Mock(return_value={})
         deflection = mock.Mock(return_value={})
@@ -319,6 +360,158 @@ class TestStop(unittest.TestCase):
         self.assertIsNone(plugin.connector)
         self.assertIsNone(plugin.monitoring_service)
         plugin.stop()
+
+
+class TestRestart(unittest.TestCase):
+    PARAMETERS = {
+        'host': 'fritz.box',
+        'ssl': True,
+        'verify': True,
+        'cycle': 60,
+        'call_monitor': True,
+        'avm_smarthome': 'rest+aha',
+    }
+
+    def setUp(self):
+        self.items = {}
+        self.jobs = {}
+        patches = {
+            'logger': logging.getLogger(__name__),
+            'get_fullname': lambda _: 'avm',
+            'get_parameter_value': lambda _, name: self.PARAMETERS.get(name, ''),
+            'init_webinterface': mock.Mock(),
+            'has_iattr': lambda _, conf, attribute: attribute in conf,
+            'get_iattr_value': lambda _, conf, attribute, default=None: conf.get(attribute, default),
+            'add_item': lambda _, item, config_data_dict: self.items.update({item: config_data_dict}),
+            'get_item_config': lambda _, item: self.items[item],
+            'get_item_list': lambda _, filter_key, filter_value: [
+                item for item, config in self.items.items() if config.get(filter_key) == filter_value
+            ],
+            'scheduler_get': lambda _, name: self.jobs.get(name),
+            'scheduler_add': lambda _, name, fct, **kwargs: self.jobs.update({name: fct}),
+            'scheduler_remove': lambda _, name: self.jobs.pop(name, None),
+        }
+        for name, value in patches.items():
+            patcher = mock.patch.object(AVM, name, value, create=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.classes = {}
+        for name in ('SmartPlugin.__init__', 'FritzDevice', 'FritzBoxConnector', 'Callmonitor'):
+            patcher = mock.patch(f'plugins.avm.{name}', side_effect=None)
+            self.classes[name] = patcher.start()
+            self.addCleanup(patcher.stop)
+        # a new object for each connection
+        for name in ('FritzDevice', 'FritzBoxConnector', 'Callmonitor'):
+            self.classes[name].side_effect = lambda *args, **kwargs: mock.Mock()
+        self.plugin = AVM(None)
+        self.uptime = self.parse('uptime')
+        self.temperature = self.parse('current_temperature', avm_ain='1')
+        self.event = self.parse('call_event')
+
+    def parse(self, avm_data_type, **conf):
+        item = Item(None, avm_data_type=avm_data_type, **conf)
+        self.plugin.parse_item(item)
+        return item
+
+    def test_connections_are_established_by_run(self):
+        self.classes['FritzDevice'].assert_not_called()
+        self.classes['FritzBoxConnector'].assert_not_called()
+        self.assertEqual(set(self.items), {self.uptime, self.temperature, self.event})
+
+        self.plugin.run()
+        self.assertTrue(self.plugin.alive)
+        self.assertEqual(set(self.jobs), {'poll_tr064', 'poll_smarthome'})
+        self.plugin.monitoring_service.set_callmonitor_item_values_initially.assert_called_once_with()
+
+    def test_restart_creates_new_connections(self):
+        self.plugin.run()
+        first = (
+            self.plugin.fritz_device,
+            self.plugin.fritz_home,
+            self.plugin.connector,
+            self.plugin.monitoring_service,
+        )
+        self.items[self.uptime]['error_count'] = 2
+        self.plugin.stop()
+        self.assertFalse(self.plugin.alive)
+        self.assertEqual(self.jobs, {})
+        first[2].logout.assert_called_once_with()
+        first[3].disconnect.assert_called_once_with()
+
+        self.plugin.run()
+        second = (
+            self.plugin.fritz_device,
+            self.plugin.fritz_home,
+            self.plugin.connector,
+            self.plugin.monitoring_service,
+        )
+        for old, new in zip(first, second):
+            self.assertIsNotNone(new)
+            self.assertIsNot(old, new)
+        self.assertEqual(set(self.jobs), {'poll_tr064', 'poll_smarthome'})
+        self.assertIs(self.jobs['poll_tr064'], self.plugin.fritz_device.cyclic_item_update)
+        self.assertEqual(self.items[self.uptime]['error_count'], 0)
+        AVM.init_webinterface.assert_called_once()
+
+    def test_second_run_does_not_connect_again(self):
+        self.plugin.run()
+        self.plugin.run()
+        self.classes['FritzDevice'].assert_called_once()
+
+    def test_items_are_parsed_while_stopped(self):
+        self.plugin.run()
+        self.assertFalse(self.plugin.fritz_home.use_device_statistics)
+        self.plugin.stop()
+        items = [self.parse('wan_ip'), self.parse('statistics_energy', avm_ain='1'), self.parse('call_direction')]
+        for item in items:
+            self.assertIn(item, self.items)
+        self.plugin.run()
+        self.assertTrue(self.plugin.fritz_home.use_device_statistics)
+
+    def test_connection_failed_at_start_is_repeated_by_restart(self):
+        create = self.classes['FritzDevice'].side_effect
+        self.classes['FritzDevice'].side_effect = FritzAuthorizationError('Error 401')
+        with self.assertLogs(__name__, 'WARNING'):
+            self.plugin.run()
+        self.assertIsNone(self.plugin.fritz_device)
+        self.assertIsNone(self.plugin.monitoring_service)
+        self.assertEqual(self.jobs, {})
+
+        self.classes['FritzDevice'].side_effect = create
+        self.plugin.stop()
+        self.plugin.run()
+        self.assertEqual(set(self.jobs), {'poll_tr064', 'poll_smarthome'})
+        self.assertIsNotNone(self.plugin.monitoring_service)
+
+    def test_vpn_items_are_ignored_by_repeater(self):
+        item = self.parse('device_vpn', avm_mac='00:00:00:00:00:01')
+        self.classes['FritzDevice'].side_effect = lambda *args: mock.Mock(is_fritzbox=lambda: False)
+        with self.assertLogs(__name__, 'WARNING') as logs:
+            self.plugin.run()
+        self.assertIn('only supported by FRITZ!Box', logs.output[0])
+        self.assertEqual(self.items[item]['error_count'], 2)
+        self.assertEqual(self.items[self.uptime]['error_count'], 0)
+
+    def test_stop_waits_for_running_start(self):
+        connecting, finish = threading.Event(), threading.Event()
+
+        def connect(*args):
+            connecting.set()
+            finish.wait(5)
+            return mock.Mock()
+
+        self.classes['FritzDevice'].side_effect = connect
+        start = threading.Thread(target=self.plugin.run)
+        stop = threading.Thread(target=self.plugin.stop)
+        start.start()
+        self.assertTrue(connecting.wait(5))
+        stop.start()
+        finish.set()
+        start.join(5)
+        stop.join(5)
+        self.assertFalse(self.plugin.alive)
+        self.assertIsNone(self.plugin.fritz_device)
+        self.assertEqual(self.jobs, {})
 
 
 if __name__ == '__main__':

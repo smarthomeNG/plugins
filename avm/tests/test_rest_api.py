@@ -197,6 +197,7 @@ class RestTestCase(unittest.TestCase):
         plugin = SimpleNamespace(
             logger=logging.getLogger(__name__),
             debug_log=False,
+            alive=True,
             get_smarthome_items=lambda: self.items,
             get_item_list=lambda filter_key, filter_value: [
                 item for item in self.items if item.config[filter_key] == filter_value
@@ -637,7 +638,9 @@ class TestActivation(unittest.TestCase):
             mock.patch('plugins.avm.FritzDevice'),
             mock.patch('plugins.avm.FritzBoxConnector'),
         ):
-            return AVM(None).fritz_home
+            plugin = AVM(None)
+            plugin._connect()
+            return plugin.fritz_home
 
     def test_interface_depends_on_parameter(self):
         for value, expected, aha_enabled in (
@@ -709,15 +712,14 @@ class TestParseItem(unittest.TestCase):
         plugin = object.__new__(AVM)
         plugin.logger = logging.getLogger(__name__)
         plugin._cycle = 60
-        plugin.monitoring_service = None
-        plugin.fritz_home = SimpleNamespace(rest_enabled=rest_enabled, aha_enabled=aha_enabled)
+        plugin._smarthome_interfaces = ['rest'] * rest_enabled + ['aha'] * aha_enabled
         plugin.add_item = mock.Mock()
         plugin.has_iattr = lambda conf, attribute: attribute in conf
         plugin.get_iattr_value = lambda conf, attribute: conf.get(attribute)
         item = SimpleNamespace(
             conf={'avm_data_type': avm_data_type, 'avm_ain': SOCKET},
             property=SimpleNamespace(path='test.item'),
-            _is_top_of_item_tree=lambda: True,
+            find_attribute_with_instance=lambda attribute, default, **_: item.conf.get(attribute, default),
         )
         result = plugin.parse_item(item)
         return plugin.add_item.called, result

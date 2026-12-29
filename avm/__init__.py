@@ -165,6 +165,28 @@ class AVM(SmartPlugin):
         self.debug_log = self.logger.isEnabledFor(logging.DEBUG)
 
         # Get/Define Properties
+        self._call_monitor = self.get_parameter_value('call_monitor')
+        self._smarthome_interfaces = self._get_smarthome_interfaces()
+        self._cycle = self.get_parameter_value('cycle')
+        self.alive = False
+        self._read_after_write_timers = {}
+        # reentrant, as setting an item can trigger the write of another item in the same thread
+        self._read_after_write_lock = threading.RLock()
+        # run() and stop() can be called by different threads; reentrant, as setting an item can trigger the pause item
+        self._run_lock = threading.RLock()
+
+        # the connections are established by run() and closed by stop()
+        self.fritz_device = None
+        self.connector = None
+        self.fritz_home = None
+        self.monitoring_service = None
+
+        # init WebIF
+        self.init_webinterface(WebInterface)
+
+    def _connect(self):
+        """Establish the connections to the device; an interface, which is not available, is None"""
+
         _host = self.get_parameter_value('host')
         _port = self.get_parameter_value('port')
         _verify = self.get_parameter_value('verify')
@@ -173,13 +195,6 @@ class AVM(SmartPlugin):
         _call_monitor_incoming_filter = self.get_parameter_value('call_monitor_incoming_filter')
         _log_entry_count = self.get_parameter_value('log_entry_count')
         _use_tr064_backlist = self.get_parameter_value('tr064_item_blacklist')
-        self._call_monitor = self.get_parameter_value('call_monitor')
-        smarthome_interfaces = self._get_smarthome_interfaces()
-        self._cycle = self.get_parameter_value('cycle')
-        self.alive = False
-        self._read_after_write_timers = {}
-        # reentrant, as setting an item can trigger the write of another item in the same thread
-        self._read_after_write_lock = threading.RLock()
         ssl = self.get_parameter_value('ssl')
         if ssl and not _verify:
             urllib3.disable_warnings()
@@ -202,14 +217,11 @@ class AVM(SmartPlugin):
             self.logger.warning(
                 f'{e} occurred during establishing connection to FritzDevice via TR064-Interface. Not connected.'
             )
-            self.fritz_device = None
         else:
             self.logger.info('Connection to FritzDevice via TR064-Interface established.')
 
         # init FritzBoxConnector and the interfaces using its session
-        self.connector = None
-        self.fritz_home = None
-        if smarthome_interfaces:
+        if self._smarthome_interfaces:
             connector = FritzBoxConnector(_host, ssl, _verify, _username, _passwort, self.logger)
             try:
                 connector.login()
@@ -220,8 +232,8 @@ class AVM(SmartPlugin):
                 connector.close()
             else:
                 self.connector = connector
-                if 'rest' in smarthome_interfaces:
-                    aha_enabled = 'aha' in smarthome_interfaces
+                if 'rest' in self._smarthome_interfaces:
+                    aha_enabled = 'aha' in self._smarthome_interfaces
                     self.fritz_home = FritzHomeRest(connector, _log_entry_count, self, aha_enabled)
                 else:
                     self.fritz_home = FritzHome(connector, _log_entry_count, self)
@@ -237,14 +249,8 @@ class AVM(SmartPlugin):
                 self.logger.warning(
                     f'{e} occurred during establishing connection to FritzDevice CallMonitor. Not connected.'
                 )
-                self.monitoring_service = None
             else:
                 self.logger.info('Connection to FritzDevice CallMonitor established.')
-        else:
-            self.monitoring_service = None
-
-        # init WebIF
-        self.init_webinterface(WebInterface)
 
     def _get_smarthome_interfaces(self) -> list:
         """Return the interfaces to be used for smarthome devices: 'aha', 'rest', both or none of them"""
@@ -289,20 +295,32 @@ class AVM(SmartPlugin):
                 return False
 
         self.logger.debug('Run method called')
-        if self.fritz_device:
-            create_cyclic_scheduler(
-                target='tr064', items=self.get_tr064_items(), fct=self.fritz_device.cyclic_item_update, offset=2
-            )
+        with self._run_lock:
+            if self.alive:
+                return
 
-        if self.fritz_home and self.fritz_device and self.fritz_device.is_fritzbox():
-            create_cyclic_scheduler(
-                target='smarthome', items=self.get_smarthome_items(), fct=self.fritz_home.cyclic_item_update, offset=4
-            )
+            # clean up, if a former start has been interrupted by an error
+            self._disconnect()
+            self._connect()
+            self._prepare_items()
 
-        if self.monitoring_service:
-            self.monitoring_service.set_callmonitor_item_values_initially()
+            if self.fritz_device:
+                create_cyclic_scheduler(
+                    target='tr064', items=self.get_tr064_items(), fct=self.fritz_device.cyclic_item_update, offset=2
+                )
 
-        self.alive = True
+            if self.fritz_home and self.fritz_device and self.fritz_device.is_fritzbox():
+                create_cyclic_scheduler(
+                    target='smarthome',
+                    items=self.get_smarthome_items(),
+                    fct=self.fritz_home.cyclic_item_update,
+                    offset=4,
+                )
+
+            self.alive = True
+
+            if self.monitoring_service:
+                self.monitoring_service.set_callmonitor_item_values_initially()
 
     def stop(self):
         """
@@ -311,8 +329,35 @@ class AVM(SmartPlugin):
 
         self.logger.debug('Stop method called')
 
-        self.alive = False
-        self._cancel_read_after_write()
+        with self._run_lock:
+            self.alive = False
+            self._cancel_read_after_write()
+            self._disconnect()
+
+    def _prepare_items(self):
+        """Prepare the items for the new connections"""
+
+        # errors of a former connection are outdated
+        for item in self.get_tr064_items():
+            self.get_item_config(item)['error_count'] = 0
+
+        if self.fritz_device and self.fritz_device.connected and not self.fritz_device.is_fritzbox():
+            for item in self.get_tr064_items():
+                item_config = self.get_item_config(item)
+                if item_config['avm_data_type'] in ('device_vpn', 'device_connection_location'):
+                    self.logger.warning(
+                        f'Item {item.property.path} uses {item_config["avm_data_type"]!r}, which is only supported by FRITZ!Box devices; Item will be ignored.'
+                    )
+                    item_config['error_count'] = ERROR_COUNT_TO_BE_BLACKLISTED
+
+        if self.fritz_home:
+            self.fritz_home.use_device_statistics = any(
+                self.get_item_config(item)['avm_data_type'] in AHA_STATS_ATTRIBUTES
+                for item in self.get_smarthome_items()
+            )
+
+    def _disconnect(self):
+        """Close the connections to the device"""
 
         if self.fritz_device:
             self.scheduler_remove('poll_tr064')
@@ -353,132 +398,48 @@ class AVM(SmartPlugin):
 
         item_config = dict()
 
+        def _find_attribute(attribute: str, level: int = 1):
+            """
+            Get attribute of the item or the closest of its parents
+
+            :param attribute: attribute to be searched
+            :param level: number of parent levels to be searched
+            """
+            return item.find_attribute_with_instance(attribute, None, level=level, plugin=self)
+
         def _get_item_ain() -> Union[str, None]:
             """
             Get AIN of device from item.conf
             """
-            ain_device = None
-
-            lookup_item = item
-            for i in range(2):
-                attribute = 'ain'
-                ain_device = self.get_iattr_value(lookup_item.conf, attribute)
-                if ain_device or lookup_item._is_top_of_item_tree():
-                    break
-                else:
-                    lookup_item = lookup_item.return_parent()
-
+            ain_device = _find_attribute('ain')
             if ain_device:
                 # deprecated warning for attribute 'ain'
                 self.logger.warning(
                     f"Item {item.property.path} uses deprecated 'ain' attribute. Please consider to switch to 'avm_ain'."
                 )
             else:
-                # search the item itself and its parents, the closest definition wins
-                lookup_item = item
-                for _ in range(AIN_MAX_PARENT_LEVELS + 1):
-                    ain_device = self.get_iattr_value(lookup_item.conf, 'avm_ain')
-                    if ain_device is not None or lookup_item._is_top_of_item_tree():
-                        break
-                    lookup_item = lookup_item.return_parent()
+                ain_device = _find_attribute('avm_ain', AIN_MAX_PARENT_LEVELS)
 
             if ain_device is None:
                 self.logger.error(f'Device AIN for {item.property.path} is not defined or instance not given')
-                return None
 
             return ain_device
 
-        def _get_wlan_index():
+        def _get_index(attribute: str, max_index: int) -> Union[int, None]:
             """
-            return wlan index for given item
+            Get zero based index from an attribute, which starts with 1
             """
-            wlan_index = None
-            lookup_item = item
-            for i in range(2):
-                attribute = 'avm_wlan_index'
+            index = _find_attribute(attribute)
+            if index is None:
+                return None
 
-                wlan_index = self.get_iattr_value(lookup_item.conf, attribute)
-                if wlan_index:
-                    break
-                else:
-                    lookup_item = lookup_item.return_parent()
+            if not 1 <= int(index) <= max_index:
+                self.logger.warning(
+                    f'Attribute {attribute!r} for item {item.property.path} not in valid range 1-{max_index}.'
+                )
+                return None
 
-            if wlan_index is not None:
-                wlan_index = int(wlan_index) - 1
-                if not 0 <= wlan_index <= 2:
-                    wlan_index = None
-                    self.logger.warning(
-                        f"Attribute 'avm_wlan_index' for item {item.property.path} not in valid range 1-3."
-                    )
-
-            return wlan_index
-
-        def _get_tam_index():
-            """
-            return tam index for given item
-            """
-            tam_index = None
-            lookup_item = item
-            for i in range(2):
-                attribute = 'avm_tam_index'
-
-                tam_index = self.get_iattr_value(lookup_item.conf, attribute)
-                if tam_index:
-                    break
-                else:
-                    lookup_item = lookup_item.return_parent()
-
-            if tam_index is not None:
-                tam_index = int(tam_index) - 1
-                if not 0 <= tam_index <= 4:
-                    tam_index = None
-                    self.logger.warning(
-                        f"Attribute 'avm_tam_index' for item {item.property.path} not in valid range 1-5."
-                    )
-
-            return tam_index
-
-        def _get_deflection_index():
-            """
-            return deflection index for given item
-            """
-            deflection_index = None
-            lookup_item = item
-            for i in range(2):
-                attribute = 'avm_deflection_index'
-
-                deflection_index = self.get_iattr_value(lookup_item.conf, attribute)
-                if deflection_index:
-                    break
-                else:
-                    lookup_item = lookup_item.return_parent()
-
-            if deflection_index is not None:
-                deflection_index = int(deflection_index) - 1
-                if not 0 <= deflection_index <= 31:
-                    deflection_index = None
-                    self.logger.warning(
-                        f"Attribute 'avm_deflection_index' for item {item.property.path} not in valid range 1-32."
-                    )
-
-            return deflection_index
-
-        def _get_mac() -> Union[str, None]:
-            """
-            return mac for given item
-            """
-            mac = None
-            lookup_item = item
-            for i in range(2):
-                attribute = 'avm_mac'
-
-                mac = self.get_iattr_value(lookup_item.conf, attribute)
-                if mac:
-                    break
-                else:
-                    lookup_item = lookup_item.return_parent()
-
-            return mac
+            return int(index) - 1
 
         def get_smarthome_index() -> bool:
             index = _get_item_ain()
@@ -498,7 +459,7 @@ class AVM(SmartPlugin):
             index = None
             # handle wlan items
             if avm_data_type in WLAN_CONFIG_ATTRIBUTES:
-                index = _get_wlan_index()
+                index = _get_index('avm_wlan_index', 3)
                 if index is not None:
                     self.logger.debug(
                         f"Item {item.property.path} with avm device attribute {avm_data_type!r} and defined 'avm_wlan_index' with {index!r} found; append to list."
@@ -511,7 +472,7 @@ class AVM(SmartPlugin):
 
             # handle network_device / host child related items
             elif avm_data_type in HOST_ATTRIBUTES_CHILD:
-                index = _get_mac()
+                index = _find_attribute('avm_mac')
                 if index is not None:
                     self.logger.debug(
                         f"Item {item.property.path} with avm device attribute {avm_data_type!r} and defined 'avm_mac' with {index!r} found; append to list."
@@ -524,7 +485,7 @@ class AVM(SmartPlugin):
 
             # handle tam related items
             elif avm_data_type in TAM_ATTRIBUTES:
-                index = _get_tam_index()
+                index = _get_index('avm_tam_index', 5)
                 if index is not None:
                     self.logger.debug(
                         f"Item {item.property.path} with avm device attribute {avm_data_type!r} and defined 'avm_tam_index' with {index!r} found; append to list."
@@ -546,7 +507,7 @@ class AVM(SmartPlugin):
 
             # handle deflection related items
             elif avm_data_type in DEFLECTION_ATTRIBUTES:
-                index = _get_deflection_index()
+                index = _get_index('avm_deflection_index', 32)
                 if index is not None:
                     self.logger.debug(
                         f"Item {item.property.path} with avm device attribute {avm_data_type!r} and defined 'avm_deflection_index' with {index!r} found; append to list."
@@ -616,9 +577,9 @@ class AVM(SmartPlugin):
 
             # handle items specific to call monitor
             if avm_data_type in CALL_MONITOR_ATTRIBUTES:
-                if not self.monitoring_service:
+                if not self._call_monitor:
                     self.logger.warning(
-                        f'Items with avm attribute {avm_data_type!r} found, which needs Call-Monitoring-Service. This is not available/enabled for that plugin; Item will be ignored.'
+                        f'Items with avm attribute {avm_data_type!r} found, which needs Call-Monitoring-Service. This is not enabled for that plugin; Item will be ignored.'
                     )
                     return
 
@@ -627,19 +588,22 @@ class AVM(SmartPlugin):
 
             # handle smarthome items using the REST API or the AHA-HTTP-Interface
             elif avm_data_type in SMARTHOME_ATTRIBUTES:
-                if self.fritz_home is None:
+                rest_enabled = 'rest' in self._smarthome_interfaces
+                aha_enabled = 'aha' in self._smarthome_interfaces
+
+                if not self._smarthome_interfaces:
                     self.logger.warning(
-                        f"Items with avm attribute {avm_data_type!r} found, which needs the plugin parameter 'avm_smarthome'. This is not set or the device is not available; Item will be ignored."
+                        f"Items with avm attribute {avm_data_type!r} found, which needs the plugin parameter 'avm_smarthome'. This is not set; Item will be ignored."
                     )
                     return
 
-                if avm_data_type in SMARTHOME_REST_ONLY_ATTRIBUTES and not self.fritz_home.rest_enabled:
+                if avm_data_type in SMARTHOME_REST_ONLY_ATTRIBUTES and not rest_enabled:
                     self.logger.warning(
                         f"Item {item.property.path} uses {avm_data_type!r}, which needs the REST API. Please set plugin parameter 'avm_smarthome' to 'REST' or 'REST+AHA'; Item will be ignored."
                     )
                     return
 
-                if avm_data_type not in SMARTHOME_REST_ATTRIBUTES and not self.fritz_home.aha_enabled:
+                if avm_data_type not in SMARTHOME_REST_ATTRIBUTES and not aha_enabled:
                     self.logger.warning(
                         f"Item {item.property.path} uses {avm_data_type!r}, which is not part of the REST API. Please set plugin parameter 'avm_smarthome' to 'REST+AHA' to use it; Item will be ignored."
                     )
@@ -648,31 +612,13 @@ class AVM(SmartPlugin):
                 if not get_smarthome_index():
                     return
 
-                if self.fritz_home.rest_enabled and avm_data_type not in SMARTHOME_REST_ATTRIBUTES:
+                if rest_enabled and avm_data_type not in SMARTHOME_REST_ATTRIBUTES:
                     self.logger.info(
                         f'Item {item.property.path} uses {avm_data_type!r}, which is not part of the REST API; the AHA-HTTP-Interface will be used in addition.'
                     )
 
-                if avm_data_type in AHA_STATS_ATTRIBUTES:
-                    self.fritz_home.use_device_statistics = True
-
             # handle items updated by tr-064 interface
             elif avm_data_type in TR064_ATTRIBUTES:
-                if not self.fritz_device:
-                    self.logger.warning(
-                        f'Items with avm attribute {avm_data_type!r} found, which needs tr064 interface. This is not available/enabled; Item will be ignored.'
-                    )
-                    return
-
-                if (
-                    avm_data_type in ('device_vpn', 'device_connection_location')
-                    and not self.fritz_device.is_fritzbox()
-                ):
-                    self.logger.warning(
-                        f'Item {item.property.path} uses {avm_data_type!r}, which is only supported by FRITZ!Box devices; Item will be ignored.'
-                    )
-                    return
-
                 if not get_tr064_index():
                     return
 
@@ -1318,14 +1264,9 @@ class FritzDevice:
                 'device_connection_type',
                 'network_device',
             ):
-                lookup_item = item
-                for _ in range(3):
-                    vpn_identifier = self._plugin_instance.get_iattr_value(lookup_item.conf, 'avm_vpn_hostname')
-                    if vpn_identifier:
-                        break
-                    if lookup_item._is_top_of_item_tree():
-                        break
-                    lookup_item = lookup_item.return_parent()
+                vpn_identifier = item.find_attribute_with_instance(
+                    'avm_vpn_hostname', None, level=2, plugin=self._plugin_instance
+                )
 
             data = self._poll_fritz_device(avm_data_type, index, vpn_identifier=vpn_identifier)
         except Exception as e:
@@ -2805,6 +2746,9 @@ class FritzHome:
     def cyclic_item_update(self, read_all: bool = False):
         """Update aha item values using information"""
 
+        if not self._plugin_instance.alive:
+            return
+
         start_time = int(time.time())
 
         # first update aha device data
@@ -2826,6 +2770,9 @@ class FritzHome:
 
         # iterate over items and get data
         for item in self.item_list():
+            if not self._plugin_instance.alive:
+                return
+
             # get item config
             item_config = self._plugin_instance.get_item_config(item)
             avm_data_type = item_config['avm_data_type']

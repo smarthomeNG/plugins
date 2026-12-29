@@ -13,12 +13,12 @@ plugin:
     support: https://knx-user-forum.de/forum/supportforen/smarthome-py/934835-avm-plugin
 
     version: 2.4.0                  # Plugin version (must match the version specified in __init__.py)
-    sh_minversion: '1.8'            # minimum shNG version to use this plugin
+    sh_minversion: 2.1.0-dev.3      # minimum shNG version to use this plugin
 #    sh_maxversion:                 # maximum shNG version to use this plugin (leave empty if latest)
 #    py_minversion: 3.6             # minimum Python version to use for this plugin
 #    py_maxversion:                 # maximum Python version to use for this plugin (leave empty if latest)
     multi_instance: true            # plugin supports multi instance
-    restartable: unknown
+    restartable: true
     classname: AVM                  # class containing the plugin
 
 parameters:
@@ -135,6 +135,13 @@ parameters:
         description:
             de: (optional) Wenn aktiv, werden TR064 Items, deren Abfrageergebnis 2x zu einen Fehler geführt hat, blacklisted und anschließend nicht mehr abgefragt.
             en: (optional) If active, TR064 Items for which data polling resulted in errors, will be blacklisted and excluded from update cycle
+
+    pause_item:
+        type: str
+        default: ''
+        description:
+            de: (optional) Item, um die Ausführung des Plugins zu steuern
+            en: (optional) Item for controlling plugin execution
 
 item_attributes:
     # Definition of item attributes defined by this plugin

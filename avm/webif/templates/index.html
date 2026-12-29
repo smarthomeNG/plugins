@@ -149,6 +149,8 @@
 <!--	Set the tab that will be visible on start, if another tab that 1 is wanted (1 - 3) -->
 {% if tr064_item_count > 0 %}
 	{% set start_tab = 1 %}
+{% elif not p.fritz_device and not p.fritz_home %}
+	{% set start_tab = 6 %}
 {% endif %}
 
 <!-- Define tabcount -->
@@ -156,39 +158,39 @@
 
 <!-- Define tabtitle and if tab should be hidden -->
 {% if p.fritz_device and tr064_item_count > 0 %}
-    {% set tab1title = _("<strong>"'AVM TR-064 Items'"</strong> (" ~ tr064_item_count ~ ") ") %}
+    {% set tab1title = '<strong>' ~ _('AVM TR-064 Items') ~ '</strong> (' ~ tr064_item_count ~ ')' %}
 {% else %}
-    {% set tab2title = "hidden" %} 
+    {% set tab1title = "hidden" %} 
 {% endif %}
 
 {% if p.fritz_home and smarthome_item_count > 0 %}
-    {% set tab2title = _("<strong>"'AVM Smarthome Items'"</strong> (" ~ smarthome_item_count ~ ") ") %}
+    {% set tab2title = '<strong>' ~ _('AVM Smarthome Items') ~ '</strong> (' ~ smarthome_item_count ~ ')' %}
 {% else %}
     {% set tab2title = "hidden" %} 
 {% endif %}
 
 {% if p.fritz_home and len(p.fritz_home._devices) > 0%}
-    {% set tab3title = _("<strong>"'AVM Smarthome Devices'"</strong> (" ~ len(p.fritz_home._devices) ~ ") ") %}
+    {% set tab3title = '<strong>' ~ _('AVM Smarthome Devices') ~ '</strong> (' ~ len(p.fritz_home._devices) ~ ')' %}
 {% else %}
     {% set tab3title = "hidden" %} 
 {% endif %}
 
 {% if p._call_monitor and call_monitor_item_count > 0 %} 
-    {% set tab4title = _("<strong>"'AVM Call Monitor Items'"</strong> (" ~ call_monitor_item_count ~ ") ") %}
+    {% set tab4title = '<strong>' ~ _('AVM Call Monitor Items') ~ '</strong> (' ~ call_monitor_item_count ~ ')' %}
 {% else %}
     {% set tab4title = "hidden" %} 
 {% endif %}
 
 {% if p.fritz_home or p.fritz_device %}
-    {% set tab5title = _("<strong>"'AVM Log-Einträge'"</strong>") %}
+    {% set tab5title = '<strong>' ~ _('AVM Log-Einträge') ~ '</strong>' %}
 {% else %}
     {% set tab5title = "hidden" %}
 {% endif %}
 
 {% if not maintenance %}
-    {% set tab6title = _("<strong>"'AVM Plugin-API'"</strong>") %}
+    {% set tab6title = '<strong>' ~ _('AVM Plugin-API') ~ '</strong>' %}
 {% else %}
-    {% set tab6title = _("<strong>"'AVM Maintenance'"</strong>") %}
+    {% set tab6title = '<strong>' ~ _('AVM Maintenance') ~ '</strong>' %}
 {% endif %}
 
 <!-- Define language -->
@@ -205,38 +207,40 @@
 	<tbody>
 		<tr>
 			<td class="py-1" width=33%>
-                {% if p.fritz_device  %}
+                {% if p.fritz_device and p.fritz_device.connected %}
                     <img src="static/img/lamp_green.png" alt="{{ _('Gerät verfügbar') }}" style="width: 17px;padding-bottom: 3px;"/>
                 {% else %}
                     <img src="static/img/lamp_red.png" alt="{{ _('Gerät nicht verfügbar') }}" style="width: 17px;padding-bottom: 3px;"/>
                 {% endif %}
-                <strong>{{ _('FritzDevice') }}</strong>
+                <strong>FritzDevice</strong>
             </td>
 			<td class="py-1">
-                <strong>{{ _('Host: ') }}
-                {% if p.fritz_device.is_fritzbox() %}
-                    {{ _('Fritz!Box') }}
+                <strong>{{ _('Host') }}: 
+                {% if not p.fritz_device or not p.fritz_device.connected %}
+                    -
+                {% elif p.fritz_device.is_fritzbox() %}
+                    Fritz!Box
                 {% elif p.fritz_device.is_repeater() %}
-                    {{ _('Fritz!Repeater') }}
+                    Fritz!Repeater
                 {% else %}
-                    {{ _('-') }}
+                    -
                 {% endif %}
                 </strong>
-                <a class="text-shng" href="http://{{ p.fritz_device.host }}" target="_blank">{{ p.fritz_device.host }}</a>
+                <a class="text-shng" href="http://{{ p.get_parameter_value('host') }}" target="_blank">{{ p.get_parameter_value('host') }}</a>
             </td>
 			<td class="py-1">
-                <strong>{{ _('Benutzer: ') }}</strong>
+                <strong>{{ _('Benutzer') }}: </strong>
                 {{ p.get_parameter_value_for_display('username') }}
             </td>
 		</tr>
 		<tr>
             <td class="py-1" width=33%>
                 {% if p.fritz_home  %}
-                    <img src="static/img/lamp_green.png" alt="{{ _('AHA verfügbar') }}" style="width: 17px;padding-bottom: 3px;"/>
+                    <img src="static/img/lamp_green.png" alt="{{ _('Smarthome verfügbar') }}" style="width: 17px;padding-bottom: 3px;"/>
                 {% else %}
-                    <img src="static/img/lamp_red.png" alt="{{ _('AHA nicht verfügbar') }}" style="width: 17px;padding-bottom: 3px;"/>
+                    <img src="static/img/lamp_red.png" alt="{{ _('Smarthome nicht verfügbar') }}" style="width: 17px;padding-bottom: 3px;"/>
                 {% endif %}
-                <strong>{{ _('FritzHome') }}</strong>
+                <strong>FritzHome</strong>
             </td>
             <td class="py-1">
                 {% if p.fritz_home %}
@@ -264,7 +268,7 @@
                 {% endif %}
             </td>
 			<td class="py-1">
-                <strong>{{ _('Passwort: ') }}</strong>
+                <strong>{{ _('Passwort') }}: </strong>
                 {{ p.get_parameter_value_for_display('password') }}
             </td>
 		</tr>
@@ -281,8 +285,8 @@
             </td>
             <td class="py-1"></td>
 			<td class="py-1">
-                <strong>{{ _('Port: ') }}</strong>
-                {{ p.fritz_device.port }} {% if p.fritz_device.ssl %}(HTTPS){% endif %}
+                <strong>{{ _('Port') }}: </strong>
+                {{ p.get_parameter_value('port') }} {% if p.get_parameter_value('ssl') %}(HTTPS){% endif %}
             </td>
 		</tr>
 	</tbody>
@@ -477,10 +481,10 @@
     <thead>
         <tr>
             <th></th>
-            <th class="datetime">{{ 'Datum/Uhrzeit' }}</th>
-            <th>{{ 'Meldung' }}</th>
-            <th class="logtype" style="text-align: center">{{ 'Typ' }}</th>
-            <th class="type">{{ 'Kategorie' }}</th>
+            <th class="datetime">{{ _('Datum/Uhrzeit') }}</th>
+            <th>{{ _('Meldung') }}</th>
+            <th class="logtype" style="text-align: center">{{ _('Typ') }}</th>
+            <th class="type">{{ _('Kategorie') }}</th>
         </tr>
     </thead>
     <tbody>

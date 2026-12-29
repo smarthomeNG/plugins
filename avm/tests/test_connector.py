@@ -169,7 +169,9 @@ class TestPluginInit(unittest.TestCase):
             mock.patch('plugins.avm.FritzDevice'),
             mock.patch('plugins.avm.requests.Session', return_value=session),
         ):
-            return AVM(None)
+            plugin = AVM(None)
+            plugin._connect()
+            return plugin
 
     def test_interface_uses_connector(self):
         session = mock.Mock()
