@@ -64,3 +64,27 @@ class TestDatabaseRemoveItem(TestDatabaseBase):
 
         count = plugin.readLogCount(plugin.id(item, False))
         self.assertGreater(count, 0)
+
+    def test_remove_item_leaves_the_cleanup_and_invalid_checks(self):
+        plugin = self.plugin()
+        item = self.sh.items.return_item('main.invalid_after_num')
+        self.assertIn(item, plugin._items_with_invalid_after)
+        plugin._maxage_worklist = [item]
+        plugin._maxage_backlog = [item]
+        plugin._item_by_id_cache[7] = item
+
+        plugin.remove_item(item)
+
+        self.assertNotIn(item, plugin._items_with_invalid_after)
+        self.assertEqual([], plugin._maxage_worklist + plugin._maxage_backlog)
+        self.assertNotIn(7, plugin._item_by_id_cache)
+
+    def test_cleanup_skips_an_item_removed_meanwhile(self):
+        plugin = self.plugin()
+        item = self.sh.items.return_item('main.maxage')
+        self.create_item(plugin, 'main.maxage')
+        plugin.remove_item(item)
+
+        plugin._maintenance._clean_up_item(item)
+
+        self.assertEqual([], plugin._maxage_backlog)

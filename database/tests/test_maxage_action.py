@@ -874,3 +874,25 @@ class TestMaxageAction(TestDatabaseBase):
         rows = plugin.readLogs(item_id)
         self.assertEqual(1, len(rows))
         self.assertAlmostEqual(33.0, rows[0][COL_LOG_VAL_NUM], places=3)
+
+
+class TestLogcountDuringCompaction(TestDatabaseBase):
+    def test_entries_are_counted_only_once_the_item_is_finished(self):
+        plugin = self.plugin(max_aggregate_intervals=1, count_logentries=True)
+        name = 'main.maxage_sum'
+        item = self.sh.items.return_item(name)
+        item_id = self.create_item(plugin, name)
+        interval_ms = plugin._maxage_interval_seconds_for(item) * 1000
+        start = plugin._timestamp(plugin.shtime.now()) - 30 * 86400000
+        start = plugin._maxage.interval_bounds(start, interval_ms)[0]
+        for i in range(3):
+            plugin.insertLog(item_id, time=start + i * interval_ms, duration=1000, val=1.0, it='num')
+        counted = []
+        with mock.patch.object(plugin, 'readLogCount', side_effect=lambda *args, **kwargs: counted.append(args) or 3):
+            for _ in range(3):
+                self.assertEqual([], counted)
+                plugin._maintenance._clean_up_item(item)
+                unfinished = bool(plugin._maxage_backlog)
+                plugin._maxage_backlog.clear()
+        self.assertFalse(unfinished)
+        self.assertEqual([(item_id,)], counted)

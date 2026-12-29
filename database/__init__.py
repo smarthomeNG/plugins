@@ -630,10 +630,14 @@ class Database(SmartPlugin):
             self._handled_items.remove(item)
         except ValueError:
             pass
-        try:
-            self._items_with_maxage.remove(item)
-        except ValueError:
-            pass
+        for items in (self._items_with_maxage, self._maxage_worklist, self._maxage_backlog):
+            try:
+                items.remove(item)
+            except ValueError:
+                pass
+        self._items_with_invalid_after.pop(item, None)
+        for item_id in [i for i, cached in self._item_by_id_cache.items() if cached is item]:
+            self._item_by_id_cache.pop(item_id, None)
 
         return True
 
@@ -1039,10 +1043,9 @@ class Database(SmartPlugin):
         """
         Stop jobs that maintain buffer and database
         """
-        if not self._timescale_native_aggregation and (self._default_maxage > 0 or len(self._items_with_maxage) > 0):
-            self.scheduler_remove('Remove old')
-        if len(self._items_with_invalid_after) > 0:
-            self.scheduler_remove('Check invalid items')
+        # unconditionally: the items these were started for may have been removed since
+        self.scheduler_remove('Remove old')
+        self.scheduler_remove('Check invalid items')
         self.scheduler_remove('Buffer dump')
         self.scheduler_remove('Recover open rows')
         if self.count_logentries:

@@ -185,3 +185,61 @@ class TestDatabaseOrphans(TestDatabaseBase):
 
         self.assertEqual([], plugin.orphanlist)
         self.assertEqual([], plugin.orphanitemlist)
+
+    def _orphan_with_rows(self, plugin, times):
+        orphan_id = plugin.insertItem('old.path')
+        for time in times:
+            plugin.insertLog(orphan_id, time=time, duration=1, val=1.0, it='num')
+        plugin.build_orphanlist()
+        return orphan_id
+
+    def test_reassign_keeps_the_target_entry_where_both_have_one(self):
+        plugin = self.plugin()
+        plugin.max_reassign_logentries = 2
+        orphan_id = self._orphan_with_rows(plugin, (1000, 2000, 3000, 4000, 5000))
+        new_id = self.create_item(plugin, 'main.num')
+        for time in (2000, 5000):
+            plugin.insertLog(new_id, time=time, duration=1, val=9.0, it='num')
+
+        self.assertIsNone(plugin.reassign_orphaned_id(str(orphan_id), str(new_id)))
+
+        self.assertEqual(
+            [(1000, 1.0), (2000, 9.0), (3000, 1.0), (4000, 1.0), (5000, 9.0)],
+            sorted((row[0], row[4]) for row in plugin.readLogs(new_id)),
+        )
+        self.assertEqual(0, plugin.readLogCount(orphan_id))
+        self.assertIsNone(plugin.readItem(orphan_id))
+
+    def test_reassign_to_an_unusable_target_changes_nothing(self):
+        plugin = self.plugin()
+        orphan_id = self._orphan_with_rows(plugin, (1000, 2000))
+        for target in (99999, orphan_id, 'main.num'):
+            with self.subTest(target=target):
+                self.assertIsInstance(plugin.reassign_orphaned_id(orphan_id, target), ValueError)
+                self.assertEqual(2, plugin.readLogCount(orphan_id))
+                self.assertIsNotNone(plugin.readItem(orphan_id))
+
+    def test_failed_count_does_not_delete_the_orphan_item_row(self):
+        plugin = self.plugin()
+        orphan_id = self._orphan_with_rows(plugin, (1000, 2000))
+        fetchall = plugin._db.fetchall
+
+        def failing_count(query, *args, **kwargs):
+            if 'count(*)' in query:
+                raise ConnectionError('lost')
+            return fetchall(query, *args, **kwargs)
+
+        with mock.patch.object(plugin._db, 'fetchall', side_effect=failing_count):
+            with self.assertRaises(ConnectionError):
+                plugin._delete_orphan('old.path')
+
+        self.assertIsNotNone(plugin.readItem(orphan_id))
+
+    def test_failed_count_keeps_the_known_number_of_entries(self):
+        plugin = self.plugin()
+        item_id = self.create_item(plugin, 'main.num')
+        plugin._item_logcount[item_id] = 5
+        with mock.patch.object(plugin, 'readLogCount', side_effect=ConnectionError('lost')):
+            plugin._count_logentries()
+        self.assertEqual(5, plugin._item_logcount[item_id])
+        self.assertFalse(plugin._items_still_counting)

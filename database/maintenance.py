@@ -105,18 +105,52 @@ class MaintenanceManager:
         """
         plugin = self._plugin
         plugin.logger.info('_count_orphanlogentries: # orphan items = {}'.format(len(plugin.orphanlist)))
-        plugin._items_total_entries = 0
         for item in plugin.orphanlist:
             item_id = plugin.id(item, create=False)
             if item_id is None:
                 plugin.logger.warning(f'_count_orphanlogentries: No valid id found for orphan item {item} - skipping')
                 continue
-            logcount = plugin.readLogCount(item_id)
+            logcount = self._read_logcount(item_id)
+            if logcount is None:
+                continue
             logcount_str = f'{logcount:,}'.replace(',', '.')
             plugin.logger.info(f'Orphan {item} (id={item_id}): {logcount_str} entries')
             plugin._orphan_logcount[item_id] = logcount
 
         return
+
+    def _read_logcount(self, item_id):
+        """
+        Count the log entries of an item
+
+        :return: number of entries, or None if they could not be counted (readLogCount() on its own returns 0 then)
+        :rtype: int | None
+        """
+        plugin = self._plugin
+        if not plugin._ensure_db_maint():
+            return None
+        try:
+            with plugin._db_maint.transaction() as cur:
+                return plugin.readLogCount(item_id, cur=cur)
+        except Exception as e:
+            plugin._log_db_exception(e, f'Counting the log entries of id {item_id} failed: {e}', db=plugin._db_maint)
+            return None
+
+    def _update_logcount(self, item, item_id):
+        """
+        Refresh the number of log entries shown in the web interface
+
+        Skipped as long as the cleanup of the item isn't finished: counting reads all of its entries.
+        """
+        plugin = self._plugin
+        if not plugin.count_logentries or item in plugin._maxage_backlog:
+            return
+        logcount = self._read_logcount(item_id)
+        webdata = plugin._webdata.get(item.property.path)
+        if logcount is None or webdata is None:
+            return
+        plugin._item_logcount[item_id] = logcount
+        webdata.update({'logcount': logcount})
 
     def reassign_orphaned_id(self, orphan_id, to):
         """
@@ -126,6 +160,7 @@ class MaintenanceManager:
         :param to: item id of the target item
         :type orphan_id: int
         :type to: int
+        :return: None on success, else the exception that ended it; entries moved until then stay moved
         """
         plugin = self._plugin
         log_info = plugin.logger.info  # warning  # info
@@ -139,30 +174,49 @@ class MaintenanceManager:
         # (remaining rows still carry orphan_id). The item row is only
         # deleted once every log row has moved.
         try:
+            orphan_id, to = int(orphan_id), int(to)
+            if orphan_id == to:
+                raise ValueError('source and target are the same')
             log_info(f'reassigning orphaned data from (old) id {orphan_id} to (new) id {to}')
             with plugin._db_maint.transaction() as cur:
-                count = plugin.readLogCount(orphan_id, cur=cur)
-            log_debug(f'found {count} entries to reassign, reassigning {plugin.max_reassign_logentries} at once')
+                if plugin.readItem(to, cur=cur) is None:
+                    raise ValueError(f'there is no item with the target id {to}')
 
-            while count > 0:
-                log_debug(f'reassigning {min(count, plugin.max_reassign_logentries)} log entries')
+            ids = {'newid': to, 'orphanid': orphan_id}
+            dropped = 0
+            while True:
                 with plugin._db_maint.transaction() as cur:
-                    # (item_id, time)-matched, double-wrapped subquery, not
-                    # rowid-based - same two reasons as the bulk-delete
-                    # statements' fix (remove_older_than_maxage(),
-                    # _delete_orphan()): {log} has no primary key so
-                    # MySQL/MariaDB exposes no rowid for it, and MariaDB
-                    # separately rejects LIMIT directly inside IN(subquery).
-                    plugin._execute(
-                        plugin._prepare(
-                            'UPDATE {log} SET item_id = :newid WHERE item_id = :orphanid AND time IN '
-                            '(SELECT time FROM (SELECT time FROM {log} WHERE item_id = :orphanid '
-                            'LIMIT :limit) AS upd_batch);'
-                        ),
-                        {'newid': to, 'orphanid': orphan_id, 'limit': plugin.max_reassign_logentries},
+                    times = plugin._fetchall(
+                        'SELECT time FROM {log} WHERE item_id = :orphanid ORDER BY time LIMIT :limit;',
+                        {'orphanid': orphan_id, 'limit': plugin.max_reassign_logentries},
                         cur=cur,
                     )
-                count -= plugin.max_reassign_logentries
+                    if not times:
+                        break
+                    chunk = {**ids, 'first': times[0][0], 'last': times[-1][0]}
+                    log_debug(f'reassigning {len(times)} log entries')
+                    # (item_id, time) is unique: where both have an entry, the one of the target stays
+                    duplicates = plugin._fetchall(
+                        'SELECT o.time FROM {log} o JOIN {log} n ON n.item_id = :newid AND n.time = o.time '
+                        'WHERE o.item_id = :orphanid AND o.time >= :first AND o.time <= :last;',
+                        chunk,
+                        cur=cur,
+                    )
+                    for (duplicate,) in duplicates or []:
+                        plugin._execute(
+                            'DELETE FROM {log} WHERE item_id = :orphanid AND time = :time;',
+                            {'orphanid': orphan_id, 'time': duplicate},
+                            cur=cur,
+                        )
+                    dropped += len(duplicates or [])
+                    plugin._execute(
+                        'UPDATE {log} SET item_id = :newid '
+                        'WHERE item_id = :orphanid AND time >= :first AND time <= :last;',
+                        chunk,
+                        cur=cur,
+                    )
+            if dropped:
+                log_info(f'{dropped} entries of id {orphan_id} dropped, id {to} has entries of the same time')
 
             with plugin._db_maint.transaction() as cur:
                 plugin._execute(
@@ -208,7 +262,9 @@ class MaintenanceManager:
         if not plugin._ensure_db_maint():
             raise ConnectionError('Database maintenance connection not available')
         item_id = plugin.id(item_path, create=False)
-        logcount = plugin.readLogCount(item_id)
+        # with a cursor, as a failed count must raise here instead of passing for "no log entries"
+        with plugin._db_maint.transaction() as cur:
+            logcount = plugin.readLogCount(item_id, cur=cur)
         if logcount == 0:
             plugin.logger.info(f'_delete_orphan: Item {item_path} has no log entries')
             with plugin._db_maint.transaction() as cur:
@@ -684,6 +740,8 @@ class MaintenanceManager:
         """
         plugin = self._plugin
         itempath = item.property.path
+        if item not in plugin._handled_items:
+            return  # removed meanwhile
 
         # plugin.id() returns None on failure rather than raising, so a stuck DB must be checked for explicitly here.
         item_id = plugin.id(item, create=False)
@@ -707,9 +765,7 @@ class MaintenanceManager:
             # last-value-preservation logic below is a delete-path-only
             # concern and doesn't apply here.
             plugin._compact_maxage(item, item_id, itempath, time_end, maxage_action)
-            logcount = plugin.readLogCount(item_id)
-            plugin._item_logcount[item_id] = logcount
-            plugin._webdata[item.property.path].update({'logcount': logcount})
+            self._update_logcount(item, item_id)
             return
 
         # if delete would also remove the last logged value for the item then there might be no chance for
@@ -819,12 +875,7 @@ class MaintenanceManager:
                 f'remove_older_: {itempath} deleted {count_log_records_to_delete_str} log entries until {time_end_str} took {time_used_for_deletion:.2f} seconds, averaging {100 * time_used_for_deletion / count_log_records_to_delete:.4f} seconds per 100 entries'
             )
 
-        # update the logCount for the item
-        logcount = plugin.readLogCount(item_id)
-        plugin._item_logcount[item_id] = logcount
-        plugin._webdata[item.property.path].update({'logcount': logcount})
-
-        return
+        self._update_logcount(item, item_id)
 
     def audit_maxage(self):
         """
@@ -886,16 +937,18 @@ class MaintenanceManager:
         plugin.logger.info('_count_logentries: # handled items = {}'.format(len(plugin._handled_items)))
         plugin._items_still_counting = True
         plugin._items_total_entries = 0
-        for item in plugin._handled_items:
+        for item in list(plugin._handled_items):
             item_id = plugin.id(item, create=False)
             if item_id is None:
                 plugin.logger.warning(f'_count_logentries: No valid id found for item {item.property.path} - skipping')
                 continue
-            logcount = plugin.readLogCount(item_id)
+            logcount = self._read_logcount(item_id)
+            webdata = plugin._webdata.get(item.property.path)
+            if logcount is None or webdata is None:
+                continue
             plugin._item_logcount[item_id] = logcount
             plugin._items_total_entries += logcount
-            plugin._webdata[item.property.path].update({'logcount': logcount})
-            # self._webdata[item.property.path].update({'logcount': f"{logcount:,}".replace(',', '.')})
+            webdata.update({'logcount': logcount})
 
         plugin._items_still_counting = False
         return
