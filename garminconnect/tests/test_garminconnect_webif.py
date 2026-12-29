@@ -12,18 +12,44 @@ import pytest
 from garminconnect import GarminConnectAuthenticationError
 from jinja2 import DictLoader, Environment, FileSystemLoader
 
-from lib.model.smartplugin import SmartPlugin
+from lib.model.smartplugin import Modules, SmartPlugin
 from lib.db import Database as Connection
 from lib.shtime import Shtime
 from plugins.database import Database
 from plugins.database.store import ItemStore, LogStore
 from dateutil.tz import gettz
-from plugins.garminconnect import GarminConnect, WebInterface
+from plugins.garminconnect import GarminConnect, WebInterface as ExportedWebInterface
+from plugins.garminconnect.webif import WebInterface
 from tests import common
 from tests.mock.core import MockSmartHome
+from tests.plugin_contract.base import make_plugin_instance
 
 
 TEMPLATES = Path(__file__).resolve().parents[1] / 'webif' / 'templates'
+
+
+def test_webif_registers_from_its_own_module(monkeypatch):
+    common.register_shng_log_levels()
+    monkeypatch.setattr(Modules, 'get_instance', lambda: None)
+    plugin = make_plugin_instance(
+        GarminConnect,
+        MockSmartHome(),
+        {'email': 'test', 'password': 'test', 'is_cn': False, 'cycle': 3600, 'database_plugin': ''},
+    )
+    http = Mock()
+    http.gtemplates_dir = str(Path(__file__).resolve().parents[3] / 'modules' / 'http' / 'webif' / 'gtemplates')
+    modules = Mock()
+    modules.get_module.side_effect = lambda name: http if name == 'http' else None
+    monkeypatch.setattr(Modules, 'get_instance', lambda: modules)
+
+    assert plugin.init_webinterface()
+
+    webif = http.register_webif.call_args.args[0]
+    assert ExportedWebInterface is WebInterface
+    assert isinstance(webif, WebInterface)
+    assert webif.plugin is plugin
+    assert webif.logger.name == 'plugins.garminconnect'
+    assert Path(webif.tplenv.get_template('index.html').filename).resolve() == (TEMPLATES / 'index.html').resolve()
 
 
 def test_overview_renders_without_fetching_secondary_data():
