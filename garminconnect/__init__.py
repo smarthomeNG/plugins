@@ -26,8 +26,9 @@
 import logging
 import math
 import threading
+from collections.abc import Iterable
 from datetime import date as Date, datetime, timedelta, timezone
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from garminconnect import (
     Garmin,
     GarminConnectAuthenticationError,
@@ -501,13 +502,7 @@ class WebInterface(SmartPluginWebIf):
         return database
 
     def _write_history(self, database: 'Database', items: list['Item'], stats: dict, selected: Date) -> list[dict]:
-        from plugins.database.constants import (
-            COL_ITEM_ID,
-            COL_LOG_DURATION,
-            COL_LOG_TIME,
-            COL_LOG_VAL_NUM,
-            COL_LOG_VAL_QUALITY,
-        )
+        from plugins.database.constants import COL_ITEM_ID
 
         tz = self.plugin.shtime.tzinfo()
         end = datetime.combine(selected + timedelta(days=1), datetime.min.time(), tzinfo=tz)
@@ -547,52 +542,61 @@ class WebInterface(SmartPluginWebIf):
                 if stored_item is None:
                     result['reason'] = 'missing-item'
                     continue
-                item_id = stored_item[COL_ITEM_ID]
-                rows = database.readLogs(item_id, time_start=snapshot - 1, time_end=end_ms, cur=cur)
-                if len(rows) > 1:
-                    result['reason'] = 'multiple-snapshots'
-                    continue
-                if rows:
-                    row = rows[0]
-                    latest = database.readLatestLog(item_id, cur=cur)
-                    if row[COL_LOG_DURATION] is None or latest == row[COL_LOG_TIME]:
-                        result['reason'] = 'open-snapshot'
-                        continue
-                    database.updateLog(
-                        item_id,
-                        row[COL_LOG_TIME],
-                        duration=row[COL_LOG_DURATION],
-                        val=value,
-                        it='num',
-                        changed=changed,
-                        cur=cur,
-                    )
-                    result['status'] = 'updated'
+                status = self._write_history_snapshot(
+                    database, stored_item[COL_ITEM_ID], snapshot, end_ms, changed, value, cur
+                )
+                if status in ('updated', 'inserted'):
+                    result['status'] = status
+                    result['value'] = value
                 else:
-                    previous_time = database.readLatestLog(item_id, time=snapshot, cur=cur)
-                    previous = database.readLog(item_id, previous_time, cur=cur) if previous_time is not None else []
-                    following = database.readLogs(item_id, time_start=snapshot, cur=cur)
-                    if len(previous) != 1 or previous[0][COL_LOG_DURATION] is None or not following:
-                        result['reason'] = 'missing-neighbours'
-                        continue
-                    next_time = min(row[COL_LOG_TIME] for row in following)
-                    row = previous[0]
-                    database.updateLog(
-                        item_id,
-                        row[COL_LOG_TIME],
-                        duration=min(row[COL_LOG_DURATION], snapshot - row[COL_LOG_TIME]),
-                        val=row[COL_LOG_VAL_NUM],
-                        it='num',
-                        changed=changed,
-                        cur=cur,
-                        quality=row[COL_LOG_VAL_QUALITY],
-                    )
-                    database.insertLog(
-                        item_id, snapshot, duration=next_time - snapshot, val=value, it='num', changed=changed, cur=cur
-                    )
-                    result['status'] = 'inserted'
-                result['value'] = value
+                    result['reason'] = status
         return results
+
+    def _write_history_snapshot(
+        self, database: 'Database', item_id: int, snapshot: int, end_ms: int, changed: int, value: int | float, cur: Any
+    ) -> str:
+        from plugins.database.constants import COL_LOG_DURATION, COL_LOG_TIME, COL_LOG_VAL_NUM, COL_LOG_VAL_QUALITY
+
+        rows = database.readLogs(item_id, time_start=snapshot - 1, time_end=end_ms, cur=cur)
+        if len(rows) > 1:
+            return 'multiple-snapshots'
+        if rows:
+            row = rows[0]
+            latest = database.readLatestLog(item_id, cur=cur)
+            if row[COL_LOG_DURATION] is None or latest == row[COL_LOG_TIME]:
+                return 'open-snapshot'
+            database.updateLog(
+                item_id,
+                row[COL_LOG_TIME],
+                duration=row[COL_LOG_DURATION],
+                val=value,
+                it='num',
+                changed=changed,
+                cur=cur,
+            )
+            return 'updated'
+
+        previous_time = database.readLatestLog(item_id, time=snapshot, cur=cur)
+        previous = database.readLog(item_id, previous_time, cur=cur) if previous_time is not None else []
+        following = database.readLogs(item_id, time_start=snapshot, cur=cur)
+        if len(previous) != 1 or previous[0][COL_LOG_DURATION] is None or not following:
+            return 'missing-neighbours'
+        next_time = min(row[COL_LOG_TIME] for row in following)
+        row = previous[0]
+        database.updateLog(
+            item_id,
+            row[COL_LOG_TIME],
+            duration=min(row[COL_LOG_DURATION], snapshot - row[COL_LOG_TIME]),
+            val=row[COL_LOG_VAL_NUM],
+            it='num',
+            changed=changed,
+            cur=cur,
+            quality=row[COL_LOG_VAL_QUALITY],
+        )
+        database.insertLog(
+            item_id, snapshot, duration=next_time - snapshot, val=value, it='num', changed=changed, cur=cur
+        )
+        return 'inserted'
 
     @cherrypy.expose
     @cherrypy.tools.json_out()
@@ -630,21 +634,27 @@ class WebInterface(SmartPluginWebIf):
                 self.logger.error('Error retrieving Garmin %s chart: %s', chart, err)
                 raise cherrypy.HTTPError(502, 'Garmin chart request failed') from err
 
+        entries = self._chart_entries(chart, data, selected_date)
+        result = self._chart_series(chart, entries)
+        cherrypy.response.headers['Cache-Control'] = 'no-store'
+        return result
+
+    def _chart_entries(self, chart: str, data: Any, selected_date: str) -> Iterable[object]:
         if chart == 'steps' and isinstance(data, list):
-            entries = [(entry.get('startGMT'), entry.get('steps')) for entry in data if isinstance(entry, dict)]
-        elif chart == 'stress' and isinstance(data, dict):
-            entries = data.get('stressValuesArray') or []
-        elif chart == 'body_battery' and isinstance(data, list):
-            entries = [
+            return [(entry.get('startGMT'), entry.get('steps')) for entry in data if isinstance(entry, dict)]
+        if chart == 'stress' and isinstance(data, dict):
+            return data.get('stressValuesArray') or []
+        if chart == 'body_battery' and isinstance(data, list):
+            return [
                 point
                 for entry in data
                 if isinstance(entry, dict) and entry.get('date', selected_date) == selected_date
                 for point in entry.get('bodyBatteryValuesArray') or []
             ]
-        else:
-            self.logger.error('Invalid Garmin %s chart response', chart)
-            raise cherrypy.HTTPError(502, 'Invalid Garmin chart response')
+        self.logger.error('Invalid Garmin %s chart response', chart)
+        raise cherrypy.HTTPError(502, 'Invalid Garmin chart response')
 
+    def _chart_series(self, chart: str, entries: Iterable[object]) -> dict[str, list]:
         labels = []
         values = []
         for entry in entries:
@@ -658,19 +668,20 @@ class WebInterface(SmartPluginWebIf):
                 self.logger.warning('Ignoring invalid Garmin %s chart value', chart)
                 continue
             try:
-                if chart == 'steps' and isinstance(timestamp, str):
-                    moment = datetime.fromisoformat(timestamp.replace('Z', '+00:00'))
-                    if moment.tzinfo is None:
-                        moment = moment.replace(tzinfo=timezone.utc)
-                else:
-                    moment = self.plugin.shtime.datetime_transform(timestamp / 1000)
+                moment = self._chart_moment(chart, timestamp)
                 labels.append(moment.astimezone(self.plugin.shtime.tzinfo()).strftime('%H:%M'))
                 values.append(value if value is not None and value >= 0 else None)
             except (TypeError, ValueError, OverflowError, OSError) as err:
                 self.logger.warning('Ignoring invalid Garmin %s chart timestamp: %s', chart, err)
-
-        cherrypy.response.headers['Cache-Control'] = 'no-store'
         return {'labels': labels, 'values': values}
+
+    def _chart_moment(self, chart: str, timestamp: Any) -> datetime:
+        if chart == 'steps' and isinstance(timestamp, str):
+            moment = datetime.fromisoformat(timestamp.replace('Z', '+00:00'))
+            if moment.tzinfo is None:
+                moment = moment.replace(tzinfo=timezone.utc)
+            return moment
+        return self.plugin.shtime.datetime_transform(timestamp / 1000)
 
     @cherrypy.expose
     @cherrypy.tools.json_out()

@@ -135,6 +135,15 @@ def test_details_use_selected_date_and_escape_activity_names():
         ('stress', {'stressValuesArray': [[1798452000000, -1], [1798452000000, 42]]}, [None, 42]),
         ('body_battery', [{'date': '2026-12-28', 'bodyBatteryValuesArray': [[1798452000000, 80]]}], [80]),
         ('body_battery', [{'date': '2026-12-28', 'bodyBatteryValuesArray': [[1798452000000, 'MEASURED', 70]]}], [70]),
+        (
+            'body_battery',
+            [
+                {'date': '2026-12-27', 'bodyBatteryValuesArray': [[1798452000000, 10]]},
+                {'bodyBatteryValuesArray': [[1798452000000, 80]]},
+                {'date': '2026-12-28', 'bodyBatteryValuesArray': [[1798452000000, 70]]},
+            ],
+            [80, 70],
+        ),
         ('steps', [], []),
         ('stress', {'stressValuesArray': [[1798452000000, None], [1798452000000, 0]]}, [None, 0]),
     ],
@@ -160,6 +169,57 @@ def test_chart_endpoint_uses_selected_date_and_preserves_missing_values(chart, p
     method.assert_called_once_with('2026-12-28')
     assert result['values'] == expected
     assert result['labels'] == ['10:00'] * len(expected)
+
+
+@pytest.mark.parametrize(('chart', 'payload'), [('steps', {}), ('stress', []), ('body_battery', {})])
+def test_chart_rejects_invalid_response_shapes(chart, payload, caplog):
+    api = Mock()
+    {'steps': api.get_steps_data, 'stress': api.get_stress_data, 'body_battery': api.get_body_battery}[
+        chart
+    ].return_value = payload
+    webif = object.__new__(WebInterface)
+    webif.logger = logging.getLogger(__name__)
+    webif.plugin = SimpleNamespace(_api_lock=RLock(), login=lambda: api, _get_date=lambda date: datetime(2026, 12, 28))
+
+    with pytest.raises(cherrypy.HTTPError) as exc:
+        webif.get_chart(chart, '2026-12-28')
+
+    assert exc.value.status == 502
+    assert f'Invalid Garmin {chart} chart response' in caplog.text
+
+
+def test_chart_ignores_invalid_samples_and_keeps_negative_and_missing_values(caplog):
+    api = Mock()
+    api.get_stress_data.return_value = {
+        'stressValuesArray': [
+            None,
+            [1798452000000],
+            [1798452000000, True],
+            [1798452000000, float('nan')],
+            ['invalid', 10],
+            [1798452000000, -1],
+            [1798452000000, None],
+            [1798452000000, 42],
+        ]
+    }
+    webif = object.__new__(WebInterface)
+    webif.logger = logging.getLogger(__name__)
+    webif.plugin = SimpleNamespace(
+        _api_lock=RLock(),
+        login=lambda: api,
+        _get_date=lambda date: datetime(2026, 12, 28),
+        shtime=SimpleNamespace(
+            datetime_transform=lambda timestamp: datetime.fromtimestamp(timestamp, timezone.utc),
+            tzinfo=lambda: timezone.utc,
+        ),
+    )
+
+    result = webif.get_chart('stress', '2026-12-28')
+
+    assert result == {'labels': ['10:00'] * 3, 'values': [None, None, 42]}
+    assert 'Ignoring invalid Garmin stress chart entry' in caplog.text
+    assert 'Ignoring invalid Garmin stress chart value' in caplog.text
+    assert 'Ignoring invalid Garmin stress chart timestamp' in caplog.text
 
 
 def test_chart_authentication_failure_discards_client(caplog):
@@ -467,6 +527,20 @@ def test_history_missing_values_do_not_overwrite_existing_data(history_webif, va
     assert h.database.readLog(h.item_id, h.snapshot)[0][4] == 1
 
 
+@pytest.mark.parametrize(('problem', 'reason'), [('disabled', 'wrong-database'), ('missing', 'missing-item')])
+def test_history_skips_disabled_or_missing_database_items(history_webif, problem, reason):
+    h = history_webif
+    if problem == 'disabled':
+        h.item.conf['database'] = 'no'
+    else:
+        h.database.deleteItem(h.item_id)
+
+    result = h.webif.update_history('2026-12-28')
+
+    assert result['results'] == [{'item': h.item.property.path, 'status': 'skipped', 'reason': reason}]
+    assert h.database.readLogs(h.item_id) == []
+
+
 def test_history_insert_failure_rolls_back_shortened_predecessor(history_webif):
     h = history_webif
     previous, following = h.snapshot - 86400000, h.snapshot + 86400000
@@ -480,6 +554,36 @@ def test_history_insert_failure_rolls_back_shortened_predecessor(history_webif):
         h.webif.update_history('2026-12-28')
     assert h.database.readLog(h.item_id, previous)[0][2] == 172800000
     assert len(h.database.readLogs(h.item_id)) == 2
+
+
+def test_history_failure_rolls_back_earlier_item_updates(history_webif):
+    h = history_webif
+    second = MockSmartHome().items.create_item(
+        'garmin_test_second_history',
+        {'type': 'num', 'garmin_history': 'total_steps', 'database': 'init'},
+        persist=False,
+    )
+    second.add_method_trigger(h.database.update_item)
+    h.webif.plugin.parse_item(second)
+    with h.database.db().transaction() as cur:
+        second_id = h.database.insertItem(second.property.path, cur=cur)
+    h.database.insertLog(h.item_id, h.snapshot, duration=86400000, val=1, it='num')
+    h.database.insertLog(h.item_id, h.snapshot + 86400000, duration=None, val=88, it='num')
+    h.database.insertLog(second_id, h.snapshot - 86400000, duration=172800000, val=2, it='num')
+    h.database.insertLog(second_id, h.snapshot + 86400000, duration=None, val=88, it='num')
+    with h.database.db().transaction() as cur:
+        h.database.db().execute(
+            f'CREATE TRIGGER fail_second BEFORE INSERT ON log WHEN NEW.item_id = {second_id} '
+            'BEGIN SELECT RAISE(ABORT, "test failure"); END',
+            cur=cur,
+        )
+
+    with pytest.raises(sqlite3.IntegrityError, match='test failure'):
+        h.webif.update_history('2026-12-28')
+
+    assert h.database.readLog(h.item_id, h.snapshot)[0][4] == 1
+    assert h.database.readLog(second_id, h.snapshot - 86400000)[0][2] == 172800000
+    assert len(h.database.readLogs(second_id)) == 2
 
 
 @pytest.mark.parametrize(
