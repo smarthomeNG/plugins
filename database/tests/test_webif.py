@@ -1,7 +1,10 @@
 import datetime
 import json
 import os
+import re
 from unittest import mock
+
+import jinja2
 
 from plugins.database.constants import QUALITY_INVALID
 from plugins.database.tests.base import TestDatabaseBase
@@ -218,6 +221,18 @@ class TestDatabaseWebifIndexDispatch(TestDatabaseBase):
         self.assertEqual('item_details', render_kwargs['action'])
         self.assertTrue(render_kwargs['invalidate_triggered'])
 
+    def test_failed_invalidate_is_not_reported_as_success(self):
+        plugin = self.plugin()
+        webif = self._webif(plugin)
+        id = self.create_item(plugin, 'main.num')
+        for action in ('invalidate_log', 'restore_log'):
+            with self.subTest(action=action):
+                with mock.patch.object(plugin._log_store, 'set_quality', side_effect=TimeoutError('busy')):
+                    webif.index(action=action, item_id=id, item_path='main.num', time_orig=0, changed_orig=0)
+                kwargs = webif.tplenv.get_template.return_value.render.call_args.kwargs
+                self.assertTrue(kwargs['quality_failed'])
+                self.assertFalse(kwargs['invalidate_triggered'] or kwargs['restore_triggered'])
+
     def test_restore_log_action_clears_invalid_flag(self):
         plugin = self.plugin()
         webif = self._webif(plugin)
@@ -259,3 +274,46 @@ class TestDatabaseWebifIndexDispatch(TestDatabaseBase):
 
         res = plugin.readLog(id, time=0)
         self.assertEqual(0, len(res))
+
+
+class TestDatabaseWebifTemplates(TestDatabaseBase):
+    def _render_block(self, plugin, template, block):
+        base = os.path.join(os.path.dirname(__file__), '..')
+        loader = jinja2.FileSystemLoader(
+            [
+                os.path.join(base, 'webif', 'templates'),
+                os.path.join(base, '..', '..', 'modules', 'http', 'webif', 'gtemplates'),
+            ]
+        )
+        tmpl = jinja2.Environment(loader=loader).get_template(template)
+
+        def translate(text, vars=None):
+            return text.format(**vars) if vars else text
+
+        context = tmpl.new_context({'p': plugin, 'len': len, 'language': 'de', '_': translate})
+        return ''.join(tmpl.blocks[block](context))
+
+    def test_connection_table_does_not_contain_a_password(self):
+        plugin = self.plugin()
+        plugin.driver = 'pymysql'
+        plugin._db._params = {
+            'host': 'dbhost',
+            'passwd': 'geheim1',
+            'password': 'geheim2',
+            'dsn': 'user:geheim3@dbhost',
+        }
+        html = self._render_block(plugin, 'base_database.html', 'headtable')
+        self.assertIn('dbhost', html)
+        self.assertNotIn('geheim', html)
+
+    def test_overview_lists_and_looks_up_handled_items_only(self):
+        plugin = self.plugin()
+        inactive = plugin._handled_items.pop(0)
+        active = sorted(item.property.path for item in plugin._handled_items)
+        for block, pattern in (('bodytab1', r'_path">([^<]*)<'), ('bodytab3', r'<td>(main[^<]*)</td>')):
+            with self.subTest(block=block):
+                with mock.patch.object(plugin, 'id', return_value=1) as lookup:
+                    html = self._render_block(plugin, 'index.html', block)
+                self.assertEqual(active, re.findall(pattern, html))
+                self.assertEqual(len(active), lookup.call_count)
+                self.assertNotIn(inactive, [call.args[0] for call in lookup.call_args_list])

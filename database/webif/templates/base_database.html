@@ -178,12 +178,9 @@
 				<tr>
 				{% set ns.row_open = true %}
 			{% endif %}
-					{% if key != "passwd" %}
-					<td class="py-1"><strong>{{ key }}</strong></td><td class="py-1">{{ value }}</td>
-					{% else %}
-					<td class="py-1"><strong>{{ key }}</strong></td><td class="py-1" onclick="document.getElementById('pwd').innerHTML = '{{ value }}'"><span id="pwd" title="Click to show password">{% for letter in value %}*{% endfor %}</span></td>
-
-					{% endif %}
+					{# may contain a password: passwd, password, sslpassword, dsn, conninfo #}
+					{% set secret = 'pass' in key|lower or key|lower in ('dsn', 'conninfo') %}
+					<td class="py-1"><strong>{{ key }}</strong></td><td class="py-1">{{ '********' if secret else value }}</td>
 					{% if loop.index % 3 > 0 and loop.last %}
 						<td class="py-1" colspan="{{ loop.index % 3 }}"></td>
 					{% endif %}

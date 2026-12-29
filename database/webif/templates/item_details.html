@@ -63,6 +63,15 @@ checkDate();
 		</button>
 	</div>
 {% endif %}
+{% if quality_failed %}
+	<div class="mb-2 alert alert-danger alert-dismissible fade show" role="alert">
+		<strong>{{ _('Der Wert konnte nicht geändert werden.') }}</strong><br/>
+		{{ _('Die Datenbank ist gerade belegt oder nicht erreichbar. Einzelheiten stehen im Log.') }}
+		<button type="button" class="close" data-dismiss="alert" aria-label="Close">
+			<span aria-hidden="true">&times;</span>
+		</button>
+	</div>
+{% endif %}
 {% if restore_triggered %}
 	<div class="mb-2 alert alert-success alert-dismissible fade show" role="alert">
 		<strong>{{ _('Der Wert wurde wiederhergestellt.') }}</strong><br/>

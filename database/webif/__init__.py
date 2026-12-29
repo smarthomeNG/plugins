@@ -107,6 +107,20 @@ class WebInterface(SmartPluginWebIf):
             self._log_webif_error('database webif index', e)
             return 'Database temporarily unavailable, please try again shortly.'
 
+    def _mark_log(self, mark, item_id, time_orig, changed_orig):
+        """
+        Mark a single log entry as invalid or valid
+
+        :param mark: markLogInvalid or markLogValid of the plugin
+        :return: True on success, False if the database could not be written
+        """
+        try:
+            mark(item_id, time=time_orig, changed=changed_orig)
+        except Exception as e:
+            self.logger.error(f'Changing the quality of log entry {time_orig} of item id {item_id} failed: {e}')
+            return False
+        return True
+
     def _index(self, reload, action, item_id, item_path, time_end, day, month, year, time_orig, changed_orig):
         """
         Build index.html for cherrypy
@@ -122,6 +136,7 @@ class WebInterface(SmartPluginWebIf):
         delete_triggered = False
         invalidate_triggered = False
         restore_triggered = False
+        quality_failed = False
         if action is not None:
             # Single-row deletion was replaced with a reversible invalidate/restore
             # toggle (see markLogInvalid/markLogValid) - hard-deleting one entry
@@ -134,13 +149,13 @@ class WebInterface(SmartPluginWebIf):
                 and time_orig is not None
                 and changed_orig is not None
             ):
-                self.plugin.markLogInvalid(item_id, time=time_orig, changed=changed_orig)
+                invalidate_triggered = self._mark_log(self.plugin.markLogInvalid, item_id, time_orig, changed_orig)
+                quality_failed = not invalidate_triggered
                 action = 'item_details'
-                invalidate_triggered = True
             if action == 'restore_log' and item_id is not None and time_orig is not None and changed_orig is not None:
-                self.plugin.markLogValid(item_id, time=time_orig, changed=changed_orig)
+                restore_triggered = self._mark_log(self.plugin.markLogValid, item_id, time_orig, changed_orig)
+                quality_failed = not restore_triggered
                 action = 'item_details'
-                restore_triggered = True
             if action == 'delete_log' and item_id is not None:
                 self.plugin.deleteLog(item_id, time_end=time_end)
                 delete_triggered = True
@@ -201,7 +216,6 @@ class WebInterface(SmartPluginWebIf):
                 return tmpl.render(
                     p=self.plugin,
                     webif_pagelength=pagelength,
-                    items=sorted(self.items.return_items(), key=lambda k: str.lower(k['_path']), reverse=False),
                     item=item,
                     tabcount=2,
                     action=action,
@@ -218,6 +232,7 @@ class WebInterface(SmartPluginWebIf):
                     delete_triggered=delete_triggered,
                     invalidate_triggered=invalidate_triggered,
                     restore_triggered=restore_triggered,
+                    quality_failed=quality_failed,
                     quality_invalid=QUALITY_INVALID,
                     chart_data=json.dumps(chart_data),
                 )
@@ -229,7 +244,6 @@ class WebInterface(SmartPluginWebIf):
         return tmpl.render(
             p=self.plugin,
             webif_pagelength=pagelength,
-            items=sorted(self.items.return_items(), key=lambda k: str.lower(k['_path']), reverse=False),
             tabcount=2,
             action=action,
             item_id=item_id,
