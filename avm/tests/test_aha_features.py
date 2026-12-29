@@ -223,7 +223,7 @@ class TestAhaReplacesRestApi(unittest.TestCase):
         self.assertEqual(get_commands(self.home), ['applytemplate', 'settriggeractive'])
 
     def test_trigger_is_read(self):
-        with self.assertLogs(level=logging.INFO):
+        with self.assertLogs(self.home.logger, logging.INFO):
             self.home.cyclic_item_update()
         self.assertEqual(self.items[0].writes, [True])
 
