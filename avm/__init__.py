@@ -5513,6 +5513,13 @@ class FritzHomeRest(FritzHome):
 
 
 class Callmonitor:
+    # time in seconds
+    CONNECT_TIMEOUT = 10
+    RECONNECT_DELAY = 10
+
+    # direction of the calls by type in the call list
+    CALL_TYPES = {'1': 'incoming', '2': 'incoming', '3': 'outgoing', '4': 'outgoing'}
+
     def __init__(self, host, port, callback, call_monitor_incoming_filter, plugin_instance):
         """
         Init the Callmonitor class
@@ -5528,17 +5535,13 @@ class Callmonitor:
 
         self._call_monitor_incoming_filter = call_monitor_incoming_filter
         self._callback = callback
-        self._call_active = dict()
         self._listen_active = False
-        self._call_active['incoming'] = False
-        self._call_active['outgoing'] = False
-        self._call_connect_timestamp: Dict[str, float] = {'incoming': 0.0, 'outgoing': 0.0}
-        self._duration_counter_thread_incoming = None
-        self._duration_counter_thread_outgoing = None
-        self._call_incoming_cid = dict()
-        self._call_outgoing_cid = dict()
+        # ID of the current call and event to stop the counter of its duration, both by direction
+        self._call_ids: Dict[str, Union[str, None]] = {'incoming': None, 'outgoing': None}
+        self._stop_events: Dict[str, threading.Event] = {}
         self.conn = None
         self._listen_thread = None
+        self._stop_listening = threading.Event()
 
         # connect
         self.connect()
@@ -5547,185 +5550,151 @@ class Callmonitor:
 
     def connect(self):
         """
-        Connects to the call monitor of the AVM device
+        Connects to the call monitor of the AVM device and starts to listen
         """
-        if self._listen_active:
+        if self._listen_thread and self._listen_thread.is_alive():
             if self.debug_log:
                 self.logger.debug('MonitoringService: Connect called while listen active')
             return
 
-        self.conn = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
-            self.conn.connect((self.host, self.port))
-            _name = f'plugins.{self._plugin_instance.get_fullname()}.Monitoring_Service'
-            self._listen_thread = threading.Thread(target=self._listen, name=_name).start()
-        except Exception as e:
+            self.conn = self._open_connection()
+        except OSError as e:
             self.conn = None
             self.logger.error(
                 f'MonitoringService: Cannot connect to {self.host} on port: {self.port}, CallMonitor activated by #96*5*? - Error: {e}'
             )
-        else:
-            if self.debug_log:
-                self.logger.debug('MonitoringService: connection established')
+            return
+
+        self._listen_active = True
+        # each thread has its own event, so a former thread can not be reactivated
+        self._stop_listening = threading.Event()
+        self._listen_thread = threading.Thread(
+            target=self._listen,
+            args=(self._stop_listening,),
+            name=f'plugins.{self._plugin_instance.get_fullname()}.Monitoring_Service',
+            daemon=True,
+        )
+        self._listen_thread.start()
+        if self.debug_log:
+            self.logger.debug('MonitoringService: connection established')
+
+    def _open_connection(self) -> socket.socket:
+        """Open the connection; raises OSError, if this is not possible"""
+        conn = socket.create_connection((self.host, self.port), timeout=self.CONNECT_TIMEOUT)
+        # there is no data between the calls, so wait without timeout, but detect a device, which has disappeared
+        conn.settimeout(None)
+        conn.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        if hasattr(socket, 'TCP_KEEPIDLE'):
+            conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 60)
+        return conn
+
+    def _close_connection(self):
+        """Close the connection; this ends a waiting recv() of the listening thread"""
+        if self.conn:
+            try:
+                self.conn.shutdown(socket.SHUT_RDWR)
+            except OSError as e:
+                self.logger.debug(f'Error {e!r} occurred during shutdown of Callmonitor.')
+            self.conn.close()
 
     def disconnect(self):
         """
         Disconnects from the call monitor of the AVM device
         """
         self.logger.debug('MonitoringService: disconnecting')
+        self._stop_listening.set()
         self._listen_active = False
         self._stop_counter('incoming')
         self._stop_counter('outgoing')
+        self._close_connection()
 
-        if self._listen_thread and self._listen_thread.is_alive():
-            try:
-                self._listen_thread.join(1)
-            except Exception as e:  # AttributeError
-                self.logger.debug(f'Error {e!r} occurred during disconnecting of Callmonitor.')
-                pass
+        # items set by the listening thread can stop the plugin
+        if self._listen_thread and self._listen_thread is not threading.current_thread():
+            self._listen_thread.join(1)
 
-        if self.conn:
-            try:
-                self.conn.shutdown(2)
-            except Exception as e:
-                self.logger.debug(f'Error {e!r} occurred during shutdown of Callmonitor.')
-                pass
-
-    def reconnect(self):
+    def _restore_connection(self, stop: threading.Event) -> bool:
         """
-        Reconnects to the call monitor of the AVM device
+        Try to connect again until this is successful or the call monitor is disconnected
+
+        :return: True, if the connection is restored
         """
-        self.disconnect()
-        self.connect()
+        self.logger.warning('CallMonitor connection not open anymore. Try to reconnect')
+        self._listen_active = False
+        self._stop_counter('incoming')
+        self._stop_counter('outgoing')
+        self._close_connection()
+
+        while not stop.wait(self.RECONNECT_DELAY):
+            try:
+                self.conn = self._open_connection()
+            except OSError as e:
+                self.logger.debug(f'MonitoringService: Error {e!r} occurred during reconnect.')
+                continue
+
+            # disconnect() may have closed the former connection in the meantime
+            if stop.is_set():
+                self._close_connection()
+                break
+
+            self._listen_active = True
+            self.logger.info('CallMonitor connection restored')
+
+            # the end of the current calls may have been missed, so handle them as ended
+            for call_id in list(self._call_ids.values()):
+                if call_id is not None:
+                    self._parse_line(f';DISCONNECT;{call_id};0;')
+            return True
+        return False
+
+    def _set_items(self, values: dict):
+        """
+        Set the items in the order of the given values
+
+        :param values: values by avm_data_type; a function is called only, if there is an item for it
+        """
+        for avm_data_type, value in values.items():
+            for item in self._get_items(avm_data_type):
+                item(value() if callable(value) else value, self._plugin_instance.get_fullname())
+
+    def _get_items(self, avm_data_type: str) -> list:
+        return self._plugin_instance.get_item_list(filter_key='avm_data_type', filter_value=avm_data_type)
 
     def set_callmonitor_item_values_initially(self):
         """
         Set callmonitor related item values after startup
         """
-        _calllist = self._plugin_instance.get_calllist()
+        self._set_items({'call_event': 'disconnect'})
+        for direction in ('incoming', 'outgoing'):
+            self._set_items({f'is_call_{direction}': False, f'call_event_{direction}': 'disconnect'})
 
-        if not _calllist:
-            return
+        # the list starts with the latest call
+        calls = [call for call in self._plugin_instance.get_calllist() or [] if call['Type'] in self.CALL_TYPES]
+        if calls:
+            self._set_items({'call_direction': self.CALL_TYPES[calls[0]['Type']]})
 
-        for item in self.item_list():
-            # get item config
-            item_config = self._plugin_instance.get_item_config(item)
-            avm_data_type = item_config['avm_data_type']
+        for direction, partner in (('incoming', 'Caller'), ('outgoing', 'Called')):
+            call = next((call for call in calls if self.CALL_TYPES[call['Type']] == direction), None)
+            if call is None:
+                continue
 
-            if avm_data_type == 'last_caller_incoming':
-                for element in _calllist:
-                    if element['Type'] in ['1', '2']:
-                        if 'Name' in element:
-                            item(element['Name'], self._plugin_instance.get_fullname())
-                        else:
-                            item(element['Caller'], self._plugin_instance.get_fullname())
-                        break
-
-            elif avm_data_type == 'last_number_incoming':
-                for element in _calllist:
-                    if element['Type'] in ['1', '2']:
-                        if 'Caller' in element:
-                            item(element['Caller'], self._plugin_instance.get_fullname())
-                        else:
-                            item('', self._plugin_instance.get_fullname())
-                        break
-
-            elif avm_data_type == 'last_called_number_incoming':
-                for element in _calllist:
-                    if element['Type'] in ['1', '2']:
-                        item(element['CalledNumber'], self._plugin_instance.get_fullname())
-                        break
-
-            elif avm_data_type == 'last_call_date_incoming':
-                for element in _calllist:
-                    if element['Type'] in ['1', '2']:
-                        date = str(element['Date'])
-                        date_str = f'{date[8:10]}.{date[5:7]}.{date[2:4]} {date[11:19]}'
-                        item(date_str, self._plugin_instance.get_fullname())
-                        break
-
-            elif avm_data_type == 'call_event_incoming':
-                item('disconnect', self._plugin_instance.get_fullname())
-
-            elif avm_data_type == 'is_call_incoming':
-                item(False, self._plugin_instance.get_fullname())
-
-            elif avm_data_type == 'last_caller_outgoing':
-                for element in _calllist:
-                    if element['Type'] in ['3', '4']:
-                        if 'Name' in element:
-                            item(element['Name'], self._plugin_instance.get_fullname())
-                        else:
-                            item(element['Called'], self._plugin_instance.get_fullname())
-                        break
-
-            elif avm_data_type == 'last_number_outgoing':
-                for element in _calllist:
-                    if element['Type'] in ['3', '4']:
-                        if 'Caller' in element:
-                            item(
-                                ''.join(filter(lambda x: x.isdigit(), element['Caller'])),
-                                self._plugin_instance.get_fullname(),
-                            )
-                        else:
-                            item('', self._plugin_instance.get_fullname())
-                        break
-
-            elif avm_data_type == 'last_called_number_outgoing':
-                for element in _calllist:
-                    if element['Type'] in ['3', '4']:
-                        item(element['Called'], self._plugin_instance.get_fullname())
-                        break
-
-            elif avm_data_type == 'last_call_date_outgoing':
-                for element in _calllist:
-                    if element['Type'] in ['3', '4']:
-                        date = str(element['Date'])
-                        date_str = f'{date[8:10]}.{date[5:7]}.{date[2:4]} {date[11:19]}'
-                        item(date_str, self._plugin_instance.get_fullname())
-                        break
-
-            elif avm_data_type == 'call_event_outgoing':
-                item('disconnect', self._plugin_instance.get_fullname())
-
-            elif avm_data_type == 'is_call_outgoing':
-                item(False, self._plugin_instance.get_fullname())
-
-            elif avm_data_type == 'call_event':
-                item('disconnect', self._plugin_instance.get_fullname())
-
-            elif avm_data_type == 'call_direction':
-                for element in _calllist:
-                    if element['Type'] in ['1', '2']:
-                        item('incoming', self._plugin_instance.get_fullname())
-                        break
-                    if element['Type'] in ['3', '4']:
-                        item('outgoing', self._plugin_instance.get_fullname())
-                        break
-
-            elif avm_data_type == 'call_duration_incoming':
-                for element in _calllist:
-                    if element['Type'] in ['1', '2']:
-                        duration = element['Duration']
-                        duration = int(duration[0:1]) * 3600 + int(duration[2:4]) * 60
-                        item(duration, self._plugin_instance.get_fullname())
-                        break
-
-            elif avm_data_type == 'call_duration_outgoing':
-                for element in _calllist:
-                    if element['Type'] in ['3', '4']:
-                        duration = element['Duration']
-                        duration = int(duration[0:1]) * 3600 + int(duration[2:4]) * 60
-                        item(duration, self._plugin_instance.get_fullname())
-                        break
+            number = call.get('Caller') or ''
+            if direction == 'outgoing':  # own number with prefix, e.g. 'SIP: 1234'
+                number = ''.join(filter(str.isdigit, number))
+            hours, minutes = call['Duration'].split(':')
+            self._set_items(
+                {
+                    f'last_caller_{direction}': call.get('Name') or call[partner] or 'Unbekannt',
+                    f'last_number_{direction}': number,
+                    f'last_called_number_{direction}': call['CalledNumber' if direction == 'incoming' else 'Called'],
+                    f'last_call_date_{direction}': f'{call["Date"]:%d.%m.%y %H:%M:%S}',
+                    f'call_duration_{direction}': int(hours) * 3600 + int(minutes) * 60,
+                }
+            )
 
     def item_list(self):
         """Returns duration item list of all monitor items"""
         return self._plugin_instance.get_monitor_items()
-
-    def item_list_gen(self) -> list:
-        """Returns duration item list of items for generic use"""
-        return self._plugin_instance.get_item_list(filter_key='monitor_item_type', filter_value='generic')
 
     def item_list_incoming(self) -> list:
         """Returns duration item list of items for incoming direction"""
@@ -5735,122 +5704,66 @@ class Callmonitor:
         """Returns duration item list of items for outgoing direction"""
         return self._plugin_instance.get_item_list(filter_key='monitor_item_type', filter_value='outgoing')
 
-    def item_list_trigger(self) -> list:
-        """Returns duration item list of trigger items"""
-        return self._plugin_instance.get_item_list(filter_key='monitor_item_type', filter_value='trigger')
-
-    def duration_item_in(self):
-        """Returns duration item for in-direction"""
-        item_list = self._plugin_instance.get_item_list(filter_key='monitor_item_type', filter_value='duration_in')
-        if item_list:
-            return item_list[0]
-
-    def duration_item_out(self):
-        """Returns duration item for out-direction"""
-        item_list = self._plugin_instance.get_item_list(filter_key='monitor_item_type', filter_value='duration_out')
-        if item_list:
-            return item_list[0]
-
     def item_count_total(self):
         """Returns number of monitor items (all items of MonitoringService service)"""
         return len(self.item_list())
 
-    def _listen(self, recv_buffer: int = 4096):
+    def _listen(self, stop: threading.Event, recv_buffer: int = 4096):
         """
         Function which listens to the established connection.
         """
-        self._listen_active = True
-        buffer = ''
-        while self._listen_active:
-            data = self.conn.recv(recv_buffer)
-            if data.decode('utf-8') == '' and self._listen_active:
-                self.logger.warning('CallMonitor connection not open anymore. Try to reconnect')
-                self.reconnect()
-            else:
-                if self.debug_log:
-                    self.logger.debug(f"Data Received from CallMonitor: '{data.decode('utf-8')}'")
-            buffer += data.decode('utf-8')
-            while buffer.find('\n') != -1:
-                line, buffer = buffer.split('\n', 1)
+        buffer = b''
+        while not stop.is_set():
+            try:
+                data = self.conn.recv(recv_buffer)
+            except OSError as e:
+                self.logger.debug(f'MonitoringService: Error {e!r} occurred while listening.')
+                data = b''
+
+            if not data:
+                if stop.is_set() or not self._restore_connection(stop):
+                    return
+                buffer = b''
+                continue
+
+            if self.debug_log:
+                self.logger.debug(f"Data Received from CallMonitor: '{data!r}'")
+            *lines, buffer = (buffer + data).split(b'\n')
+            for line in lines:
                 if line:
-                    self._parse_line(line)
+                    self._parse_line(line.decode('utf-8', errors='replace'))
 
     def _start_counter(self, direction: str):
         """
-        Start counter to measure duration of a call
+        Start counter to measure duration of a call, if there is an item for it
         """
-        self._call_connect_timestamp[direction] = time.monotonic()
-        self._call_active[direction] = True
+        self._stop_counter(direction)  # stop potential running counter for parallel (older) call
+        if not self._get_items(f'call_duration_{direction}'):
+            return
 
-        if direction == 'incoming':
-            self._duration_counter_thread_incoming = threading.Thread(
-                target=self._count_duration_incoming,
-                name=f'MonitoringService_Duration_Incoming_{self._plugin_instance.get_instance_name()}',
-            )
-            self._duration_counter_thread_incoming.start()
-            self.logger.debug('Counter incoming - STARTED')
-        elif direction == 'outgoing':
-            self._duration_counter_thread_outgoing = threading.Thread(
-                target=self._count_duration_outgoing,
-                name=f'MonitoringService_Duration_Outgoing_{self._plugin_instance.get_instance_name()}',
-            )
-            self._duration_counter_thread_outgoing.start()
-            self.logger.debug('Counter outgoing - STARTED')
+        stop = self._stop_events[direction] = threading.Event()
+        threading.Thread(
+            target=self._count_duration,
+            args=(direction, time.monotonic(), stop),
+            name=f'MonitoringService_Duration_{direction}_{self._plugin_instance.get_instance_name()}',
+        ).start()
+        self.logger.debug(f'Counter {direction} - STARTED')
 
     def _stop_counter(self, direction: str):
         """
-        Stop counter to measure duration of a call, but only stop if thread is active
+        Stop counter to measure duration of a call
         """
-        if self._call_active[direction]:
-            self._call_active[direction] = False
-            if self.debug_log:
-                self.logger.debug(f'STOPPING {direction}')
+        if direction in self._stop_events:
+            self._stop_events.pop(direction).set()
+            self.logger.debug(f'Counter {direction} - STOPPED')
 
-            if (
-                direction == 'incoming'
-                and self._duration_counter_thread_incoming
-                and self._duration_counter_thread_incoming.is_alive()
-            ):
-                try:
-                    self._duration_counter_thread_incoming.join(1)
-                except Exception as e:
-                    self.logger.warning(f'Error {e!r} occurred during stopping incoming counter of Callmonitor')
-                    pass
-
-            elif (
-                direction == 'outgoing'
-                and self._duration_counter_thread_outgoing
-                and self._duration_counter_thread_outgoing.is_alive()
-            ):
-                try:
-                    self._duration_counter_thread_outgoing.join(1)
-                except Exception as e:
-                    self.logger.warning(f'Error {e!r} occurred during stopping outgoing counter of Callmonitor')
-                    pass
-
-    def _count_duration_incoming(self):
+    def _count_duration(self, direction: str, start: float, stop: threading.Event):
         """
-        Count duration of incoming call and set item value
+        Count duration of a call and set item value every second
         """
-        while self._call_active['incoming']:
-            duration_item = self.duration_item_in()
-            if duration_item is not None:
-                duration = time.monotonic() - self._call_connect_timestamp['incoming']
-                self.logger.debug(f'Incoming call duration: {duration} seconds')
-                duration_item(int(duration), self._plugin_instance.get_fullname())
-            time.sleep(1)
-
-    def _count_duration_outgoing(self):
-        """
-        Count duration of outgoing call and set item value
-        """
-        while self._call_active['outgoing']:
-            duration_item = self.duration_item_out()
-            if duration_item is not None:
-                duration = time.monotonic() - self._call_connect_timestamp['outgoing']
-                self.logger.debug(f'Outgoing call duration: {duration} seconds')
-                duration_item(int(duration), self._plugin_instance.get_fullname())
-            time.sleep(1)
+        while not stop.is_set():
+            self._set_items({f'call_duration_{direction}': int(time.monotonic() - start)})
+            stop.wait(1)
 
     def _parse_line(self, line: str):
         """
@@ -5881,6 +5794,14 @@ class Callmonitor:
             self.logger.error(f'MonitoringService: {type(e).__name__} while handling Callmonitor response: {e}')
             self.logger.error(f'Callmonitor response: {lines}')
 
+    def _get_contact_name(self, phone_number: str) -> str:
+        """Return the name of the contact or the number, if there is no contact or the phone book is not available"""
+        try:
+            return self._callback(phone_number) or phone_number
+        except Exception as e:
+            self.logger.warning(f'MonitoringService: phone book not available: {type(e).__name__}')
+            return phone_number
+
     def _trigger(self, call_from: str, call_to: str, dt: str, callid: str, event: str, branch: str):
         """
         Triggers the event: sets item values and looks up numbers in the phone book.
@@ -5890,181 +5811,58 @@ class Callmonitor:
                 f'_trigger: Event={event}, Call from={call_from}, Call to={call_to}, Time={dt}, CallID={callid}, Branch={branch}'
             )
 
-        # set generic item value
-        for item in self.item_list_gen():
-            item_config = self._plugin_instance.get_item_config(item)
-            avm_data_type = item_config['avm_data_type']
+        self._set_items({'call_event': event.lower()})
 
-            if avm_data_type == 'call_event':
-                item(event.lower(), self._plugin_instance.get_fullname())
-            if avm_data_type == 'call_direction':
-                if event == 'RING':
-                    item('incoming', self._plugin_instance.get_fullname())
-                else:
-                    item('outgoing', self._plugin_instance.get_fullname())
-
-        # handle incoming call
         if event == 'RING':
-            # process "trigger items"
-            for trigger_item in self.item_list_trigger():
-                item_config = self._plugin_instance.get_item_config(trigger_item)
-                avm_data_type = item_config['avm_data_type']
-                avm_incoming_allowed = item_config['avm_incoming_allowed']
-                avm_target_number = item_config['avm_target_number']
-
-                trigger_item(0, self._plugin_instance.get_fullname())
-                if self.debug_log:
-                    self.logger.debug(f'{avm_data_type} {call_from} {call_to}')
-                if avm_incoming_allowed == call_from and avm_target_number == call_to:
-                    trigger_item(1, self._plugin_instance.get_fullname())
-
-            # process incoming call, if caller not in _call_monitor_incoming_filter
+            self._set_items({'call_direction': 'incoming'})
+            self._set_trigger_items(call_from, call_to)
             if self._call_monitor_incoming_filter in call_to:
-                # set call id for incoming call
-                self._call_incoming_cid = callid
+                self._handle_new_call('incoming', call_from, call_to, dt, callid, event)
 
-                # reset duration for incoming calls
-                duration_item = self.duration_item_in()
-                if duration_item is not None:
-                    duration_item(0, self._plugin_instance.get_fullname())
-
-                # process items specific to incoming calls
-                for item in self.item_list_incoming():
-                    item_config = self._plugin_instance.get_item_config(item)
-                    avm_data_type = item_config['avm_data_type']
-
-                    if avm_data_type == 'is_call_incoming':
-                        if self.debug_log:
-                            self.logger.debug('Setting is_call_incoming: True')
-                        item(True, self._plugin_instance.get_fullname())
-                    elif avm_data_type == 'last_caller_incoming':
-                        if call_from:
-                            name = self._callback(call_from)
-                            if name:
-                                item(name, self._plugin_instance.get_fullname())
-                            else:
-                                item(call_from, self._plugin_instance.get_fullname())
-                        else:
-                            item('Unbekannt', self._plugin_instance.get_fullname())
-                    elif avm_data_type == 'last_call_date_incoming':
-                        if self.debug_log:
-                            self.logger.debug(f'Setting last_call_date_incoming: {time}')
-                        item(str(dt), self._plugin_instance.get_fullname())
-                    elif avm_data_type == 'call_event_incoming':
-                        if self.debug_log:
-                            self.logger.debug(f'Setting call_event_incoming: {event.lower()}')
-                        item(event.lower(), self._plugin_instance.get_fullname())
-                    elif avm_data_type == 'last_number_incoming':
-                        if self.debug_log:
-                            self.logger.debug(f'Setting last_number_incoming: {call_from}')
-                        item(call_from, self._plugin_instance.get_fullname())
-                    elif avm_data_type == 'last_called_number_incoming':
-                        if self.debug_log:
-                            self.logger.debug(f'Setting last_called_number_incoming: {call_to}')
-                        item(call_to, self._plugin_instance.get_fullname())
-
-        # handle outgoing call
         elif event == 'CALL':
-            # set call id for outgoing call
-            self._call_outgoing_cid = callid
+            self._set_items({'call_direction': 'outgoing'})
+            self._handle_new_call('outgoing', call_from, call_to, dt, callid, event)
 
-            # reset duration for outgoing calls
-            duration_item = self.duration_item_out()
-            if duration_item is not None:
-                duration_item(0, self._plugin_instance.get_fullname())
+        else:
+            for direction in ('outgoing', 'incoming'):
+                if callid == self._call_ids[direction]:
+                    self._handle_current_call(direction, event)
+                    break
 
-            # process items specific to outgoing calls
-            for item in self.item_list_outgoing():
-                item_config = self._plugin_instance.get_item_config(item)
-                avm_data_type = item_config['avm_data_type']
+    def _set_trigger_items(self, call_from: str, call_to: str):
+        """Set the trigger items matching both numbers of an incoming call, reset the other ones"""
+        for item in self._get_items('monitor_trigger'):
+            item_config = self._plugin_instance.get_item_config(item)
+            item(0, self._plugin_instance.get_fullname())
+            if item_config['avm_incoming_allowed'] == call_from and item_config['avm_target_number'] == call_to:
+                item(1, self._plugin_instance.get_fullname())
 
-                if avm_data_type == 'is_call_outgoing':
-                    item(True, self._plugin_instance.get_fullname())
-                elif avm_data_type == 'last_caller_outgoing':
-                    name = self._callback(call_to)
-                    if name:
-                        item(name, self._plugin_instance.get_fullname())
-                    else:
-                        item(call_to, self._plugin_instance.get_fullname())
-                elif avm_data_type == 'last_call_date_outgoing':
-                    item(str(dt), self._plugin_instance.get_fullname())
-                elif avm_data_type == 'call_event_outgoing':
-                    item(event.lower(), self._plugin_instance.get_fullname())
-                elif avm_data_type == 'last_number_outgoing':
-                    item(call_from, self._plugin_instance.get_fullname())
-                elif avm_data_type == 'last_called_number_outgoing':
-                    item(call_to, self._plugin_instance.get_fullname())
+    def _handle_new_call(self, direction: str, call_from: str, call_to: str, dt: str, callid: str, event: str):
+        """Handle RING and CALL"""
+        self._call_ids[direction] = callid
+        partner = call_from if direction == 'incoming' else call_to
+        self._set_items(
+            {
+                f'call_duration_{direction}': 0,
+                f'is_call_{direction}': True,
+                f'last_call_date_{direction}': dt,
+                f'call_event_{direction}': event.lower(),
+                f'last_number_{direction}': call_from,
+                f'last_called_number_{direction}': call_to,
+                # last one, because it needs a request to the phone book
+                f'last_caller_{direction}': lambda: self._get_contact_name(partner) if partner else 'Unbekannt',
+            }
+        )
 
-        # handle established connection
-        elif event == 'CONNECT':
-            # handle OUTGOING calls
-            if callid == self._call_outgoing_cid:
-                if (
-                    self.duration_item_out() is not None
-                ):  # start counter thread only if duration item set and call is outgoing
-                    self._stop_counter('outgoing')  # stop potential running counter for parallel (older) outgoing call
-                    self._start_counter('outgoing')
-                for item in self.item_list_outgoing():
-                    item_config = self._plugin_instance.get_item_config(item)
-                    avm_data_type = item_config['avm_data_type']
-
-                    if avm_data_type == 'call_event_outgoing':
-                        item(event.lower(), self._plugin_instance.get_fullname())
-                        break
-
-            # handle INCOMING calls
-            elif callid == self._call_incoming_cid:
-                if (
-                    self.duration_item_in() is not None
-                ):  # start counter thread only if duration item set and call is incoming
-                    self._stop_counter('incoming')  # stop potential running counter for parallel (older) incoming call
-                    if self.debug_log:
-                        self.logger.debug('Starting Counter for Call Time')
-                    self._start_counter('incoming')
-                for item in self.item_list_incoming():
-                    item_config = self._plugin_instance.get_item_config(item)
-                    avm_data_type = item_config['avm_data_type']
-
-                    if avm_data_type == 'call_event_incoming':
-                        if self.debug_log:
-                            self.logger.debug(f'Setting call_event_incoming: {event.lower()}')
-                        item(event.lower(), self._plugin_instance.get_fullname())
-
-        # handle ended connection
+    def _handle_current_call(self, direction: str, event: str):
+        """Handle CONNECT and DISCONNECT"""
+        if event == 'CONNECT':
+            self._start_counter(direction)
+            self._set_items({f'call_event_{direction}': event.lower()})
         elif event == 'DISCONNECT':
-            # handle OUTGOING calls
-            if callid == self._call_outgoing_cid:
-                for item in self.item_list_outgoing():
-                    item_config = self._plugin_instance.get_item_config(item)
-                    avm_data_type = item_config['avm_data_type']
-
-                    if avm_data_type == 'call_event_outgoing':
-                        item(event.lower(), self._plugin_instance.get_fullname())
-                    elif avm_data_type == 'is_call_outgoing':
-                        item(False, self._plugin_instance.get_fullname())
-                if self.duration_item_out() is not None:  # stop counter threads
-                    self._stop_counter('outgoing')
-                self._call_outgoing_cid = None
-
-            # handle INCOMING calls
-            elif callid == self._call_incoming_cid:
-                for item in self.item_list_incoming():
-                    item_config = self._plugin_instance.get_item_config(item)
-                    avm_data_type = item_config['avm_data_type']
-
-                    if avm_data_type == 'call_event_incoming':
-                        if self.debug_log:
-                            self.logger.debug(f'Setting call_event_incoming: {event.lower()}')
-                        item(event.lower(), self._plugin_instance.get_fullname())
-                    elif avm_data_type == 'is_call_incoming':
-                        if self.debug_log:
-                            self.logger.debug('Setting is_call_incoming: False')
-                        item(False, self._plugin_instance.get_fullname())
-                if self.duration_item_in() is not None:  # stop counter threads
-                    if self.debug_log:
-                        self.logger.debug('Stopping Counter for Call Time')
-                    self._stop_counter('incoming')
-                self._call_incoming_cid = None
+            self._stop_counter(direction)
+            self._set_items({f'call_event_{direction}': event.lower(), f'is_call_{direction}': False})
+            self._call_ids[direction] = None
 
 
 class FritzHttpInterfaceError(Exception):
