@@ -11,9 +11,8 @@
 		try {
       itemtable = $('#itemtable').DataTable( {
         columnDefs: [
-        { responsivePriority: 1, targets: 1 },
-        { responsivePriority: 3, targets: 4 },
-        { responsivePriority: 2, targets: -1 },
+        { className: "never", targets: 0 }, // nothing to expand: the other columns are never collapsed
+        { className: "all", targets: [1, 2, 3, 4, 5, -3, -2, -1] },
         { className: "item", targets: 1 },
         { className: "init", targets: 2 },
         { className: "type", targets: 3 },
@@ -25,6 +24,8 @@
         { className: "maxage", targets: -2 },
         { className: "no-sort actions", targets: -1 }
         ].concat($.fn.dataTable.defaults.columnDefs)});
+      // both may be cut off
+      $('#itemtable').on('mouseenter', 'td.item, td.value', function () { this.title = this.textContent; });
       {%  if p.count_logentries %}
       orphantable = $('#orphantable').DataTable( {
         columnDefs: [

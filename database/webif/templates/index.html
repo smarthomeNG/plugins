@@ -6,6 +6,22 @@
 
 {% block pluginstyles %}
 <link rel="stylesheet" href="static/style.css">
+<style>
+	#itemtable th {
+		white-space: nowrap;
+	}
+	/* item and value share the space the other columns leave and are cut off instead of widening the table */
+	@media (min-width: 992px) {
+		#itemtable .item {
+			width: 75%;
+			max-width: 0;
+		}
+		#itemtable .value {
+			width: 25%;
+			max-width: 0;
+		}
+	}
+</style>
 {% endblock pluginstyles %}
 
 {%- block pluginscripts %}
@@ -128,7 +144,7 @@
 		<thead>
 		<tr><th></th>
 			<th>{{ _('Item') }}</th>
-			<th>{{ _('Init') }}</th>
+			<th title="{{ _('Wert des Item-Attributs database') }}">database</th>
 			<th>{{ _('Typ') }}</th>
 			<th>{{ _('Wert') }}</th>
 			<th class="dt-head-right" title="{{ _('Item-ID in der Datenbank') }}">{{ _('DB-ID') }}</th>
@@ -158,7 +174,7 @@
 			<tr>
 				<td></td>
 				<td id="{{ item }}_path">{{ item.property.path }}</td>
-				<td>{{ _('Init') if p.get_iattr_value(item.conf, 'database').lower() == 'init' else '-'}}</td>
+				<td>{{ p.get_iattr_value(item.conf, 'database')|lower|e }}</td>
 				<td id="{{ item }}_type">{{ item.property.type }}</td>
 				<td id="{{ item }}_value">{{ val|e }}</td>
 				<td id="{{ item }}_id">{{ itemid }}</td>

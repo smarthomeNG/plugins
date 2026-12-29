@@ -93,6 +93,9 @@ plugin_translations:
     'Die Einträge konnten nicht oder nicht vollständig gelöscht werden. Einzelheiten stehen im Log.':
         'de': '='
         'en': 'The entries could not be deleted, or not all of them. See the log for details.'
+    'Wert des Item-Attributs database':
+        'de': '='
+        'en': 'Value of the item attribute database'
     'Datenbank-ID':
         'de': '='
         'en': 'Database ID'
