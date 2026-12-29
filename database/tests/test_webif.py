@@ -67,10 +67,13 @@ class TestDatabaseWebifItemCsv(TestDatabaseBase):
 
         os.makedirs(os.path.join(self.sh.get_basedir(), 'var', 'db'), exist_ok=True)
 
-        with mock.patch('cherrypy.request'), mock.patch('cherrypy.lib.static.serve_download', return_value='served'):
+        with (
+            mock.patch('cherrypy.request'),
+            mock.patch('cherrypy.lib.static.serve_download', return_value='served') as fake_serve,
+        ):
             webif.item_csv(str(id))
 
-        csv_path = os.path.join(self.sh.get_basedir(), 'var', 'db', f'{plugin.get_instance_name()}_item_{id}.csv')
+        csv_path = fake_serve.call_args[0][0]
         self.addCleanup(lambda: os.path.exists(csv_path) and os.unlink(csv_path))
         with open(csv_path, encoding='utf-8') as f:
             lines = f.read().splitlines()
@@ -91,10 +94,13 @@ class TestDatabaseWebifItemCsv(TestDatabaseBase):
 
         os.makedirs(os.path.join(self.sh.get_basedir(), 'var', 'db'), exist_ok=True)
 
-        with mock.patch('cherrypy.request'), mock.patch('cherrypy.lib.static.serve_download', return_value='served'):
+        with (
+            mock.patch('cherrypy.request'),
+            mock.patch('cherrypy.lib.static.serve_download', return_value='served') as fake_serve,
+        ):
             webif.item_csv(str(id), tz='utc')
 
-        csv_path = os.path.join(self.sh.get_basedir(), 'var', 'db', f'{plugin.get_instance_name()}_item_{id}.csv')
+        csv_path = fake_serve.call_args[0][0]
         self.addCleanup(lambda: os.path.exists(csv_path) and os.unlink(csv_path))
         with open(csv_path, encoding='utf-8') as f:
             lines = f.read().splitlines()
@@ -114,10 +120,13 @@ class TestDatabaseWebifItemCsv(TestDatabaseBase):
 
         os.makedirs(os.path.join(self.sh.get_basedir(), 'var', 'db'), exist_ok=True)
 
-        with mock.patch('cherrypy.request'), mock.patch('cherrypy.lib.static.serve_download', return_value='served'):
+        with (
+            mock.patch('cherrypy.request'),
+            mock.patch('cherrypy.lib.static.serve_download', return_value='served') as fake_serve,
+        ):
             webif.item_csv(str(id), time_start='4000', time_end='9000')
 
-        csv_path = os.path.join(self.sh.get_basedir(), 'var', 'db', f'{plugin.get_instance_name()}_item_{id}.csv')
+        csv_path = fake_serve.call_args[0][0]
         self.addCleanup(lambda: os.path.exists(csv_path) and os.unlink(csv_path))
         with open(csv_path, encoding='utf-8') as f:
             lines = f.read().splitlines()
@@ -133,11 +142,14 @@ class TestDatabaseWebifItemCsv(TestDatabaseBase):
 
         os.makedirs(os.path.join(self.sh.get_basedir(), 'var', 'db'), exist_ok=True)
 
-        with mock.patch('cherrypy.request'), mock.patch('cherrypy.lib.static.serve_download', return_value='served'):
+        with (
+            mock.patch('cherrypy.request'),
+            mock.patch('cherrypy.lib.static.serve_download', return_value='served') as fake_serve,
+        ):
             result = webif.item_csv(str(id), time_start='not-a-number')
 
         self.assertEqual('served', result)
-        csv_path = os.path.join(self.sh.get_basedir(), 'var', 'db', f'{plugin.get_instance_name()}_item_{id}.csv')
+        csv_path = fake_serve.call_args[0][0]
         self.addCleanup(lambda: os.path.exists(csv_path) and os.unlink(csv_path))
         with open(csv_path, encoding='utf-8') as f:
             lines = f.read().splitlines()
@@ -153,15 +165,68 @@ class TestDatabaseWebifItemCsv(TestDatabaseBase):
 
         os.makedirs(os.path.join(self.sh.get_basedir(), 'var', 'db'), exist_ok=True)
 
-        with mock.patch('cherrypy.request'), mock.patch('cherrypy.lib.static.serve_download', return_value='served'):
+        with (
+            mock.patch('cherrypy.request'),
+            mock.patch('cherrypy.lib.static.serve_download', return_value='served') as fake_serve,
+        ):
             webif.item_csv(str(id))
 
-        csv_path = os.path.join(self.sh.get_basedir(), 'var', 'db', f'{plugin.get_instance_name()}_item_{id}.csv')
+        csv_path = fake_serve.call_args[0][0]
         self.addCleanup(lambda: os.path.exists(csv_path) and os.unlink(csv_path))
         with open(csv_path, encoding='utf-8') as f:
             lines = f.read().splitlines()
         self.assertEqual('time,item_id,duration,val_str,val_num,val_bool,changed,val_quality', lines[0])
         self.assertTrue(lines[1].endswith(str(QUALITY_INVALID)))
+
+    def test_item_csv_uses_a_file_of_its_own_per_request(self):
+        plugin = self.plugin()
+        webif = self._webif(plugin)
+        id = self.create_item(plugin, 'main.num')
+        plugin.insertLog(id, time=0, duration=3600, val=10, it='num')
+        os.makedirs(os.path.join(self.sh.get_basedir(), 'var', 'db'), exist_ok=True)
+        paths, names = [], []
+        for _ in range(2):
+            request = mock.Mock()
+            with (
+                mock.patch('cherrypy.request', request),
+                mock.patch('cherrypy.lib.static.serve_download') as fake_serve,
+            ):
+                webif.item_csv(str(id))
+            paths.append(fake_serve.call_args.args[0])
+            names.append(fake_serve.call_args.kwargs['name'])
+        self.addCleanup(lambda: os.path.exists(paths[0]) and os.unlink(paths[0]))
+        self.assertNotEqual(*paths)
+        self.assertEqual([f'{plugin.get_instance_name()}_item_{id}.csv'] * 2, names)
+
+        with mock.patch('cherrypy.request', request):
+            webif.download_complete()
+        self.assertEqual([True, False], [os.path.exists(path) for path in paths])
+
+    def test_item_csv_serves_nothing_if_a_later_page_cannot_be_read(self):
+        plugin = self.plugin()
+        webif = self._webif(plugin)
+        id = self.create_item(plugin, 'main.num')
+        for start in (1000, 2000, 3000):
+            plugin.insertLog(id, time=start, duration=1, val=1, it='num')
+        os.makedirs(os.path.join(self.sh.get_basedir(), 'var', 'db'), exist_ok=True)
+        plugin._log_store.read_chunk_rows = 1
+        transaction, calls = plugin._db.transaction, []
+
+        def lost_after_the_first(*args, **kwargs):
+            calls.append(1)
+            if len(calls) > 1:
+                raise ConnectionError('lost')
+            return transaction(*args, **kwargs)
+
+        request = mock.Mock()
+        with (
+            mock.patch('cherrypy.request', request),
+            mock.patch('cherrypy.lib.static.serve_download') as fake_serve,
+            mock.patch.object(plugin._db, 'transaction', side_effect=lost_after_the_first),
+        ):
+            self.assertIn('unavailable', webif.item_csv(str(id)))
+            webif.download_complete()
+        fake_serve.assert_not_called()
 
 
 class TestDatabaseWebifItemDetails(TestDatabaseBase):
@@ -206,46 +271,28 @@ class TestDatabaseWebifIndexDispatch(TestDatabaseBase):
         webif.tplenv = mock.MagicMock()
         return webif
 
-    def test_invalidate_log_action_flags_row_and_renders_item_details(self):
+    def test_mark_log_invalidates_and_restores_an_entry(self):
         plugin = self.plugin()
         webif = self._webif(plugin)
-        id = self.create_item(plugin, 'main.num')
-        plugin.insertLog(id, time=0, duration=3600, val=10, it='num', changed=0)
+        id = self._item_with_row(plugin)
+        for quality, expected in (('invalid', QUALITY_INVALID), ('valid', 0)):
+            with self.subTest(quality=quality), self._request(**{'X-Requested-With': 'XMLHttpRequest'}):
+                response = json.loads(webif.mark_log(item_id=str(id), time_orig='0', quality=quality))
+                self.assertEqual('success', response['result'])
+                row = plugin.readLog(id, time=0)[0]
+                self.assertEqual((10, expected), (row[4], row[7]))
 
-        webif.index(action='invalidate_log', item_id=id, item_path='main.num', time_orig=0, changed_orig=0)
-
-        res = plugin.readLog(id, time=0)
-        self.assertEqual(QUALITY_INVALID, res[0][7])
-        self.assertEqual(10, res[0][4])  # value preserved, not deleted
-        render_kwargs = webif.tplenv.get_template.return_value.render.call_args.kwargs
-        self.assertEqual('item_details', render_kwargs['action'])
-        self.assertTrue(render_kwargs['invalidate_triggered'])
-
-    def test_failed_invalidate_is_not_reported_as_success(self):
+    def test_failed_mark_log_is_not_reported_as_success(self):
         plugin = self.plugin()
         webif = self._webif(plugin)
-        id = self.create_item(plugin, 'main.num')
-        for action in ('invalidate_log', 'restore_log'):
-            with self.subTest(action=action):
-                with mock.patch.object(plugin._log_store, 'set_quality', side_effect=TimeoutError('busy')):
-                    webif.index(action=action, item_id=id, item_path='main.num', time_orig=0, changed_orig=0)
-                kwargs = webif.tplenv.get_template.return_value.render.call_args.kwargs
-                self.assertTrue(kwargs['quality_failed'])
-                self.assertFalse(kwargs['invalidate_triggered'] or kwargs['restore_triggered'])
-
-    def test_restore_log_action_clears_invalid_flag(self):
-        plugin = self.plugin()
-        webif = self._webif(plugin)
-        id = self.create_item(plugin, 'main.num')
-        plugin.insertLog(id, time=0, duration=3600, val=10, it='num', changed=0)
-        plugin.markLogInvalid(id, time=0)
-
-        webif.index(action='restore_log', item_id=id, item_path='main.num', time_orig=0, changed_orig=0)
-
-        res = plugin.readLog(id, time=0)
-        self.assertEqual(0, res[0][7])  # QUALITY_VALID
-        render_kwargs = webif.tplenv.get_template.return_value.render.call_args.kwargs
-        self.assertTrue(render_kwargs['restore_triggered'])
+        id = self._item_with_row(plugin)
+        with self._request(**{'X-Requested-With': 'XMLHttpRequest'}):
+            with mock.patch.object(plugin._log_store, 'set_quality', side_effect=TimeoutError('busy')):
+                for quality in ('invalid', 'valid'):
+                    response = json.loads(webif.mark_log(item_id=str(id), time_orig='0', quality=quality))
+                    self.assertEqual('error', response['result'])
+            response = json.loads(webif.mark_log(item_id=str(id), time_orig='0', quality='other'))
+            self.assertEqual('error', response['result'])
 
     def test_item_details_render_exposes_day_range_for_csv_export(self):
         plugin = self.plugin()
@@ -291,23 +338,26 @@ class TestDatabaseWebifIndexDispatch(TestDatabaseBase):
                     response = json.loads(self._webif(plugin).delete_log(item_id=str(id)))
                 self.assertEqual('error', response['result'])
 
-    def test_a_link_or_foreign_form_deletes_nothing(self):
+    def test_a_link_or_foreign_form_changes_nothing(self):
         plugin = self.plugin()
         webif = self._webif(plugin)
         id = self._item_with_row(plugin)
         for method, headers in (('GET', {'X-Requested-With': 'XMLHttpRequest'}), ('POST', {})):
             with self.subTest(method=method), self._request(method, **headers):
                 self.assertIsNone(webif.delete_log(item_id=str(id)))
+                self.assertIsNone(webif.mark_log(item_id=str(id), time_orig='0', quality='invalid'))
                 webif.cleanup()
         webif.index(action='delete_log', item_id=id, item_path='main.num')
         self.assertEqual(1, plugin.readLogCount(id))
+        self.assertEqual(0, plugin.readLog(id, time=0)[0][7])
         self.assertFalse(plugin.remove_orphan)
 
     def test_index_does_not_take_over_unchecked_parameters(self):
         plugin = self.plugin()
         webif = self._webif(plugin)
         id = self._item_with_row(plugin)
-        for item_id, path in ((id, '<script>'), (f'{id}<script>', 'main.num'), (id, None)):
+        other = self.create_item(plugin, 'main.str')
+        for item_id, path in ((id, '<script>'), (f'{id}<script>', 'main.num'), (id, None), (other, 'main.num')):
             with self.subTest(item_id=item_id, path=path):
                 self.assertNotIn('<script>', webif.index(action='item_details', item_id=item_id, item_path=path))
         webif.tplenv.get_template.return_value.render.assert_not_called()
@@ -381,3 +431,11 @@ class TestDatabaseWebifTemplates(TestDatabaseBase):
         self.assertIn('&lt;script&gt;2', html)
         self.assertNotIn('<script>1', html)
         self.assertNotIn('<script>2', html)
+        self.assertIn("markLog(1, 1, 'invalid')", html)
+
+    def test_delete_text_mentions_native_aggregates_only_if_there_are_any(self):
+        plugin = self.plugin()
+        for native in (True, False):
+            plugin._timescale_native_aggregation = native
+            with self.subTest(native=native):
+                self.assertEqual(native, 'TimescaleDB' in self._render_block(plugin, 'index.html', 'bodytab1'))

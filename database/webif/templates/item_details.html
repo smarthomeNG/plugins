@@ -10,11 +10,31 @@
 
 {% block bodytab1 %}
 <script type="text/javascript" language="javascript">
-function confirmDelete(url, text) {
-	if (confirm(text)) {
-		window.location.href=url;
+function markLog(itemId, time, quality) {
+	const invalid = quality === 'invalid';
+	if (invalid && !confirm({{ _('Wollen Sie diesen Datensatz als ungültig markieren? Er wird dadurch von Berechnungen ausgeschlossen, kann aber jederzeit wiederhergestellt werden.')|tojson }})) {
+		return;
 	}
-	return false;
+	function failed() {
+		alert({{ (_('Der Wert konnte nicht geändert werden.') ~ ' ' ~ _('Die Datenbank ist gerade belegt oder nicht erreichbar. Einzelheiten stehen im Log.'))|tojson }});
+	}
+	$.ajax({
+		type: "POST",
+		url: "mark_log",
+		data: {item_id: itemId, time_orig: time, quality: quality},
+		dataType: 'json',
+		error: failed,
+		success: function(response) {
+			if (response.result !== 'success') {
+				failed();
+				return;
+			}
+			alert(invalid
+				? {{ (_('Der Wert wurde als ungültig markiert.') ~ ' ' ~ _('Er ist ab sofort von Mittelwert-/Summen-/Integral-Berechnungen ausgeschlossen und kann jederzeit wiederhergestellt werden.'))|tojson }}
+				: {{ (_('Der Wert wurde wiederhergestellt.') ~ ' ' ~ _('Er wird wieder in Mittelwert-/Summen-/Integral-Berechnungen berücksichtigt.'))|tojson }});
+			window.location.reload();
+		}
+	});
 }
 function escapeHtml(text) {
 	return $('<div>').text(text).html();
@@ -39,33 +59,6 @@ function checkDate() {
 checkDate();
 
 </script>
-{% if invalidate_triggered %}
-	<div class="mb-2 alert alert-success alert-dismissible fade show" role="alert">
-		<strong>{{ _('Der Wert wurde als ungültig markiert.') }}</strong><br/>
-		{{ _('Er ist ab sofort von Mittelwert-/Summen-/Integral-Berechnungen ausgeschlossen und kann jederzeit wiederhergestellt werden.') }}
-		<button type="button" class="close" data-dismiss="alert" aria-label="Close">
-			<span aria-hidden="true">&times;</span>
-		</button>
-	</div>
-{% endif %}
-{% if quality_failed %}
-	<div class="mb-2 alert alert-danger alert-dismissible fade show" role="alert">
-		<strong>{{ _('Der Wert konnte nicht geändert werden.') }}</strong><br/>
-		{{ _('Die Datenbank ist gerade belegt oder nicht erreichbar. Einzelheiten stehen im Log.') }}
-		<button type="button" class="close" data-dismiss="alert" aria-label="Close">
-			<span aria-hidden="true">&times;</span>
-		</button>
-	</div>
-{% endif %}
-{% if restore_triggered %}
-	<div class="mb-2 alert alert-success alert-dismissible fade show" role="alert">
-		<strong>{{ _('Der Wert wurde wiederhergestellt.') }}</strong><br/>
-		{{ _('Er wird wieder in Mittelwert-/Summen-/Integral-Berechnungen berücksichtigt.') }}
-		<button type="button" class="close" data-dismiss="alert" aria-label="Close">
-			<span aria-hidden="true">&times;</span>
-		</button>
-	</div>
-{% endif %}
 <div class="mb-2">
 	{{ _('Die folgenden Einträge entstammen der log Tabelle mit historischen Daten für das Item') }}
 	<strong id="item_path">{{ item_path }}</strong> {{ _('am') }} <strong>
@@ -258,12 +251,12 @@ renderItemChart(chartPointsFromInitial({{ chart_data }}));
 			    <button {% if is_disabled %}disabled{% endif %} type="button"
 			    class="btn btn-{% if is_disabled %}secondary{% else %}warning{% endif %} btn-sm"
 			    title="{% if is_disabled %}{{ _('Wiederherstellen für aktuellen Wert nicht verfügbar.') }}{% else %}{{ _('Wert wiederherstellen') }}{% endif %}"
-			    onclick="window.location.href='?action=restore_log&item_id={{ data[1] }}&item_path={{ item_path }}&time_orig={{ data['0_orig'] }}&changed_orig={{ data['6_orig'] }}{% if day and month and year %}&day={{ day }}&month={{ month }}&year={{ year }}{% endif %}'"><i class="fas fa-trash-restore"></i></button></td>
+			    onclick="markLog({{ data[1] }}, {{ data['0_orig'] }}, 'valid')"><i class="fas fa-trash-restore"></i></button></td>
 			    {% else %}
 			    <button {% if is_disabled %}disabled{% endif %} type="button"
 			    class="btn btn-{% if is_disabled %}secondary{% else %}danger{% endif %} btn-sm"
 			    title="{% if is_disabled %}{{ _('Wert ungültig markieren für aktuellen Wert nicht verfügbar.') }}{% else %}{{ _('Wert ungültig markieren') }}{% endif %}"
-			    onclick="confirmDelete('?action=invalidate_log&item_id={{ data[1] }}&item_path={{ item_path }}&time_orig={{ data['0_orig'] }}&changed_orig={{ data['6_orig'] }}{% if day and month and year %}&day={{ day }}&month={{ month }}&year={{ year }}{% endif %}','{{ _('Wollen Sie diesen Datensatz als ungültig markieren? Er wird dadurch von Berechnungen ausgeschlossen, kann aber jederzeit wiederhergestellt werden.') }}')"><i class="fas fa-trash-alt"></i></button></td>
+			    onclick="markLog({{ data[1] }}, {{ data['0_orig'] }}, 'invalid')"><i class="fas fa-trash-alt"></i></button></td>
 			    {% endif %}
 			  </tr>
 			{% endfor %}
@@ -306,7 +299,6 @@ renderItemChart(chartPointsFromInitial({{ chart_data }}));
 				let now_date = now_day + " " + now_month + " " + now_year;
 				for (item in objResponse) {
 					let item_id = objResponse[item][1];
-					let item_path = "{{ item_path }}";
 
 					let date = new Date(Date.parse(objResponse[item][0]));
 					let day = String(date.getDate()).padStart(2, '0');
@@ -361,14 +353,12 @@ renderItemChart(chartPointsFromInitial({{ chart_data }}));
 						changed_date_time = "-";
 					}
 					let buttons = "";
-					let day_month_year = "";
-					if (day && month && year) day_month_year = "&day=" + day + "&month=" + month + "&year=" + year;
 					if (is_invalid)
 					{
 						if (is_disabled)
 							buttons = "<button disabled type='button' class='btn btn-secondary btn-sm' title='{{ _('Wiederherstellen für aktuellen Wert nicht verfügbar.') }}'><i class='fas fa-trash-restore'></i></button>";
 						else
-							buttons = "<button type='button' class='btn btn-warning btn-sm' title='{{ _('Wert wiederherstellen') }}' onclick=\"window.location.href='?action=restore_log&item_id=" + item_id + "&item_path=" + item_path + "&time_orig=" + objResponse[item]['0_orig'] + "&changed_orig=" + objResponse[item]['6_orig'] + day_month_year + "'\"><i class='fas fa-trash-restore'></i></button>";
+							buttons = "<button type='button' class='btn btn-warning btn-sm' title='{{ _('Wert wiederherstellen') }}' onclick=\"markLog(" + item_id + ", " + objResponse[item]['0_orig'] + ", 'valid')\"><i class='fas fa-trash-restore'></i></button>";
 					}
 					else if (is_disabled)
 					{
@@ -377,7 +367,7 @@ renderItemChart(chartPointsFromInitial({{ chart_data }}));
 
 					else
 					{
-						buttons = "<button type='button' class='btn btn-danger btn-sm' title='{{ _('Wert ungültig markieren') }}' onclick=\"confirmDelete('?action=invalidate_log&item_id=" + item_id + "&item_path=" + item_path + "&time_orig=" + objResponse[item]['0_orig'] + "&changed_orig=" + objResponse[item]['6_orig'] + day_month_year + "','{{ _('Wollen Sie diesen Datensatz als ungültig markieren? Er wird dadurch von Berechnungen ausgeschlossen, kann aber jederzeit wiederhergestellt werden.') }}')\"><i class='fas fa-trash-alt'></i></button>";
+						buttons = "<button type='button' class='btn btn-danger btn-sm' title='{{ _('Wert ungültig markieren') }}' onclick=\"markLog(" + item_id + ", " + objResponse[item]['0_orig'] + ", 'invalid')\"><i class='fas fa-trash-alt'></i></button>";
 					}
 					let entry_id = objResponse[item][0].replace("T", " ");
 					let newRow = item_details_table.row.add( [ null, item_id, date_time, duration, value, changed_date_time, buttons ] ).draw(false).node();

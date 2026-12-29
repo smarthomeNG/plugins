@@ -56,7 +56,7 @@
 {% block bodytab1 %}
 <script type="text/javascript" language="javascript">
 	function deleteHistory(itemId) {
-		if (!confirm('{{ _('Wollen Sie die historischen Daten (Tabelle log) dieses Items wirklich löschen?') }}')) {
+		if (!confirm('{{ _('Wollen Sie die historischen Daten (Tabelle log) dieses Items wirklich löschen?') }}{% if p._timescale_native_aggregation %} {{ _('Bereits gebildete Aggregate von TimescaleDB bleiben erhalten und werden weiter ausgewertet.') }}{% endif %}')) {
 			return;
 		}
 		function failed() {

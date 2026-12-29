@@ -102,6 +102,9 @@ plugin_translations:
     'Wollen Sie die historischen Daten (Tabelle log) dieses Items wirklich löschen?':
         'de': '='
         'en': 'Do you really want to delete the historical data (table log) of this item?'
+    'Bereits gebildete Aggregate von TimescaleDB bleiben erhalten und werden weiter ausgewertet.':
+        'de': '='
+        'en': 'Aggregates already built by TimescaleDB are kept and still evaluated.'
     'Wollen Sie den Datensatz (Tabelle log) dieses Items wirklich löschen?':
         'de': '='
         'en': 'Do you really want to delete the historic dataset (table log) of this item?'

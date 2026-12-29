@@ -575,7 +575,7 @@ class LogStore:
         """Yield the log rows matching the given criteria in the order of their ``time``.
 
         Reads :attr:`read_chunk_rows` rows per query, so that the history of an item doesn't have to fit into memory
-        and others get the lock in between.
+        and others get the lock in between. A failed read raises, also without ``cur``.
 
         :param item_id:      Database item ID.
         :param newest_first: Yield the newest row first instead of the oldest.
@@ -587,11 +587,14 @@ class LogStore:
         order, beyond = ('DESC', '<') if newest_first else ('ASC', '>')
         page = ''
         while True:
-            rows = self._fetchall(
-                'SELECT {log_columns} FROM {log} WHERE ' + where + page + f' ORDER BY time {order} LIMIT :chunk_rows;',
-                params,
-                cur=cur,
+            stmt = (
+                'SELECT {log_columns} FROM {log} WHERE ' + where + page + f' ORDER BY time {order} LIMIT :chunk_rows;'
             )
+            if cur is not NO_CURSOR:
+                rows = self._fetchall(stmt, params, cur=cur)
+            else:
+                with _self_healing_transaction(self._db) as tcur:
+                    rows = self._fetchall(stmt, params, cur=tcur)
             yield from rows
             if len(rows) < params['chunk_rows']:
                 return
