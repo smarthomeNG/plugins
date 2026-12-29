@@ -1,20 +1,79 @@
 plugin_translations:
     # Translations for the plugin specially for the web interface
-    'Tagesüberblick':    {'de': '=', 'en': 'Daily Overview', 'fr': ''}
-    'Plugin-API':        {'de': '=', 'en': '=', 'fr': ''}
-    'Rohdaten':          {'de': '=', 'en': 'Raw Data', 'fr': ''}
-    'E-Mail':            {'de': '=', 'en': 'Email', 'fr': ''}
-    'Passwort':          {'de': '=', 'en': 'Password', 'fr': ''}
-    'Daten vom':         {'de': '=', 'en': 'Data from', 'fr': ''}
-    'Kilokalorien':      {'de': '=', 'en': 'Kilocalories', 'fr': ''}
-    'Aktivkilokalorien': {'de': '=', 'en': 'Active Kilocalories', 'fr': ''}
-    'Schritte':          {'de': '=', 'en': 'Steps', 'fr': ''}
-    'Gesamtdistanz':     {'de': '=', 'en': 'Total Distance', 'fr': ''}
-    'Hochaktive Zeit':   {'de': '=', 'en': 'Highly Active Time', 'fr': ''}
-    'Aktivzeit':         {'de': '=', 'en': 'Active Time', 'fr': ''}
-    'Sitzzeit':          {'de': '=', 'en': 'Sedentary Time', 'fr': ''}
-    'Schlafdauer':       {'de': '=', 'en': 'Sleeping Time', 'fr': ''}
-    'Stresslevel':       {'de': 'Durschn. Stresslevel', 'en': 'Avg. Stress Level', 'fr': ''}
-    'Heart Rate Chart':  {'de': '=', 'en': '=', 'fr': ''}
-    'Uhrzeit':           {'de': '=', 'en': 'Time', 'fr': ''}
-    'Puls':              {'de': '=', 'en': 'Heart Rate', 'fr': ''}
+    'Tagesüberblick':      {'de': '=', 'en': 'Daily Overview', 'fr': 'Aperçu quotidien'}
+    'Gesamtwerte':         {'de': '=', 'en': 'Lifetime totals', 'fr': 'Totaux cumulés'}
+    'Aktive Tage':         {'de': '=', 'en': 'Active days', 'fr': 'Jours actifs'}
+    'Aktivitäten gesamt':  {'de': '=', 'en': 'Lifetime activities', 'fr': 'Activités cumulées'}
+    'Aktivitätsart':       {'de': '=', 'en': 'Activity type', 'fr': "Type d'activité"}
+    'Laufen':              {'de': '=', 'en': 'Running', 'fr': 'Course à pied'}
+    'Radfahren':           {'de': '=', 'en': 'Cycling', 'fr': 'Cyclisme'}
+    'Wandern':             {'de': '=', 'en': 'Hiking', 'fr': 'Randonnée'}
+    'Gehen':               {'de': '=', 'en': 'Walking', 'fr': 'Marche'}
+    'Schwimmen':           {'de': '=', 'en': 'Swimming', 'fr': 'Natation'}
+    'Wassersport':         {'de': '=', 'en': 'Water sports', 'fr': 'Sports nautiques'}
+    'Sonstige Aktivitäten': {'de': '=', 'en': 'Other activities', 'fr': 'Autres activités'}
+    'Kennzahl':            {'de': '=', 'en': 'Metric', 'fr': 'Mesure'}
+    'Summe':               {'de': '=', 'en': 'Total', 'fr': 'Total'}
+    'Durchschnitt':        {'de': '=', 'en': 'Average', 'fr': 'Moyenne'}
+    'Höhengewinn':         {'de': '=', 'en': 'Elevation gain', 'fr': 'Dénivelé positif'}
+    'Bewegungsdauer':      {'de': '=', 'en': 'Moving duration', 'fr': 'Durée en mouvement'}
+    'Durchschnittspuls':   {'de': '=', 'en': 'Average heart rate', 'fr': 'Fréquence cardiaque moyenne'}
+    'Der Durchschnittspuls ist ein Mittelwert pro Aktivität; eine Summe ist nicht sinnvoll.': {'de': '=', 'en': 'Average heart rate is averaged per activity; a total is not meaningful.', 'fr': "La fréquence cardiaque moyenne est calculée par activité ; un total n'a pas de sens."}
+    'Ein Strich bedeutet, dass kein Wert verfügbar ist.': {'de': '=', 'en': 'A dash means no value is available.', 'fr': "Un tiret indique qu'aucune valeur n'est disponible."}
+    'T':                   {'de': '=', 'en': 'd', 'fr': 'j'}
+    'Std.':                {'de': '=', 'en': 'h', 'fr': 'h'}
+    'Min.':                {'de': '=', 'en': 'min', 'fr': 'min'}
+    'Sek.':                {'de': '=', 'en': 's', 'fr': 's'}
+    'Plugin-API':          {'de': '=', 'en': '=', 'fr': 'API du plugin'}
+    'Diese Funktionen fragen Garmin direkt ab und ändern keine Items. PLUGIN_CONFIG im Beispiel ist der Name des Plugin-Abschnitts in der Konfiguration.': {'de': '=', 'en': 'These functions query Garmin directly and do not change items. In the example, PLUGIN_CONFIG is the name of the plugin section in the configuration.', 'fr': "Ces fonctions interrogent directement Garmin et ne modifient pas les éléments. Dans l'exemple, PLUGIN_CONFIG est le nom de la section du plugin dans la configuration."}
+    'Rohdaten':            {'de': '=', 'en': 'Raw Data', 'fr': 'Données brutes'}
+    'E-Mail':              {'de': '=', 'en': 'Email', 'fr': 'Adresse e-mail'}
+    'Passwort':            {'de': '=', 'en': 'Password', 'fr': 'Mot de passe'}
+    'Daten vom':           {'de': '=', 'en': 'Data from', 'fr': 'Données du'}
+    'Kilokalorien':        {'de': '=', 'en': 'Kilocalories', 'fr': 'Kilocalories'}
+    'Aktivkilokalorien':   {'de': '=', 'en': 'Active Kilocalories', 'fr': 'Kilocalories actives'}
+    'Schritte':            {'de': '=', 'en': 'Steps', 'fr': 'Pas'}
+    'Gesamtdistanz':       {'de': '=', 'en': 'Total Distance', 'fr': 'Distance totale'}
+    'Hochaktive Zeit':     {'de': '=', 'en': 'Highly Active Time', 'fr': "Durée d'activité intense"}
+    'Aktivzeit':           {'de': '=', 'en': 'Active Time', 'fr': "Durée d'activité"}
+    'Sitzzeit':            {'de': '=', 'en': 'Sedentary Time', 'fr': 'Durée de sédentarité'}
+    'Schlafdauer':         {'de': '=', 'en': 'Sleeping Time', 'fr': 'Durée de sommeil'}
+    'Stresslevel':         {'de': 'Durschn. Stresslevel', 'en': 'Avg. Stress Level', 'fr': 'Niveau de stress moyen'}
+    'Heart Rate Chart':    {'de': '=', 'en': '=', 'fr': 'Graphique de la fréquence cardiaque'}
+    'Uhrzeit':             {'de': '=', 'en': 'Time', 'fr': 'Heure'}
+    'Puls':                {'de': '=', 'en': 'Heart Rate', 'fr': 'Fréquence cardiaque'}
+    'Aktivitäten':         {'de': '=', 'en': 'Activities', 'fr': 'Activités'}
+    'Aktivitätsübersicht': {'de': '=', 'en': 'Activity Overview', 'fr': 'Aperçu des activités'}
+    'Anzahl':              {'de': '=', 'en': 'Count', 'fr': 'Nombre'}
+    'Aktivität':           {'de': '=', 'en': 'Activity', 'fr': 'Activité'}
+    'Beginn':              {'de': '=', 'en': 'Start', 'fr': 'Début'}
+    'Dauer':               {'de': '=', 'en': 'Duration', 'fr': 'Durée'}
+    'Distanz':             {'de': '=', 'en': 'Distance', 'fr': 'Distance'}
+    'Kalorien':            {'de': '=', 'en': 'Calories', 'fr': 'Calories'}
+    'Moderate Aktivzeit':  {'de': '=', 'en': 'Moderate Active Time', 'fr': "Durée d'activité modérée"}
+    'Ruhepuls':            {'de': '=', 'en': 'Resting Heart Rate', 'fr': 'Fréquence cardiaque au repos'}
+    'Niedrigster Puls':    {'de': '=', 'en': 'Lowest Heart Rate', 'fr': 'Fréquence cardiaque minimale'}
+    'Höchster Puls':       {'de': '=', 'en': 'Highest Heart Rate', 'fr': 'Fréquence cardiaque maximale'}
+    'bpm':                 {'de': '=', 'en': '=', 'fr': 'bpm'}
+    'Daten werden geladen': {'de': '=', 'en': 'Loading data', 'fr': 'Chargement des données'}
+    'Daten konnten nicht geladen werden': {'de': '=', 'en': 'Could not load data', 'fr': 'Impossible de charger les données'}
+    'Items':               {'de': '=', 'en': '=', 'fr': 'Éléments'}
+    'Item':                {'de': '=', 'en': '=', 'fr': 'Élément'}
+    'Typ':                 {'de': '=', 'en': 'Type', 'fr': 'Type'}
+    'Aktivitätszeiten':    {'de': '=', 'en': 'Activity times', 'fr': "Durées d'activité"}
+    'Energieverbrauch':    {'de': '=', 'en': 'Energy expenditure', 'fr': 'Dépense énergétique'}
+    'Aktivitätsvergleich': {'de': '=', 'en': 'Activity comparison', 'fr': 'Comparaison des activités'}
+    'Schritte im Tagesverlauf': {'de': '=', 'en': 'Steps throughout the day', 'fr': 'Pas au cours de la journée'}
+    'Stress im Tagesverlauf': {'de': '=', 'en': 'Stress throughout the day', 'fr': 'Stress au cours de la journée'}
+    'Body Battery':        {'de': '=', 'en': '=', 'fr': '='}
+    'Übrige Kilokalorien': {'de': '=', 'en': 'Remaining kilocalories', 'fr': 'Kilocalories restantes'}
+    'Stunden':             {'de': '=', 'en': 'Hours', 'fr': 'Heures'}
+    'Minuten':             {'de': '=', 'en': 'Minutes', 'fr': 'Minutes'}
+    'Keine Daten verfügbar': {'de': '=', 'en': 'No data available', 'fr': 'Aucune donnée disponible'}
+    'Garmin-Wert':         {'de': '=', 'en': 'Garmin value', 'fr': 'Valeur Garmin'}
+    'Wert':                {'de': '=', 'en': 'Value', 'fr': 'Valeur'}
+    'Letztes Update':      {'de': '=', 'en': 'Last update', 'fr': 'Dernière mise à jour'}
+    'Items aktualisieren': {'de': '=', 'en': 'Refresh items', 'fr': 'Actualiser les éléments'}
+    'Die Item-Werte sind unabhängig vom ausgewählten Datum.': {'de': '=', 'en': 'Item values are independent of the selected date.', 'fr': 'Les valeurs des éléments sont indépendantes de la date sélectionnée.'}
+    'Item-Werte konnten nicht geladen werden': {'de': '=', 'en': 'Could not load item values', 'fr': 'Impossible de charger les valeurs des éléments'}
+    'Keine Garmin-Items konfiguriert': {'de': '=', 'en': 'No Garmin items configured', 'fr': "Aucun élément Garmin n'est configuré"}

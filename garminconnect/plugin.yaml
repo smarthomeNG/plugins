@@ -12,8 +12,9 @@ plugin:
     documentation: 'http://smarthomeng.de/user/plugins_doc/config/garminconnect.html'   # url of documentation (wiki) page
     support: 'https://knx-user-forum.de/forum/supportforen/smarthome-py/1451496-support-thread-f%C3%BCr-das-garminconnect-plugin'
 
-    version: 1.2.2                 # Plugin version
+    version: 2.0.0                 # Plugin version
     sh_minversion: '1.6'             # minimum shNG version to use this plugin
+    py_minversion: '3.12'
 #    sh_maxversion:                # maximum shNG version to use this plugin (leave empty if latest)
     multi_instance: False          # plugin supports multi instance
     restartable: unknown
@@ -39,12 +40,259 @@ parameters:
         description:
             de: 'Flag, ob Garmin Connect in China genutzt wird.'
             en: 'Flag, if Garmin Connect in China is being used.'
+    cycle:
+        type: int
+        default: 1800
+        description:
+            de: 'Intervall in Sekunden zwischen zwei Abfragen der Garmin-Daten.'
+            en: 'Interval in seconds between requests for Garmin data.'
 
-item_attributes: NONE
-    # Definition of item attributes defined by this plugin
+item_attributes:
+    garmin:
+        type: str
+        valid_list:
+            - activities
+            - total_kilocalories
+            - active_kilocalories
+            - total_steps
+            - total_distance_meters
+            - highly_active_seconds
+            - active_seconds
+            - moderately_active_seconds
+            - sedentary_seconds
+            - sleeping_seconds
+            - average_stress_level
+            - resting_heart_rate
+            - min_heart_rate
+            - max_heart_rate
+            - lifetime_distance_meters
+            - lifetime_kilocalories
+            - lifetime_steps
+            - lifetime_active_days
+            - lifetime_activity_distance_sum
+            - lifetime_activity_distance_avg
+            - lifetime_activity_duration_sum
+            - lifetime_activity_duration_avg
+            - lifetime_activity_calories_sum
+            - lifetime_activity_calories_avg
+            - lifetime_activity_elevationGain_sum
+            - lifetime_activity_elevationGain_avg
+            - lifetime_activity_movingDuration_sum
+            - lifetime_activity_movingDuration_avg
+            - lifetime_activity_avgHr_avg
+            - lifetime_activity_cycling_count
+            - lifetime_activity_running_count
+            - lifetime_activity_hiking_count
+            - lifetime_activity_walking_count
+            - lifetime_activity_swimming_count
+            - lifetime_activity_water_sports_count
+        valid_list_description:
+            de:
+                - 'Alle Garmin-Aktivitäten des aktuellen Tages sowie deren Summen als Dictionary.'
+                - 'Gesamter Energieverbrauch des Tages in Kilokalorien.'
+                - 'Aktiv verbrauchte Energie des Tages in Kilokalorien.'
+                - 'Gesamtzahl der Schritte des Tages.'
+                - 'Zurückgelegte Gesamtstrecke des Tages in Metern.'
+                - 'Zeit in Sekunden mit hoher Aktivität.'
+                - 'Gesamte aktive Zeit in Sekunden.'
+                - 'Zeit in Sekunden mit moderater Aktivität.'
+                - 'Zeit in Sekunden mit sitzender Aktivität.'
+                - 'Schlafdauer in Sekunden.'
+                - 'Durchschnittlicher Stresslevel des Tages.'
+                - 'Ruhepuls des Tages in Schlägen pro Minute.'
+                - 'Niedrigster Herzfrequenzwert des Tages in Schlägen pro Minute.'
+                - 'Höchster Herzfrequenzwert des Tages in Schlägen pro Minute.'
+                - 'Gesamtstrecke seit Beginn der Garmin-Aufzeichnung in Metern.'
+                - 'Gesamter Energieverbrauch laut Garmin-Gesamtwerten in Kilokalorien.'
+                - 'Gesamtzahl der Schritte laut Garmin-Gesamtwerten.'
+                - 'Anzahl der aktiven Tage laut Garmin-Gesamtwerten.'
+                - 'Gesamtdistanz aller Aktivitäten in Metern.'
+                - 'Durchschnittliche Aktivitätsdistanz in Metern.'
+                - 'Gesamtdauer aller Aktivitäten in Sekunden.'
+                - 'Durchschnittliche Aktivitätsdauer in Sekunden.'
+                - 'Gesamter Kalorienverbrauch aller Aktivitäten.'
+                - 'Durchschnittlicher Kalorienverbrauch pro Aktivität.'
+                - 'Gesamter Höhengewinn aller Aktivitäten in Metern.'
+                - 'Durchschnittlicher Höhengewinn pro Aktivität in Metern.'
+                - 'Gesamte Bewegungsdauer aller Aktivitäten in Sekunden.'
+                - 'Durchschnittliche Bewegungsdauer pro Aktivität in Sekunden.'
+                - 'Durchschnitt der mittleren Aktivitätspulswerte in bpm.'
+                - 'Gesamtzahl der Radfahraktivitäten.'
+                - 'Gesamtzahl der Laufaktivitäten.'
+                - 'Gesamtzahl der Wanderaktivitäten.'
+                - 'Gesamtzahl der Gehaktivitäten.'
+                - 'Gesamtzahl der Schwimmaktivitäten.'
+                - 'Gesamtzahl der Wassersportaktivitäten.'
+            en:
+                - 'All Garmin activities for the current day and their summed totals as a dictionary.'
+                - 'Total energy expenditure for the day in kilocalories.'
+                - 'Active energy expenditure for the day in kilocalories.'
+                - 'Total number of steps for the day.'
+                - 'Total distance covered for the day in metres.'
+                - 'Time spent with high activity in seconds.'
+                - 'Total active time in seconds.'
+                - 'Time spent with moderate activity in seconds.'
+                - 'Time spent sedentary in seconds.'
+                - 'Sleep duration in seconds.'
+                - 'Average stress level for the day.'
+                - 'Resting heart rate for the day in beats per minute.'
+                - 'Lowest heart rate for the day in beats per minute.'
+                - 'Highest heart rate for the day in beats per minute.'
+                - 'Lifetime distance according to Garmin in metres.'
+                - 'Lifetime energy expenditure according to Garmin in kilocalories.'
+                - 'Lifetime steps according to Garmin.'
+                - 'Lifetime active days according to Garmin.'
+                - 'Total activity distance in metres.'
+                - 'Average activity distance in metres.'
+                - 'Total activity duration in seconds.'
+                - 'Average activity duration in seconds.'
+                - 'Total activity calories.'
+                - 'Average activity calories.'
+                - 'Total activity elevation gain in metres.'
+                - 'Average activity elevation gain in metres.'
+                - 'Total moving duration in seconds.'
+                - 'Average moving duration in seconds.'
+                - 'Average of activity mean heart rates in bpm.'
+                - 'Lifetime number of cycling activities.'
+                - 'Lifetime number of running activities.'
+                - 'Lifetime number of hiking activities.'
+                - 'Lifetime number of walking activities.'
+                - 'Lifetime number of swimming activities.'
+                - 'Lifetime number of water sports activities.'
+        description:
+            de: 'Tages- oder Gesamtwert, der dem Item zugewiesen wird.'
+            en: 'Daily or lifetime value to assign to the item.'
 
-item_structs: NONE
-  # Definition of item-structure templates for this plugin
+item_structs:
+    daily:
+        name: 'Tägliche Garmin-Statistiken'
+        activities:
+            name: 'Aktivitäten'
+            type: dict
+            garmin: activities
+        total_kilocalories:
+            name: 'Gesamtenergie'
+            type: num
+            garmin: total_kilocalories
+        active_kilocalories:
+            name: 'Aktivenergie'
+            type: num
+            garmin: active_kilocalories
+        total_steps:
+            name: 'Schritte'
+            type: num
+            garmin: total_steps
+        total_distance_meters:
+            name: 'Gesamtstrecke'
+            type: num
+            garmin: total_distance_meters
+        highly_active_seconds:
+            name: 'Hochaktive Zeit'
+            type: num
+            garmin: highly_active_seconds
+        active_seconds:
+            name: 'Aktivzeit'
+            type: num
+            garmin: active_seconds
+        moderately_active_seconds:
+            name: 'Moderate Aktivzeit'
+            type: num
+            garmin: moderately_active_seconds
+        sedentary_seconds:
+            name: 'Sitzzeit'
+            type: num
+            garmin: sedentary_seconds
+        sleeping_seconds:
+            name: 'Schlafdauer'
+            type: num
+            garmin: sleeping_seconds
+        average_stress_level:
+            name: 'Durchschnittliches Stresslevel'
+            type: num
+            garmin: average_stress_level
+        resting_heart_rate:
+            name: 'Ruhepuls'
+            type: num
+            garmin: resting_heart_rate
+        min_heart_rate:
+            name: 'Niedrigster Puls'
+            type: num
+            garmin: min_heart_rate
+        max_heart_rate:
+            name: 'Höchster Puls'
+            type: num
+            garmin: max_heart_rate
+    lifetime:
+        name: 'Garmin-Gesamtwerte'
+        distance_meters:
+            name: 'Gesamtstrecke'
+            type: num
+            garmin: lifetime_distance_meters
+        kilocalories:
+            name: 'Gesamtenergie'
+            type: num
+            garmin: lifetime_kilocalories
+        steps:
+            name: 'Gesamtschritte'
+            type: num
+            garmin: lifetime_steps
+        active_days:
+            name: 'Aktive Tage'
+            type: num
+            garmin: lifetime_active_days
+    lifetime_activities:
+        name: 'Gesamtwerte der Aktivitäten'
+        distance_sum:
+            type: num
+            garmin: lifetime_activity_distance_sum
+        distance_avg:
+            type: num
+            garmin: lifetime_activity_distance_avg
+        duration_sum:
+            type: num
+            garmin: lifetime_activity_duration_sum
+        duration_avg:
+            type: num
+            garmin: lifetime_activity_duration_avg
+        calories_sum:
+            type: num
+            garmin: lifetime_activity_calories_sum
+        calories_avg:
+            type: num
+            garmin: lifetime_activity_calories_avg
+        elevation_gain_sum:
+            type: num
+            garmin: lifetime_activity_elevationGain_sum
+        elevation_gain_avg:
+            type: num
+            garmin: lifetime_activity_elevationGain_avg
+        moving_duration_sum:
+            type: num
+            garmin: lifetime_activity_movingDuration_sum
+        moving_duration_avg:
+            type: num
+            garmin: lifetime_activity_movingDuration_avg
+        heart_rate_avg:
+            type: num
+            garmin: lifetime_activity_avgHr_avg
+        cycling_count:
+            type: num
+            garmin: lifetime_activity_cycling_count
+        running_count:
+            type: num
+            garmin: lifetime_activity_running_count
+        hiking_count:
+            type: num
+            garmin: lifetime_activity_hiking_count
+        walking_count:
+            type: num
+            garmin: lifetime_activity_walking_count
+        swimming_count:
+            type: num
+            garmin: lifetime_activity_swimming_count
+        water_sports_count:
+            type: num
+            garmin: lifetime_activity_water_sports_count
 
 logic_parameters: NONE
     # Definition of logic parameters defined by this plugin
@@ -52,28 +300,47 @@ logic_parameters: NONE
 plugin_functions:
     # Definition of function interface of the plugin
 
+    get_activities:
+        type: dict
+        description:
+            de: 'Liefert ein Dictionary mit date, activities (Einzelaktivitäten) und totals (Anzahl, Distanz in Metern, Kalorien, Dauer in Sekunden und Schritte). Bei einem Abfragefehler: None.'
+            en: 'Returns a dictionary with date, activities (individual activities) and totals (count, distance in metres, calories, duration in seconds and steps). Returns None if the request fails.'
+            fr: "Renvoie un dictionnaire avec date, activities (activités individuelles) et totals (nombre, distance en mètres, calories, durée en secondes et pas). Renvoie None en cas d'échec de la requête."
+        parameters:
+            date_str:
+                type: str
+                mandatory: false
+                description:
+                    de: 'Optionales Datum, z. B. yyyy-mm-dd oder dd.mm.yyyy. Ohne Angabe wird der aktuelle Tag verwendet.'
+                    en: 'Optional date, e.g. yyyy-mm-dd or dd.mm.yyyy. Defaults to the current day.'
+                    fr: 'Date facultative, par exemple yyyy-mm-dd ou dd.mm.yyyy. Par défaut : le jour actuel.'
+
     get_stats:
         type: dict
         description:
-            de: "Gibt die Statistiken von Garmin Connect zu einem Datum zurück. Default, wenn Parameter nicht genutzt wird: now()"
-            en: "Returns statistics from Garmin Connect to a given date (Default, if parameter is left empty: now())."
+            de: 'Liefert die Garmin-Tagesstatistik als Dictionary, z. B. Schritte, Distanz und Kalorien. Bei Anmelde-, Verbindungs- oder Abfragebegrenzungsfehlern: None.'
+            en: 'Returns the Garmin daily statistics dictionary, e.g. steps, distance and calories. Returns None on authentication, connection or rate-limit errors.'
+            fr: "Renvoie le dictionnaire des statistiques Garmin du jour, par exemple les pas, la distance et les calories. Renvoie None en cas d'erreur d'authentification, de connexion ou de limitation des requêtes."
         parameters:
-            date:
+            date_str:
                 type: str
                 mandatory: False
                 description:
-                    de: "Zu prüfendes Datum als String in der Form \"yyyy-mm-ddd\", \"yy-mm-dd\", \"dd.mm.yyyy\" oder \"dd.mm.yy\". Default, wenn Parameter nicht genutzt wird: now()"
-                    en: "Date to check - in the form: \"yyyy-mm-ddd\", \"yy-mm-dd\", \"dd.mm.yyyy\" or \"dd.mm.yy\". (Default, if parameter is left empty: now())."
+                    de: 'Optionales Datum, z. B. yyyy-mm-dd oder dd.mm.yyyy. Ohne Angabe wird der aktuelle Tag verwendet.'
+                    en: 'Optional date, e.g. yyyy-mm-dd or dd.mm.yyyy. Defaults to the current day.'
+                    fr: 'Date facultative, par exemple yyyy-mm-dd ou dd.mm.yyyy. Par défaut : le jour actuel.'
 
     get_heart_rates:
         type: dict
         description:
-            de: "Gibt die Daten zum Puls an einem Datum zurück (aktuelles Datum, falls der Parameter leer gelassen wird)."
-            en: "Returns data about the heart rate to a given date (Default, if parameter is left empty: now())."
+            de: 'Liefert die Garmin-Pulsdaten des Tages als Dictionary. Bei Anmelde-, Verbindungs- oder Abfragebegrenzungsfehlern: None.'
+            en: 'Returns the Garmin heart-rate data dictionary for the day. Returns None on authentication, connection or rate-limit errors.'
+            fr: "Renvoie le dictionnaire des données de fréquence cardiaque Garmin du jour. Renvoie None en cas d'erreur d'authentification, de connexion ou de limitation des requêtes."
         parameters:
-            date:
+            date_str:
                 type: str
                 mandatory: False
                 description:
-                    de: "Zu prüfendes Datum als String in der Form \"yyyy-mm-ddd\", \"yy-mm-dd\", \"dd.mm.yyyy\" oder \"dd.mm.yy\". Default, wenn Parameter nicht genutzt wird: now()"
-                    en: "Date to check - in the form: \"yyyy-mm-ddd\", \"yy-mm-dd\", \"dd.mm.yyyy\" or \"dd.mm.yy\". (Default, if parameter is left empty: now())."
+                    de: 'Optionales Datum, z. B. yyyy-mm-dd oder dd.mm.yyyy. Ohne Angabe wird der aktuelle Tag verwendet.'
+                    en: 'Optional date, e.g. yyyy-mm-dd or dd.mm.yyyy. Defaults to the current day.'
+                    fr: 'Date facultative, par exemple yyyy-mm-dd ou dd.mm.yyyy. Par défaut : le jour actuel.'

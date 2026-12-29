@@ -1,1 +1,1 @@
-garminconnect>=0.3.22
+garminconnect>=0.3.22;python_version>='3.12'
