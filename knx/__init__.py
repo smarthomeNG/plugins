@@ -72,7 +72,7 @@ from .webif import WebInterface
 
 
 class KNX(SmartPlugin):
-    PLUGIN_VERSION = '2.0.1'
+    PLUGIN_VERSION = '2.0.2'
 
     # tags actually used by the plugin are shown here
     # can be used later for backend item editing purposes, to check valid item attributes
@@ -254,9 +254,14 @@ class KNX(SmartPlugin):
                 self.logger.debug(self.translate('groupwrite telegram for: {} - Value: {} sent.').format(ga, payload))
             self._send(pkt)
 
-    def _cacheread_request(self, ga):
-        """Build the knxd request reading ``ga`` from the group cache; None if ``ga`` cannot be encoded"""
-        pkt = bytearray([0, KNXD.CACHE_READ])
+    def _cacheread_request(self, ga, msg_type=KNXD.CACHE_READ):
+        """
+        Build the knxd request reading ``ga`` from the group cache; None if ``ga`` cannot be encoded
+
+        ``CACHE_READ`` makes knxd read ``ga`` from the bus if the cache has no value, ``CACHE_READ_NOWAIT``
+        only returns what the cache holds.
+        """
+        pkt = bytearray([0, msg_type])
         try:
             pkt.extend(self.encode(ga, 'ga'))
         except Exception:
@@ -284,13 +289,14 @@ class KNX(SmartPlugin):
             time.sleep(KNXD_CACHEREAD_DELAY)
 
     def _cacheread_on_own_connection(self, gas):
-        """Read the given group addresses from the knxd cache over a short-lived connection of their own"""
+        """Look up the given group addresses in the knxd cache over a short-lived connection, without bus reads"""
         if not self.alive:
             self.logger.info(
                 self.translate('not reading knxd cache for ga {} because plugin is not alive.').format(', '.join(gas))
             )
             return
-        requests = [pkt for pkt in map(self._cacheread_request, gas) if pkt is not None]
+        requests = [self._cacheread_request(ga, KNXD.CACHE_READ_NOWAIT) for ga in gas]
+        requests = [pkt for pkt in requests if pkt is not None]
         try:
             replies = CacheReadConnection(self.host, self.port, self.handle_knxd_message).read(
                 requests, KNXD_CACHEREAD_TIMEOUT, pause=KNXD_CACHEREAD_DELAY
@@ -334,7 +340,7 @@ class KNX(SmartPlugin):
         )
 
     def _cacheread_retry(self):
-        """Scheduler job: read unanswered cache group addresses again and plan the next round"""
+        """Scheduler job: look up unanswered cache group addresses again and plan the next round"""
         if not self.alive:
             return
         gas = self._cache_reads.take_retry()

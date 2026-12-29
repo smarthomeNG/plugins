@@ -218,8 +218,9 @@ Funktionsweise des Cache-Lesens
   Antwortet das Gerät später, wird die Antwort zwar im Cache gespeichert, die Cache-Anfrage des Plugins ist dann aber
   bereits mit einem leeren Ergebnis beantwortet.
 - Das Plugin wiederholt deshalb die Anfrage für alle Gruppenadressen ohne Wert nach 2, 5 und 15 Sekunden
-  (``KNXD_CACHEREAD_RETRY_DELAYS`` in ``globals.py``). Trifft während dieser Zeit ein Telegramm für die Gruppenadresse
-  ein, wird sie nicht mehr angefragt.
+  (``KNXD_CACHEREAD_RETRY_DELAYS`` in ``globals.py``). Diese Wiederholungen fragen nur den Cache ab und erzeugen keine
+  weiteren Lesetelegramme auf dem Bus. Trifft während dieser Zeit ein Telegramm für die Gruppenadresse ein, wird sie
+  nicht mehr angefragt.
 - Die Wiederholungen laufen über eine eigene, kurzlebige Verbindung zum knxd (Wartezeit auf die Antworten:
   ``KNXD_CACHEREAD_TIMEOUT``). Beobachtet wurde, dass der knxd auf der Verbindung des Gruppenmonitors nach einer
   Cache-Anfrage alle Gruppentelegramme ablehnt. Das Plugin sendet dort deshalb nur die Cache-Anfragen der Startphase.

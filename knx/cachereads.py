@@ -31,7 +31,7 @@ class CacheReadTracker:
 
     knxd answers a cache miss with an empty entry after a short timeout while the
     bus read it triggered may still complete afterwards and fill the cache, so
-    unanswered group addresses are read again in rounds spaced by ``retry_delays``.
+    unanswered group addresses are looked up again in rounds spaced by ``retry_delays``.
 
     All methods are safe to call from different threads.
 
