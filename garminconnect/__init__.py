@@ -227,18 +227,24 @@ class GarminConnect(SmartPlugin):
         ):
             return
         stats = self._get_lifetime_activity_stats(grouped=False)
-        if stats is not None and 'all' not in stats:
-            self.logger.warning('No Garmin lifetime activity statistics available for overall items')
-        if stats is not None and 'all' in stats:
-            overall = stats['all']
-            for field, (metric, operation) in self.ACTIVITY_FIELDS.items():
-                value = overall.get(metric, {}).get(operation)
-                if value is not None:
-                    for item in self._items.get(field, []):
-                        item(value, self.get_fullname())
+        self._update_lifetime_activity_totals(stats)
+        if any(field in self.ACTIVITY_COUNT_FIELDS for field in self._items):
+            self._update_lifetime_activity_counts(stats)
 
-        if not any(field in self.ACTIVITY_COUNT_FIELDS for field in self._items):
+    def _update_lifetime_activity_totals(self, stats: dict | None) -> None:
+        if stats is None:
             return
+        if 'all' not in stats:
+            self.logger.warning('No Garmin lifetime activity statistics available for overall items')
+            return
+        overall = stats['all']
+        for field, (metric, operation) in self.ACTIVITY_FIELDS.items():
+            value = overall.get(metric, {}).get(operation)
+            if value is not None:
+                for item in self._items.get(field, []):
+                    item(value, self.get_fullname())
+
+    def _update_lifetime_activity_counts(self, stats: dict | None) -> None:
         grouped = self._get_lifetime_activity_stats(grouped=True)
         if grouped is None:
             return
@@ -294,41 +300,46 @@ class GarminConnect(SmartPlugin):
         if not isinstance(entry, dict) or not isinstance(entry.get('stats'), dict):
             self.logger.error('Invalid Garmin lifetime activity statistics response')
             return None
+        return self._parse_lifetime_activity_groups(entry['stats'], grouped)
+
+    def _parse_lifetime_activity_groups(self, groups: dict, grouped: bool) -> dict | None:
         result = {}
-        for group, metrics in entry['stats'].items():
+        for group, metrics in groups.items():
             if not isinstance(group, str) or not isinstance(metrics, dict):
                 self.logger.warning('Invalid Garmin lifetime activity statistics group')
                 if grouped:
                     return None
                 continue
-            values = {}
-            for metric, scale in self.ACTIVITY_METRICS.items():
-                aggregate = metrics.get(metric)
-                if not isinstance(aggregate, dict):
-                    if aggregate is not None:
-                        self.logger.warning('Invalid Garmin activity aggregate: %s (%s)', metric, group)
-                    continue
-                valid = {}
-                for operation in ('sum', 'avg'):
-                    value = aggregate.get(operation)
-                    if (
-                        isinstance(value, (int, float))
-                        and not isinstance(value, bool)
-                        and math.isfinite(value)
-                        and value >= 0
-                    ):
-                        valid[operation] = value / scale
-                    elif value is not None:
-                        self.logger.warning('Invalid Garmin activity value: %s.%s (%s)', metric, operation, group)
-                count = aggregate.get('count')
-                if isinstance(count, int) and not isinstance(count, bool) and count >= 0:
-                    valid['count'] = count
-                elif count is not None:
-                    self.logger.warning('Invalid Garmin activity value: %s.count (%s)', metric, group)
-                if valid:
-                    values[metric] = valid
-            result[group] = values
+            result[group] = self._parse_lifetime_activity_metrics(metrics, group)
         return result
+
+    def _parse_lifetime_activity_metrics(self, metrics: dict, group: str) -> dict:
+        values = {}
+        for metric, scale in self.ACTIVITY_METRICS.items():
+            aggregate = metrics.get(metric)
+            if not isinstance(aggregate, dict):
+                if aggregate is not None:
+                    self.logger.warning('Invalid Garmin activity aggregate: %s (%s)', metric, group)
+                continue
+            valid = self._parse_lifetime_activity_aggregate(aggregate, metric, group, scale)
+            if valid:
+                values[metric] = valid
+        return values
+
+    def _parse_lifetime_activity_aggregate(self, aggregate: dict, metric: str, group: str, scale: int) -> dict:
+        valid = {}
+        for operation in ('sum', 'avg'):
+            value = aggregate.get(operation)
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0:
+                valid[operation] = value / scale
+            elif value is not None:
+                self.logger.warning('Invalid Garmin activity value: %s.%s (%s)', metric, operation, group)
+        count = aggregate.get('count')
+        if isinstance(count, int) and not isinstance(count, bool) and count >= 0:
+            valid['count'] = count
+        elif count is not None:
+            self.logger.warning('Invalid Garmin activity value: %s.count (%s)', metric, group)
+        return valid
 
     def login(self):
         """Return an authenticated Garmin client, or None if authentication fails."""

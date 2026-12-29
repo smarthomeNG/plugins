@@ -33,9 +33,10 @@
 {% set language = p.get_sh().get_defaultlanguage() %}
 {% set tab1title = _('Tagesüberblick') %}
 {% set tab2title = _('Aktivitäten') %}
-{% set tab3title = _('Items') %}
-{% set tab4title = _('Plugin-API') %}
-{% set tab5title = _('Rohdaten') %}
+{% set tab3title = _('Aktivitäten gesamt') %}
+{% set tab4title = _('Items') %}
+{% set tab5title = _('Plugin-API') %}
+{% set tab6title = _('Rohdaten') %}
 
 {% block headtable %}
 <output id="garmin-page-loading" hidden style="position: fixed; inset: 0; z-index: 2000; background: rgba(0, 0, 0, 0.3);">
@@ -80,7 +81,7 @@
                             <th scope="row" class="py-1 text-left" style="font-weight: bold;">{{ _('Schritte') }}</th><td class="py-1">{% if stats['totalSteps'] is not none %}{{ stats['totalSteps'] }}{% else %}-{% endif %}</td>
                         </tr>
                         <tr>
-                            <th scope="row" class="py-1 text-left" style="font-weight: bold;">{{ _('Gesamtdistanz') }}</th><td class="py-1">{% if stats['totalDistanceMeters'] is not none %}{{ stats['totalDistanceMeters'] }} {{ _('m') }}{% else %}-{% endif %}</td>
+                            <th scope="row" class="py-1 text-left" style="font-weight: bold;">{{ _('Gesamtdistanz') }}</th><td class="py-1">{% if stats['totalDistanceMeters'] is number and stats['totalDistanceMeters'] >= 0 %}{% set meters = stats['totalDistanceMeters'] | round | int %}{{ meters // 1000 }} km {{ meters % 1000 }} m{% else %}-{% endif %}</td>
                         </tr>
                         <tr>
                             <th scope="row" class="py-1 text-left" style="font-weight: bold;">{{ _('Hochaktive Zeit') }}</th><td class="py-1">{% if stats['highlyActiveSeconds'] is not none %}{{ p.shtime.seconds_to_displaystring(stats['highlyActiveSeconds']) }}{% else %}-{% endif %}</td>
@@ -140,14 +141,6 @@
         <div class="col-12 col-lg-3">
             <div class="garmin-datepicker"></div>
         </div>
-    </div>
-    <h5 class="mt-3">{{ _('Aktivitäten gesamt') }}</h5>
-    <output id="lifetime-activity-status" class="d-block mb-3"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> {{ _('Daten werden geladen') }}</output>
-    <div class="table-responsive">
-        <table class="table table-striped table-hover">
-            <thead><tr><th scope="col">{{ _('Aktivitätsart') }}</th><th scope="col">{{ _('Anzahl') }}</th><th scope="col">{{ _('Kennzahl') }}</th><th scope="col">{{ _('Summe') }}</th><th scope="col">{{ _('Durchschnitt') }}</th></tr></thead>
-            <tbody id="lifetime-activity-body"></tbody>
-        </table>
     </div>
     <div class="row mt-3">
         {% for id, title in [('activity-time', 'Aktivitätszeiten'), ('energy', 'Energieverbrauch'), ('activity-comparison', 'Aktivitätsvergleich'), ('steps', 'Schritte im Tagesverlauf'), ('stress', 'Stress im Tagesverlauf'), ('body_battery', 'Body Battery')] %}
@@ -238,6 +231,24 @@
     {% if selected_date %}detailsUrl.searchParams.set('date', {{ selected_date | tojson }});{% endif %}
     const loadError = {{ _('Daten konnten nicht geladen werden') | tojson }};
     const noData = {{ _('Keine Daten verfügbar') | tojson }};
+    const numberLocale = {{ language | tojson }};
+    function formatDistance(value) {
+        const meters = Math.round(value);
+        return Math.floor(meters / 1000).toLocaleString(numberLocale) + ' km ' + (meters % 1000) + ' m';
+    }
+    function formatDuration(value) {
+        let seconds = Math.round(value);
+        const parts = [];
+        for (const [size, label] of [
+            [86400, {{ _('T') | tojson }}], [3600, {{ _('Std.') | tojson }}],
+            [60, {{ _('Min.') | tojson }}], [1, {{ _('Sek.') | tojson }}]
+        ]) {
+            const amount = Math.floor(seconds / size);
+            if (amount) parts.push(amount.toLocaleString(numberLocale) + ' ' + label);
+            seconds %= size;
+        }
+        return parts.length ? parts.join(' ') : '0 ' + {{ _('Sek.') | tojson }};
+    }
     fetch(new URL('get_lifetime_totals', window.location.href), {credentials: 'same-origin'})
         .then(response => {
             if (!response.ok) throw new Error('HTTP ' + response.status);
@@ -253,7 +264,8 @@
             let available = false;
             for (const [key, id, unit] of fields) {
                 if (typeof totals[key] === 'number' && Number.isFinite(totals[key])) {
-                    document.getElementById(id).textContent = totals[key] + unit;
+                    document.getElementById(id).textContent = key === 'totalDistance'
+                        ? formatDistance(totals[key]) : totals[key] + unit;
                     available = true;
                 }
             }
@@ -279,15 +291,21 @@
         .then(groups => {
             const body = document.getElementById('lifetime-activity-body');
             for (const [group, metrics] of Object.entries(groups)) {
-                for (const [metric, values] of Object.entries(metrics)) {
+                const entries = Object.entries(metrics);
+                if (!Object.prototype.hasOwnProperty.call(metrics, 'avgHr')) entries.push(['avgHr', {}]);
+                for (const [metric, values] of entries) {
                     if (!Object.prototype.hasOwnProperty.call(activityMetrics, metric)) continue;
                     const row = body.insertRow();
                     const [label, unit] = activityMetrics[metric];
                     for (const [value, suffix] of [[group, ''], [metrics.duration?.count, ''], [label, ''], [metric === 'avgHr' ? null : values.sum, unit], [values.avg, unit]]) {
                         const cell = row.insertCell();
-                        cell.textContent = typeof value === 'number' && Number.isFinite(value)
-                            ? value.toLocaleString(undefined, {maximumFractionDigits: 2}) + (suffix ? ' ' + suffix : '')
-                            : (typeof value === 'string' ? value : '-');
+                        if (typeof value === 'number' && Number.isFinite(value)) {
+                            cell.textContent = suffix && metric === 'distance' ? formatDistance(value)
+                                : suffix && (metric === 'duration' || metric === 'movingDuration') ? formatDuration(value)
+                                : value.toLocaleString(numberLocale, {maximumFractionDigits: 2}) + (suffix ? ' ' + suffix : '');
+                        } else {
+                            cell.textContent = typeof value === 'string' ? value : '-';
+                        }
                     }
                 }
             }
@@ -438,8 +456,8 @@
     }
 
     refreshItems.addEventListener('click', loadItems);
-    document.querySelector('[data-bs-target="#bodytab_3"]').addEventListener('shown.bs.tab', loadItems);
-    if (document.getElementById('bodytab_3').classList.contains('active')) loadItems();
+    document.querySelector('[data-bs-target="#bodytab_4"]').addEventListener('shown.bs.tab', loadItems);
+    if (document.getElementById('bodytab_4').classList.contains('active')) loadItems();
     });
 </script>
 {% endblock %}
@@ -453,7 +471,22 @@
     </div>
 {% endblock %}
 
-{% block bodytab4 %}
+{% block bodytab3 %}
+    <div class="container-fluid pt-3">
+        <h5>{{ _('Aktivitäten gesamt') }}</h5>
+        <p>{{ _('Der Durchschnittspuls ist ein Mittelwert pro Aktivität; eine Summe ist nicht sinnvoll.') }}</p>
+        <p>{{ _('Ein Strich bedeutet, dass kein Wert verfügbar ist.') }}</p>
+        <output id="lifetime-activity-status" class="d-block mb-3"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> {{ _('Daten werden geladen') }}</output>
+        <div class="table-responsive">
+            <table class="table table-striped table-hover">
+                <thead><tr><th scope="col">{{ _('Aktivitätsart') }}</th><th scope="col">{{ _('Anzahl') }}</th><th scope="col">{{ _('Kennzahl') }}</th><th scope="col">{{ _('Summe') }}</th><th scope="col">{{ _('Durchschnitt') }}</th></tr></thead>
+                <tbody id="lifetime-activity-body"></tbody>
+            </table>
+        </div>
+    </div>
+{% endblock %}
+
+{% block bodytab5 %}
     <div class="container ml-1 pl-1 mr-1 pr-1 pt-3">
     {%  for function, dict in p.metadata.plugin_functions.items() %}
         <div class="card mb-2">
@@ -485,13 +518,13 @@
     </div>
 {% endblock %}
 
-{% block bodytab5 %}
+{% block bodytab6 %}
     <div class="container ml-1 pl-1 mr-1 pr-1 pt-3">
     {{ stats }}<hr><pre id="raw-heart-rates"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> {{ _('Daten werden geladen') }}</pre>
     </div>
 {% endblock %}
 
-{% block bodytab3 %}
+{% block bodytab4 %}
     <div class="container-fluid pt-3">
         <p>{{ _('Die Item-Werte sind unabhängig vom ausgewählten Datum.') }}</p>
         <button id="refresh-items" type="button" class="btn btn-shng btn-sm">{{ _('Items aktualisieren') }}</button>

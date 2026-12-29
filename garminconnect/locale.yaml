@@ -11,6 +11,12 @@ plugin_translations:
     'Höhengewinn':         {'de': '=', 'en': 'Elevation gain', 'fr': 'Dénivelé positif'}
     'Bewegungsdauer':      {'de': '=', 'en': 'Moving duration', 'fr': 'Durée en mouvement'}
     'Durchschnittspuls':   {'de': '=', 'en': 'Average heart rate', 'fr': 'Fréquence cardiaque moyenne'}
+    'Der Durchschnittspuls ist ein Mittelwert pro Aktivität; eine Summe ist nicht sinnvoll.': {'de': '=', 'en': 'Average heart rate is averaged per activity; a total is not meaningful.', 'fr': "La fréquence cardiaque moyenne est calculée par activité ; un total n'a pas de sens."}
+    'Ein Strich bedeutet, dass kein Wert verfügbar ist.': {'de': '=', 'en': 'A dash means no value is available.', 'fr': "Un tiret indique qu'aucune valeur n'est disponible."}
+    'T':                   {'de': '=', 'en': 'd', 'fr': 'j'}
+    'Std.':                {'de': '=', 'en': 'h', 'fr': 'h'}
+    'Min.':                {'de': '=', 'en': 'min', 'fr': 'min'}
+    'Sek.':                {'de': '=', 'en': 's', 'fr': 's'}
     'Plugin-API':          {'de': '=', 'en': '=', 'fr': 'API du plugin'}
     'Rohdaten':            {'de': '=', 'en': 'Raw Data', 'fr': 'Données brutes'}
     'E-Mail':              {'de': '=', 'en': 'Email', 'fr': 'Adresse e-mail'}

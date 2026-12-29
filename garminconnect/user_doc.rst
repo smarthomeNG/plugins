@@ -82,8 +82,10 @@ Diese Werte beziehen sich auf aufgezeichnete Aktivitäten und sind nicht mit
 den Garmin-Gesamtwerten für den gesamten Alltag gleichzusetzen. Bei fehlenden
 Messwerten bleiben die bisherigen Itemwerte erhalten. Mit ``database: init``
 können die einzelnen numerischen Items in der Datenbank gespeichert werden.
-Im Webinterface werden die Aktivitätswerte zusätzlich nach Aktivitätsart
-aufgeschlüsselt. Garmin bestimmt, welche Kennzahlen verfügbar sind.
+Im Webinterface werden die Aktivitätswerte auf der Seite ``Aktivitäten gesamt``
+zusätzlich nach Aktivitätsart aufgeschlüsselt. Garmin bestimmt, welche
+Kennzahlen verfügbar sind. Der Durchschnittspuls wird als Mittelwert der
+Aktivitätspulswerte angezeigt; eine Summe ist nicht sinnvoll.
 
 Das Struct enthält außerdem die Gesamtzahlen für Radfahren, Laufen, Wandern,
 Gehen und Schwimmen. Garmin gruppiert dabei die zugehörigen Unterarten; Wandern
@@ -107,7 +109,8 @@ Datumsauswahl im Tagesüberblick oder auf der Seite ``Aktivitäten`` können auc
 Daten anderer Tage angezeigt werden. Die Seite ``Aktivitäten`` zeigt die
 Einzelaktivitäten und deren Summen für das gewählte Datum. Zeitdauern werden
 auf Sekunden und Distanzen auf Meter gerundet dargestellt; die Distanz wird in
-Kilometern und Metern angezeigt. Die Datumsauswahl im Webinterface ändert keine
+Kilometern und Metern angezeigt. Auf der Seite ``Aktivitäten gesamt`` werden
+Dauern in Tagen, Stunden, Minuten und Sekunden dargestellt. Die Datumsauswahl im Webinterface ändert keine
 Items: diese enthalten weiterhin die Daten des aktuellen Tages beziehungsweise
 die Gesamtwerte. Die Gesamtwerte im Tagesüberblick werden unabhängig vom
 gewählten Datum geladen. Die Seite

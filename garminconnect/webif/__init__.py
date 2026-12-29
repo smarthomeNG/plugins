@@ -71,7 +71,7 @@ class WebInterface(SmartPluginWebIf):
             plugin_version=self.plugin.get_version(),
             interface=None,
             plugin_info=self.plugin.get_info(),
-            tabcount=5,
+            tabcount=6,
             now=self.plugin.shtime.now(),
             day=day,
             month=month,

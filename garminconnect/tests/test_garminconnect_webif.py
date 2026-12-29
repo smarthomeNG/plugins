@@ -77,9 +77,11 @@ def test_overview_renders_without_fetching_secondary_data():
     )
     base = (
         '{% block scripts %}{% endblock %}{% block styles %}{% endblock %}{% block headtable %}{% endblock %}'
-        '{{ tabcount }}|{{ tab1title }}|{{ tab2title }}|{{ tab3title }}|{{ tab4title }}|{{ tab5title }}'
-        '{% block bodytab1 %}{% endblock %}{% block bodytab2 %}{% endblock %}'
-        '{% block bodytab3 %}{% endblock %}{% block bodytab4 %}{% endblock %}{% block bodytab5 %}{% endblock %}'
+        '{{ tabcount }}|{{ tab1title }}|{{ tab2title }}|{{ tab3title }}|{{ tab4title }}|{{ tab5title }}|{{ tab6title }}'
+        '<section id="overview">{% block bodytab1 %}{% endblock %}</section>'
+        '{% block bodytab2 %}{% endblock %}'
+        '<section id="lifetime">{% block bodytab3 %}{% endblock %}</section>'
+        '{% block bodytab4 %}{% endblock %}{% block bodytab5 %}{% endblock %}{% block bodytab6 %}{% endblock %}'
     )
     env = Environment(
         loader=DictLoader(
@@ -97,7 +99,13 @@ def test_overview_renders_without_fetching_secondary_data():
     plugin.get_stats.assert_called_once_with('2026-12-28')
     plugin.get_heart_rates.assert_not_called()
     plugin.get_activities.assert_not_called()
-    assert '5|Tagesüberblick|Aktivitäten|Items|Plugin-API|Rohdaten' in html
+    assert '6|Tagesüberblick|Aktivitäten|Aktivitäten gesamt|Items|Plugin-API|Rohdaten' in html
+    overview = html.split('<section id="overview">', 1)[1].split('</section>', 1)[0]
+    lifetime = html.split('<section id="lifetime">', 1)[1].split('</section>', 1)[0]
+    assert '<tbody id="lifetime-activity-body">' not in overview
+    assert '<tbody id="lifetime-activity-body">' in lifetime
+    assert '0 km 20 m' in overview
+    assert 'data-bs-target="#bodytab_4"' in html
     assert '1380s' in html
     assert 'detailsUrl.searchParams.set' in html
     assert '2026-12-28' in html
