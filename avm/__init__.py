@@ -143,7 +143,7 @@ class AVM(SmartPlugin):
     Main class of the Plugin. Does all plugin specific stuff
     """
 
-    PLUGIN_VERSION = '2.3.1'
+    PLUGIN_VERSION = '2.4.0'
 
     # ToDo: FritzHome.handle_updated_item: implement 'saturation'
     # ToDo: FritzHome.handle_updated_item: implement 'unmapped_hue'
@@ -203,19 +203,22 @@ class AVM(SmartPlugin):
         else:
             self.logger.info('Connection to FritzDevice via TR064-Interface established.')
 
-        # init FritzHome
+        # init FritzBoxConnector and the interfaces using its session
+        self.connector = None
+        self.fritz_home = None
         if self._aha_http_interface:
+            connector = FritzBoxConnector(_host, ssl, _verify, _username, _passwort, self.logger)
             try:
-                self.fritz_home = FritzHome(_host, ssl, _verify, _username, _passwort, _log_entry_count, self)
-            except FritzAuthorizationError as e:
+                connector.login()
+            except (FritzAuthorizationError, FritzHttpTimeoutError, FritzHttpInterfaceError) as e:
                 self.logger.warning(
                     f'{e} occurred during establishing connection to FritzDevice via AHA-HTTP-Interface. Not connected.'
                 )
-                self.fritz_home = None
+                connector.close()
             else:
+                self.connector = connector
+                self.fritz_home = FritzHome(connector, _log_entry_count, self)
                 self.logger.info('Connection to FritzDevice via AHA-HTTP-Interface established.')
-        else:
-            self.fritz_home = None
 
         # init Call Monitor
         if self._call_monitor and self.fritz_device and self.fritz_device.connected:
@@ -300,13 +303,16 @@ class AVM(SmartPlugin):
 
         if self.fritz_home:
             self.scheduler_remove('poll_aha')
+            self.fritz_home = None
+
+        if self.connector:
             # device may be unreachable; this must not prevent the remaining cleanup
             try:
-                self.fritz_home.logout()
+                self.connector.logout()
             except Exception as e:
-                self.logger.warning(f'Error {e!r} occurred during logout from AHA-HTTP-Interface.')
-            self.fritz_home.close()
-            self.fritz_home = None
+                self.logger.warning(f'Error {e!r} occurred during logout from FritzDevice.')
+            self.connector.close()
+            self.connector = None
 
         if self.monitoring_service:
             self.monitoring_service.disconnect()
@@ -2553,13 +2559,155 @@ class FritzDevice:
             return mesh
 
 
+class FritzBoxConnector:
+    """
+    Login to the AVM device and management of the Session ID
+
+    Provides the HTTP session and the Session ID (SID) for all interfaces, which need a login via login_sid.lua.
+    """
+
+    LOGIN_ROUTE = '/login_sid.lua?version=2'
+    INVALID_SID = '0000000000000000'
+    TIMEOUT = 10
+
+    def __init__(self, host: str, ssl: bool, verify: bool, user: str, password: str, logger):
+        """
+        Init the Class FritzBoxConnector; no request is sent before calling login
+
+        :param host: hostname or ip address with or without protocol prefix
+        :param ssl: use https, if host has no protocol prefix
+        :param verify: verify certificate
+        :param user: username
+        :param password: password
+        :param logger: logger to be used
+        """
+        self.logger = logger
+        self.prefixed_host = self._get_prefixed_host(host, ssl)
+        self.verify = verify
+        self.user = user
+        self.password = password
+        self.session = requests.Session()
+        self.sid: Union[str, None] = None
+        self._login_lock = threading.Lock()
+
+    def login(self) -> str:
+        """
+        Login and get a new Session ID
+
+        Raises FritzAuthorizationError if the device refuses the login.
+        Raises FritzHttpTimeoutError or FritzHttpInterfaceError if the device is not reachable or the response is invalid.
+
+        :return: Session ID
+        """
+        with self._login_lock:
+            return self._login()
+
+    def renew_sid(self, expired_sid: Union[str, None]) -> str:
+        """
+        Get a new Session ID, if this has not already been done by another thread
+
+        :param expired_sid: Session ID, which was not accepted by the device
+        :return: Session ID
+        """
+        with self._login_lock:
+            if self.sid and self.sid != expired_sid:
+                return self.sid
+            return self._login()
+
+    def logout(self) -> None:
+        """Logout and invalidate the Session ID."""
+        with self._login_lock:
+            if not self.sid:
+                return
+            sid, self.sid = self.sid, None
+            response = self._get({'logout': '1', 'sid': sid})
+
+        if response.status_code == 200:
+            self.logger.info('Logout successful')
+        else:
+            self.logger.info(f'Logout NOT successful, status code {response.status_code}')
+
+    def close(self) -> None:
+        """Close the HTTP session."""
+        self.session.close()
+
+    def _login(self) -> str:
+        """Login without lock"""
+        self.logger.debug('Login called')
+        self.sid = None
+
+        sid, challenge, blocktime = self._login_request()
+
+        # device returns a valid Session ID, if no login is needed
+        if sid == self.INVALID_SID:
+            if not challenge:
+                raise FritzAuthorizationError('Login response did not contain a challenge.')
+
+            if blocktime > 0:
+                self.logger.info(f'Login is blocked by the device. Waiting for {blocktime} seconds...')
+                time.sleep(blocktime)
+
+            sid, _, _ = self._login_request({'username': self.user, 'response': self._get_response(challenge)})
+
+            if sid == self.INVALID_SID:
+                raise FritzAuthorizationError(f"Login failed for user '{self.user}'")
+
+        self.sid = sid
+        return sid
+
+    def _login_request(self, params: Union[dict, None] = None) -> Tuple[str, Union[str, None], int]:
+        """Send a login request and return Session ID, challenge and block time in seconds"""
+        response = self._get(params)
+        try:
+            dom = ElementTree.fromstring(response.text)
+        except ElementTree.ParseError as e:
+            raise FritzHttpInterfaceError(f'Login response is invalid, status code {response.status_code}: {e}')
+
+        sid = dom.findtext('SID')
+        if not sid:
+            raise FritzHttpInterfaceError('Login response did not contain a Session ID.')
+        return sid, dom.findtext('Challenge'), to_int(dom.findtext('BlockTime'))
+
+    def _get(self, params: Union[dict, None] = None):
+        """Send a request to the login route; errors do not contain the url, as it holds login data"""
+        url = f'{self.prefixed_host}{self.LOGIN_ROUTE}'
+        try:
+            return self.session.get(url, params=params, verify=self.verify, timeout=self.TIMEOUT)
+        except requests.exceptions.Timeout:
+            raise FritzHttpTimeoutError('Login request timed out.') from None
+        except requests.exceptions.RequestException as e:
+            raise FritzHttpInterfaceError(f'Login request failed: {type(e).__name__}') from None
+
+    def _get_response(self, challenge: str) -> str:
+        """Return the response to the challenge of the device"""
+        if challenge.startswith('2$'):
+            self.logger.debug('Login: PBKDF2 supported')
+            _, iterations_1, salt_1, iterations_2, salt_2 = challenge.split('$')
+            static_hash = hashlib.pbkdf2_hmac(
+                'sha256', self.password.encode(), bytes.fromhex(salt_1), int(iterations_1)
+            )
+            dynamic_hash = hashlib.pbkdf2_hmac('sha256', static_hash, bytes.fromhex(salt_2), int(iterations_2))
+            return f'{salt_2}${dynamic_hash.hex()}'
+
+        self.logger.debug('Login: Falling back to MD5')
+        md5_sum = hashlib.md5(f'{challenge}-{self.password}'.encode('utf_16_le'))
+        return f'{challenge}-{md5_sum.hexdigest()}'
+
+    @staticmethod
+    def _get_prefixed_host(host: str, ssl: bool) -> str:
+        """Add the protocol prefix to the host, if it has none"""
+        host = host.strip().rstrip('/')
+        if host.startswith(('https://', 'http://')):
+            return host
+        return f'https://{host}' if ssl else f'http://{host}'
+
+
 class FritzHome:
     """
     Fritzhome object to communicate with the device via AHA-HTTP Interface.
     """
 
     # Definition of AHA Routes
-    LOGIN_ROUTE = '/login_sid.lua?version=2'
     LOG_ROUTE = '/query.lua?mq_log=logger:status/log'
     LOG_SEPARATE_ROUTE = '/query.lua?mq_log=logger:status/log_separate'
     HOMEAUTO_ROUTE = '/webservices/homeautoswitch.lua'
@@ -2573,24 +2721,22 @@ class FritzHome:
     COLOR_TEMP_RANGE = {'min': 2700, 'max': 6500}
     HKR_TEMP_RANGE = {'min': 8, 'max': 28, 'discrete': {0: 253, 100: 254}}
 
-    def __init__(self, host, ssl, verify, user, password, log_entry_count, plugin_instance):
+    def __init__(self, connector: 'FritzBoxConnector', log_entry_count: int, plugin_instance):
         """
         Init the Class FritzHome
+
+        :param connector: logged in connector, which provides HTTP session and Session ID
+        :param log_entry_count: number of device log entries to be returned
+        :param plugin_instance: instance of the plugin
         """
         self._plugin_instance = plugin_instance
         self.logger = self._plugin_instance.logger
         self.debug_log = self._plugin_instance.debug_log
         self.logger.debug('Init Fritzhome')
-        self.ssl = ssl
-        self.prefixed_host = self._get_prefixed_host(host)
-        self.verify = verify
-        self.user = user
-        self.password = password
+        self.connector = connector
 
-        self._sid = None
         self._devices: Dict[str, FritzHome.FritzhomeDevice] = {}
         self._templates: Dict[str, FritzHome.FritzhomeTemplate] = {}
-        self._session = requests.Session()
         self._timeout = 10
         self.last_request = None
         self.log_entry_count = log_entry_count
@@ -2598,9 +2744,6 @@ class FritzHome:
         self.last_device_statistics_update = 0
         self.device_statistics_min_grid = 0
         self.initial_read_done = False
-
-        # Login to test, if login is possible and get first sid
-        self.login()
 
     # item-related methods
 
@@ -2804,9 +2947,9 @@ class FritzHome:
             Generator to provide the sid two times in case the first try failed.
             This can happen on an invalid or expired sid. In this case the sid is regenerated for the second try.
             """
-            yield self._sid
-            self.login()
-            yield self._sid
+            sid = self.connector.sid
+            yield sid
+            yield self.connector.renew_sid(sid)
 
         response = None
         request_error = None
@@ -2814,29 +2957,30 @@ class FritzHome:
             params['sid'] = sid
             response = None
 
-            with self._session as session:
-                try:
-                    response = session.get(url=url, params=params, verify=self.verify, timeout=self._timeout)
-                except requests.exceptions.Timeout:
-                    if self._timeout < 31:
-                        self._timeout += 5
-                        msg = f'HTTP request timed out. Timeout extended by 5s to {self._timeout}'
-                    else:
-                        msg = 'HTTP request timed out.'
-                    self.logger.info(msg)
-                    raise FritzHttpTimeoutError(msg)
-                except requests.exceptions.RequestException as e:
-                    request_error = e
-                    self.logger.warning(f'Exception occurred in session get: {e}')
-                    continue
+            try:
+                response = self.connector.session.get(
+                    url=url, params=params, verify=self.connector.verify, timeout=self._timeout
+                )
+            except requests.exceptions.Timeout:
+                if self._timeout < 31:
+                    self._timeout += 5
+                    msg = f'HTTP request timed out. Timeout extended by 5s to {self._timeout}'
                 else:
-                    if response.status_code == 200:
-                        content_type = response.headers.get('content-type')
-                        if not content_type:
-                            raise FritzHttpInterfaceError('HTTP response has no content-type header.')
-                        if 'json' in content_type:
-                            return content_type, response.json()
-                        return content_type, response.text
+                    msg = 'HTTP request timed out.'
+                self.logger.info(msg)
+                raise FritzHttpTimeoutError(msg)
+            except requests.exceptions.RequestException as e:
+                request_error = e
+                self.logger.warning(f'Exception occurred in session get: {e}')
+                continue
+            else:
+                if response.status_code == 200:
+                    content_type = response.headers.get('content-type')
+                    if not content_type:
+                        raise FritzHttpInterfaceError('HTTP response has no content-type header.')
+                    if 'json' in content_type:
+                        return content_type, response.json()
+                    return content_type, response.text
 
         if response is None:
             msg = f'HTTP request failed after SID retry: {request_error!r}'
@@ -2873,7 +3017,7 @@ class FritzHome:
         :return: returns transformed result if request was successful else None
 
         """
-        url = f'{self.prefixed_host}{self.HOMEAUTO_ROUTE}'
+        url = f'{self.connector.prefixed_host}{self.HOMEAUTO_ROUTE}'
 
         params = {'switchcmd': cmd, 'ain': ain}
         if param:
@@ -2905,122 +3049,6 @@ class FritzHome:
                 return to_float(content)
             else:
                 return content
-
-    def login(self) -> None:
-        """Login and get a valid session ID."""
-
-        def login_request(username=None):
-            """Send a login request with parameters."""
-
-            url = f'{self.prefixed_host}{self.LOGIN_ROUTE}'
-
-            params = {}
-            if username:
-                params['username'] = username
-            if challenge_hash:
-                params['response'] = challenge_hash
-
-            with self._session.get(url, params=params, verify=self.verify) as response:
-                dom = ElementTree.fromstring(response.text)
-
-            return dom.findtext('SID'), dom.findtext('Challenge'), to_int(dom.findtext('BlockTime'))
-
-        def get_pbkdf2_hash(challenge: str):
-            """Returns the vendor-recommended pbkdf2 challenge hash."""
-            _, iterations_1, salt_1, iterations_2, salt_2 = challenge.split('$')
-            static_hash = hashlib.pbkdf2_hmac(
-                'sha256', self.password.encode(), bytes.fromhex(salt_1), int(iterations_1)
-            )
-            dynamic_hash = hashlib.pbkdf2_hmac('sha256', static_hash, bytes.fromhex(salt_2), int(iterations_2))
-            return f'{salt_2}${dynamic_hash.hex()}'
-
-        def get_md5_hash(challenge: str) -> str:
-            """Returns the legathy md5 challenge hash."""
-            md5_sum = hashlib.md5(f'{challenge}-{self.password}'.encode('utf_16_le'))
-            return f'{challenge}-{md5_sum.hexdigest()}'
-
-        self.logger.debug('AHA login called')
-
-        challenge_hash = None
-        sid, challenge, blocktime = login_request()
-
-        if blocktime > 0:
-            self.logger.debug(f'Waiting for {blocktime} seconds...')
-            time.sleep(blocktime)
-
-        if sid == '0000000000000000':
-            if not challenge:
-                raise FritzAuthorizationError('AHA login response did not contain a challenge.')
-
-            if challenge.startswith('2$'):
-                self.logger.debug('AHA Login: PBKDF2 supported')
-                challenge_hash = get_pbkdf2_hash(challenge)
-            else:
-                self.logger.debug('AHA Login: Falling back to MD5')
-                challenge_hash = get_md5_hash(challenge)
-
-            sid2, challenge, blocktime = login_request(username=self.user)
-
-            if sid2 == '0000000000000000':
-                self.logger.warning(f"Login failed for user '{self.user}'")
-                raise FritzAuthorizationError(f"Error 'AHA Login failed for user '{self.user}''")
-
-            self._sid = sid2
-
-    def logout(self) -> None:
-        """Logout."""
-
-        self.logger.debug('AHA logout called')
-
-        url = f'{self.prefixed_host}{self.LOGIN_ROUTE}'
-        params = {'logout': '1', 'sid': self._sid}
-
-        with self._session.get(url, params=params, verify=self.verify, timeout=self._timeout) as response:
-            if response.status_code == 200:
-                self.logger.info('AHA logout successful')
-            else:
-                self.logger.info('AHA logout NOT successful')
-
-        self._sid = None
-
-    def close(self) -> None:
-        """Close the HTTP session."""
-        self._session.close()
-
-    def check_sid(self) -> bool:
-        """
-        Check if known Session ID is still valid
-        """
-        self.logger.debug('check_sid called')
-
-        url = f'{self.prefixed_host}{self.LOGIN_ROUTE}'
-        params = {'sid': self._sid}
-
-        with self._session.get(url, params=params, verify=self.verify) as response:
-            sid = ElementTree.fromstring(response.text).findtext('SID')
-
-        if sid == '0000000000000000':
-            self.logger.warning('Session ID is invalid. Try to generate new one.')
-            return False
-        else:
-            self.logger.info('Session ID is still valid.')
-            return True
-
-    def _get_prefixed_host(self, host):
-        """
-        Choose the correct protocol prefix for the host.
-
-        Supports three input formats:
-        - https://<host>(requests use strict certificate validation by default)
-        - http://<host> (unencrypted)
-        - <host> (unencrypted)
-        """
-        if not host.startswith('https://') and not host.startswith('http://'):
-            if self.ssl:
-                host = f'https://{host}'
-            else:
-                host = f'http://{host}'
-        return host
 
     # device-related methods
 
@@ -3834,7 +3862,7 @@ class FritzHome:
         :return: Array of Device Log Entries (text, type, category, timestamp, date, time) if response, else None
         """
 
-        url = f'{self.prefixed_host}{self.LOG_ROUTE}'
+        url = f'{self.connector.prefixed_host}{self.LOG_ROUTE}'
 
         # get data
         try:
@@ -3869,7 +3897,7 @@ class FritzHome:
         :return: list of device logs list (datetime, log, type, category) if response, else None
         """
 
-        url = f'{self.prefixed_host}{self.LOG_SEPARATE_ROUTE}'
+        url = f'{self.connector.prefixed_host}{self.LOG_SEPARATE_ROUTE}'
 
         # get data
         try:

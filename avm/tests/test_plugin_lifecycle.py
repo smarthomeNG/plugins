@@ -9,7 +9,7 @@ from unittest import mock
 
 import requests
 
-from plugins.avm import AVM, FritzDevice, FritzHome
+from plugins.avm import AVM, FritzBoxConnector, FritzDevice, FritzHome
 
 
 class Item:
@@ -42,6 +42,7 @@ def create_plugin():
     plugin.alive = True
     plugin.fritz_device = None
     plugin.fritz_home = None
+    plugin.connector = None
     plugin.monitoring_service = None
     plugin._cycle = 60
     plugin._read_after_write_timers = {}
@@ -297,27 +298,25 @@ class TestStop(unittest.TestCase):
     def test_failing_logout_does_not_prevent_cleanup(self):
         plugin = create_plugin()
         device = create_device(plugin)
-        home = object.__new__(FritzHome)
-        home.logger = plugin.logger
-        home.prefixed_host = 'http://fritz.box'
-        home.verify = False
-        home._sid = '1234567890abcdef'
-        home._timeout = 10
-        home._session = mock.Mock()
-        home._session.get.side_effect = requests.exceptions.ConnectionError('offline')
+        connector = FritzBoxConnector('fritz.box', False, False, 'user', 'password', plugin.logger)
+        connector.sid = '1234567890abcdef'
+        session = connector.session = mock.Mock()
+        session.get.side_effect = requests.exceptions.ConnectionError('offline')
         monitor = mock.Mock()
-        plugin.fritz_home = home
+        plugin.connector = connector
+        plugin.fritz_home = FritzHome(connector, 0, plugin)
         plugin.monitoring_service = monitor
 
         with self.assertLogs(plugin.logger, 'WARNING'):
             plugin.stop()
 
-        self.assertEqual(home._session.get.call_args.kwargs['timeout'], 10)
+        self.assertEqual(session.get.call_args.kwargs['timeout'], 10)
         device._session.close.assert_called_once_with()
-        home._session.close.assert_called_once_with()
+        session.close.assert_called_once_with()
         monitor.disconnect.assert_called_once_with()
         self.assertIsNone(plugin.fritz_device)
         self.assertIsNone(plugin.fritz_home)
+        self.assertIsNone(plugin.connector)
         self.assertIsNone(plugin.monitoring_service)
         plugin.stop()
 

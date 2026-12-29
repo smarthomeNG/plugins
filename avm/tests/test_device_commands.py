@@ -5,7 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from plugins.avm import FritzDevice, FritzHome
+from plugins.avm import FritzBoxConnector, FritzDevice, FritzHome
 
 
 class TestTr064Commands(unittest.TestCase):
@@ -149,18 +149,17 @@ class TestAhaRequests(unittest.TestCase):
     def setUp(self):
         self.home = object.__new__(FritzHome)
         self.home.logger = logging.getLogger(__name__)
-        self.home.verify = False
-        self.home._sid = '1234567890abcdef'
+        self.home.connector = FritzBoxConnector('fritz.box', False, False, 'user', 'password', self.home.logger)
+        self.home.connector.sid = '1234567890abcdef'
         self.home._timeout = 10
         self.home.get_state = lambda ain: True
 
     def test_request_passes_timeout(self):
         session = mock.MagicMock()
-        session.__enter__.return_value = session
         session.get.return_value = SimpleNamespace(
             status_code=200, headers={'content-type': 'text/plain; charset=utf-8'}, text='1'
         )
-        self.home._session = session
+        self.home.connector.session = session
 
         self.home._request('http://fritz.box', {})
 
