@@ -2400,7 +2400,8 @@ class FritzBoxConnector:
         host = host.strip().rstrip('/')
         if host.startswith(('https://', 'http://')):
             return host
-        return f'https://{host}' if ssl else f'http://{host}'
+        # unencrypted only, if the user sets the plugin parameter ssl to False
+        return f'https://{host}' if ssl else f'http://{host}'  # NOSONAR (S5332)
 
 
 class FritzHome:
@@ -3087,10 +3088,10 @@ class FritzHome:
 
         :param seconds: duration in seconds; True is equal to 12 hours
         """
-        if not isinstance(seconds, int):
-            return None
         if seconds is True:
             seconds = 43200
+        elif not isinstance(seconds, int):
+            return None
         return int(time.time() + seconds) if seconds > 0 else 0
 
     def set_window_open(self, ain, seconds):
@@ -4234,9 +4235,9 @@ class FritzHome:
             nextchange_element = hkr_element.find('nextchange')
             if nextchange_element is not None:
                 self.next_change_time = get_optional_node_value_as_int(nextchange_element, 'endperiod')
-                temperature = get_temp_from_node(nextchange_element, 'tchange')
                 # 255 is used for an unknown temperature
-                self.next_change_temperature = None if temperature == 127.5 else temperature
+                unknown = get_optional_node_value_as_int(nextchange_element, 'tchange') == 255
+                self.next_change_temperature = None if unknown else get_temp_from_node(nextchange_element, 'tchange')
 
         # Deprecated: not used by the plugin anymore, will be removed in a future version
         def get_temperature(self):
