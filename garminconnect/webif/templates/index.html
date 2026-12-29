@@ -361,6 +361,13 @@
             options: {
                 responsive: true, maintainAspectRatio: false,
                 legend: {display: type === 'doughnut'},
+                tooltips: type === 'bar' ? {callbacks: {
+                    label: (tooltipItem, chartData) => {
+                        const dataset = chartData.datasets[tooltipItem.datasetIndex];
+                        const value = dataset.data[tooltipItem.index];
+                        return dataset.label + ': ' + value.toLocaleString(numberLocale, {maximumFractionDigits: 2});
+                    }
+                }} : {},
                 scales: type === 'doughnut' ? {} : {yAxes: [{ticks: {beginAtZero: true}, scaleLabel: {display: true, labelString: unit}}]}
             }
         });

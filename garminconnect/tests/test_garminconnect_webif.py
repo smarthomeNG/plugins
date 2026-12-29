@@ -1,5 +1,7 @@
 import json
 import logging
+import shutil
+import subprocess
 from datetime import datetime, timezone
 from inspect import signature
 from threading import RLock
@@ -152,6 +154,42 @@ def test_overview_renders_without_fetching_secondary_data():
     plugin.get_stats.return_value = None
     html = webif.index(day='28', month='12', year='2026')
     assert '<th scope="row" class="py-1"><span class="sr-only">Keine Daten verfügbar</span></th>' in html
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='Node.js not installed')
+@pytest.mark.parametrize(
+    ('locale', 'expected'),
+    [
+        ('de', ['Minuten: 36,85', 'Minuten: 0', 'Minuten: 1.234,57']),
+        ('en', ['Minuten: 36.85', 'Minuten: 0', 'Minuten: 1,234.57']),
+    ],
+)
+def test_bar_chart_tooltips_round_without_changing_data(locale, expected):
+    source = (TEMPLATES / 'index.html').read_text(encoding='utf-8')
+    render_chart = (
+        'function renderChart('
+        + source.split('    function renderChart(', 1)[1].split('    const activitySeconds =', 1)[0]
+    )
+    script = (
+        f'const numberLocale = {json.dumps(locale)}; const noData = "No data";'
+        'const charts = []; const document = {getElementById: () => ({getContext: () => ({})})};'
+        'class Chart { constructor(context, config) { charts.push(config); } }'
+        + render_chart
+        + """
+        renderChart('activity', 'bar', ['a', 'b', 'c'], [36.84951578776042, 0, 1234.56789], 'Minuten');
+        renderChart('stress', 'line', ['a'], [17.23456789], 'Stress');
+        const chart = charts[0];
+        const labels = chart.data.datasets[0].data.map((_, index) =>
+            chart.options.tooltips.callbacks.label({datasetIndex: 0, index}, chart.data));
+        console.log(JSON.stringify({labels, values: chart.data.datasets[0].data, line: charts[1].options.tooltips}));
+        """
+    )
+    result = subprocess.run(['node', '-e', script], capture_output=True, encoding='utf-8', check=True)
+    parsed = json.loads(result.stdout)
+
+    assert parsed['labels'] == expected
+    assert parsed['values'] == [36.84951578776042, 0, 1234.56789]
+    assert parsed['line'] == {}
 
 
 def test_details_use_selected_date_and_escape_activity_names():
