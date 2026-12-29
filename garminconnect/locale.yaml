@@ -10,7 +10,7 @@ plugin_translations:
     'Item fehlt in der Datenbank': {'de': '=', 'en': 'Item missing from database', 'fr': 'Élément absent de la base de données'}
     'Mehrere Schnappschüsse in der letzten Sekunde': {'de': '=', 'en': 'Multiple snapshots in the final second', 'fr': 'Plusieurs instantanés dans la dernière seconde'}
     'Neuester oder noch offener Schnappschuss': {'de': '=', 'en': 'Latest or still-open snapshot', 'fr': 'Instantané le plus récent ou encore ouvert'}
-    'Abgeschlossener Vorgänger oder späterer Eintrag fehlt': {'de': '=', 'en': 'Completed predecessor or later entry missing', 'fr': 'Entrée précédente terminée ou entrée suivante manquante'}
+    'Einfügen nicht möglich: Ein abgeschlossener früherer und ein späterer gespeicherter Datenbankeintrag werden benötigt.': {'de': '=', 'en': 'Cannot insert: A completed earlier database entry and a later stored entry are required.', 'fr': 'Ajout impossible : une entrée précédente terminée et une entrée ultérieure enregistrée sont nécessaires.'}
     'Gespeicherter Tag konnte nicht aktualisiert werden': {'de': '=', 'en': 'Could not update stored day', 'fr': "Impossible d'actualiser le jour enregistré"}
     # Translations for the plugin specially for the web interface
     'Tagesüberblick':      {'de': '=', 'en': 'Daily Overview', 'fr': 'Aperçu quotidien'}

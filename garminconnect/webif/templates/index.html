@@ -138,7 +138,7 @@
         {% for id, title in [('activity-time', 'Aktivitätszeiten'), ('energy', 'Energieverbrauch'), ('activity-comparison', 'Aktivitätsvergleich'), ('steps', 'Schritte im Tagesverlauf'), ('stress', 'Stress im Tagesverlauf'), ('body_battery', 'Body Battery')] %}
         <div class="col-12 col-xl-4 col-md-6 mb-3" style="min-width: 0;">
             <h5>{{ _(title) }}</h5>
-            <p id="{{ id }}-status" role="status"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> {{ _('Daten werden geladen') }}</p>
+            <output id="{{ id }}-status" class="d-block mb-3"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> {{ _('Daten werden geladen') }}</output>
             <div style="position: relative; height: 240px;"><canvas id="{{ id }}-chart"></canvas></div>
         </div>
         {% endfor %}
@@ -241,7 +241,7 @@
                     'missing-item': {{ _('Item fehlt in der Datenbank') | tojson }},
                     'multiple-snapshots': {{ _('Mehrere Schnappschüsse in der letzten Sekunde') | tojson }},
                     'open-snapshot': {{ _('Neuester oder noch offener Schnappschuss') | tojson }},
-                    'missing-neighbours': {{ _('Abgeschlossener Vorgänger oder späterer Eintrag fehlt') | tojson }}
+                    'missing-neighbours': {{ _('Einfügen nicht möglich: Ein abgeschlossener früherer und ein späterer gespeicherter Datenbankeintrag werden benötigt.') | tojson }}
                 };
                 status.textContent = data.results.map(result =>
                     result.item + ': ' + labels[result.status] +
