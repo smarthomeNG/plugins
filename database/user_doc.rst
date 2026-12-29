@@ -211,6 +211,10 @@ Item Attribute :redsup:`neu`
     Version vor 2.0.4 nach UTC verdichtete Einträge können sich einmalig um wenige Stunden mit dem ersten nach
     Ortszeit verdichteten überschneiden.
 
+    Der aktuelle Wert eines Items zählt bei ``sum`` und ``countall`` in jedem verdichteten Intervall mit, in dem er
+    gilt, also mehrfach, wenn er länger als ``database_maxage`` unverändert ist. Bei ``first`` ist er dann auch der
+    erste Wert der folgenden Intervalle.
+
 Beide Attribute haben bewusst **keinen** Standardwert direkt am Item-Attribut, damit die
 Plugin-Parameter ``default_maxage_action``/``default_maxage_interval`` als Fallback greifen können,
 wenn ein Item nur ``database_maxage`` setzt, aber keine eigene Aktion/Intervall konfiguriert.

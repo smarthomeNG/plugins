@@ -9,7 +9,7 @@ from unittest import mock
 
 from lib.db import DatabaseSetupError
 from plugins.database import Database
-from plugins.database.constants import BufferEntry
+from plugins.database.constants import QUALITY_INVALID, QUALITY_VALID, BufferEntry
 from plugins.database.tests.base import TestDatabaseBase
 
 
@@ -350,6 +350,18 @@ class TestDatabaseBasic(TestDatabaseBase):
         plugin.delete_orphan_now('main.num')
         self.assertIsNone(plugin.readItem(id))
         self.assertEqual(0, plugin.readLogCount(id))
+
+    def test_markLog_still_accepts_with_commit(self):
+        plugin = self.plugin()
+        id = self.create_item(plugin, 'main.num')
+        plugin.insertLog(id, time=0, duration=3600, val=10, it='num')
+        for with_commit in (True, False):
+            plugin.markLogInvalid(id, time=0, with_commit=with_commit)
+            plugin._db.rollback()
+            self.assertEqual(QUALITY_INVALID, plugin.readLog(id, time=0)[0][7])
+            plugin.markLogValid(id, time=0, with_commit=with_commit)
+            plugin._db.rollback()
+            self.assertEqual(QUALITY_VALID, plugin.readLog(id, time=0)[0][7])
 
     def test_markLogInvalid_raises_a_failure(self):
         plugin = self.plugin()

@@ -1767,7 +1767,7 @@ class Database(SmartPlugin):
 
         return True
 
-    def markLogInvalid(self, id, time=None, changed=None, cur=NO_CURSOR):
+    def markLogInvalid(self, id, time=None, changed=None, cur=NO_CURSOR, with_commit=True):
         """
         Reversibly flag a database log record as invalid, preserving its value
 
@@ -1781,11 +1781,13 @@ class Database(SmartPlugin):
         :param time: Restrict flagging to given time (optional)
         :param changed: Restrict flagging to given change time (optional)
         :param cur: A database cursor object if available (optional)
+        :param with_commit: Deprecated, without effect: the change is committed on its own without *cur*,
+            and left to the caller's transaction with it
         :return:
         """
         self._log_store.set_quality(id, QUALITY_INVALID, time=time, changed=changed, cur=cur)
 
-    def markLogValid(self, id, time=None, changed=None, cur=NO_CURSOR):
+    def markLogValid(self, id, time=None, changed=None, cur=NO_CURSOR, with_commit=True):
         """
         Undo markLogInvalid(): restore a database log record's val_quality to valid
 
@@ -1795,6 +1797,8 @@ class Database(SmartPlugin):
         :param time: Restrict restoring to given time (optional)
         :param changed: Restrict restoring to given change time (optional)
         :param cur: A database cursor object if available (optional)
+        :param with_commit: Deprecated, without effect: the change is committed on its own without *cur*,
+            and left to the caller's transaction with it
         :return:
         """
         self._log_store.set_quality(id, QUALITY_VALID, time=time, changed=changed, cur=cur)
