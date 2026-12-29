@@ -4649,6 +4649,7 @@ class FritzHomeRest(FritzHome):
         self._units: Dict[str, dict] = {}  # units of the last overview by ain
         self._rest_values: Dict[str, dict] = {}  # values of the last overview by ain and avm_data_type
         self._ains_requested_by_aha: set = set()
+        self._aha_current = False  # the values of the AHA-HTTP Interface have been read by the last update
         self._next_rest_try = 0.0
         self._rest_statistics: Dict[str, dict] = {}  # series by ain and avm_data_type
         self._next_statistics_request: Dict[str, int] = {}  # timestamp by ain
@@ -4678,7 +4679,11 @@ class FritzHomeRest(FritzHome):
             or avm_data_type in self.AHA_NOT_READABLE
         ):
             return value
-        return super()._get_item_value(ain, avm_data_type)
+        # the devices keep the values of former responses, which must not be written again as current ones; the
+        # statistics are read by own requests
+        if self._aha_current or avm_data_type in AHA_STATS_ATTRIBUTES:
+            return super()._get_item_value(ain, avm_data_type)
+        return None
 
     def _get_commands(self, value) -> dict:
         return super()._get_commands(value) | {
@@ -4878,9 +4883,11 @@ class FritzHomeRest(FritzHome):
         """
         Updating devices respective dictionary using the REST API and, if needed, the AHA-HTTP Interface
         """
+        self._aha_current = False
         overview = self._get_overview()
         if overview is None:
-            return super().update_devices() if self.aha_enabled else False
+            self._aha_current = self.aha_enabled and super().update_devices()
+            return self._aha_current
 
         devices = {device['UID']: device for device in overview.get('devices') or [] if device.get('UID')}
         # groups are represented by a unit, but have no device
@@ -4910,6 +4917,7 @@ class FritzHomeRest(FritzHome):
 
         if self._is_aha_needed(values) and super().update_devices():
             self._ains_requested_by_aha = set(values)
+            self._aha_current = True
 
         for ain, unit_values in values.items():
             device = self._devices.get(ain)

@@ -1,5 +1,6 @@
 """Groups, unknown values, event times, blinds, templates and triggers of the AHA-HTTP Interface."""
 
+import copy
 import logging
 import unittest
 from types import SimpleNamespace
@@ -261,6 +262,23 @@ class TestRestWithoutReadableItems(unittest.TestCase):
                 home.cyclic_item_update(read_all=True)
                 self.assertIsNot(command(home), False)
                 self.assertIn(home._rest_request.call_args.args[0], ('POST', 'PUT'))
+
+
+class TestValuesMissingInLaterResponses(unittest.TestCase):
+    def test_former_value_is_not_written_again(self):
+        second = copy.deepcopy(OVERVIEW)
+        for unit in second['units']:
+            if unit['ain'] == SOCKET:
+                unit['interfaces']['multimeterInterface']['state'] = 'unknown'
+        # with REST+AHA the request of the AHA-HTTP Interface fails in the second cycle
+        for smarthome in ('REST', 'REST+AHA'):
+            with self.subTest(smarthome=smarthome):
+                item = Item('power', SOCKET)
+                home = create_rest_home([item], smarthome, OVERVIEW, second)
+                home.cyclic_item_update(read_all=True)
+                home.aha_request.side_effect, home.aha_request.return_value = None, None
+                home.cyclic_item_update(read_all=True)
+                self.assertEqual(len(item.writes), 1)
 
 
 if __name__ == '__main__':
