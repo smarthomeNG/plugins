@@ -7,7 +7,7 @@ garminconnect
 Das Plugin ruft Tagesstatistiken, Pulswerte und Aktivitäten aus Garmin Connect
 ab. Für den Zugriff werden ein Garmin-Connect-Konto und eine Internetverbindung
 benötigt. Das Python-Paket ``garminconnect`` ist in den Plugin-Anforderungen
-aufgeführt.
+aufgeführt. Das Plugin benötigt mindestens Python 3.12.
 
 Konfiguration
 =============
