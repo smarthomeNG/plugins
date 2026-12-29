@@ -55,8 +55,8 @@
                     <td>{{ activity.get('activityName') or (activity.get('activityType') or {}).get('typeKey') or '-' }}</td>
                     {% set start = activity.get('startTimeLocal') %}
                     <td>{% if start %}{{ start[8:10] }}.{{ start[5:7] }}.{{ start[:4] }}{{ start[10:] | replace('T', ' ', 1) }}{% else %}-{% endif %}</td>
-                    <td>{% if activity.get('duration') is not none %}{{ duration(activity.get('duration')) }}{% else %}-{% endif %}</td>
-                    <td>{% if activity.get('distance') is not none %}{{ distance(activity.get('distance')) }}{% else %}-{% endif %}</td>
+                    <td>{% if activity.get('duration') is number %}{{ duration(activity.get('duration')) }}{% else %}-{% endif %}</td>
+                    <td>{% if activity.get('distance') is number %}{{ distance(activity.get('distance')) }}{% else %}-{% endif %}</td>
                     <td>{% if activity.get('calories') is not none %}{{ calories(activity.get('calories')) }}{% else %}-{% endif %}</td>
                     <td>{% if activity.get('steps') is not none %}{{ activity.get('steps') }}{% else %}-{% endif %}</td>
                 </tr>
