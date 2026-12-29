@@ -1727,10 +1727,9 @@ class FritzDevice:
                 result_entry = {}
                 progress = True
                 if len(filter_incoming) > 0:
-                    call_type_element = calllist_entry.find('Type')
-                    call_type = call_type_element.text
-                    if call_type == '1' or call_type == '2':
-                        called_number = calllist_entry.find('CalledNumber').text
+                    call_type = calllist_entry.findtext('Type')
+                    if call_type in ('1', '2', '9', '10'):  # incoming
+                        called_number = calllist_entry.findtext('CalledNumber') or ''
                         if filter_incoming not in called_number:
                             progress = False
 
@@ -5352,9 +5351,13 @@ class Callmonitor:
         self._call_monitor_incoming_filter = call_monitor_incoming_filter
         self._callback = callback
         self._listen_active = False
-        # ID of the current call and event to stop the counter of its duration, both by direction
-        self._call_ids: Dict[str, Union[str, None]] = {'incoming': None, 'outgoing': None}
-        self._stop_events: Dict[str, threading.Event] = {}
+        # direction of the current calls and start of the connected ones, both by ID of the call
+        self._calls: Dict[str, str] = {}
+        self._connected: Dict[str, float] = {}
+        # IDs of the current calls, which do not pass the filter
+        self._ignored_calls: set = set()
+        # event to stop the counter of the duration and its thread by direction
+        self._counters: Dict[str, tuple] = {}
         self.conn = None
         self._listen_thread = None
         self._stop_listening = threading.Event()
@@ -5456,10 +5459,10 @@ class Callmonitor:
             self._listen_active = True
             self.logger.info('CallMonitor connection restored')
 
-            # the end of the current calls may have been missed, so handle them as ended
-            for call_id in list(self._call_ids.values()):
-                if call_id is not None:
-                    self._parse_line(f';DISCONNECT;{call_id};0;')
+            # the end of the current calls may have been missed, so handle them as ended; their duration is unknown
+            for call_id in list(self._calls):
+                self._parse_line(f';DISCONNECT;{call_id};;')
+            self._ignored_calls.clear()
             return True
         return False
 
@@ -5484,8 +5487,14 @@ class Callmonitor:
         for direction in ('incoming', 'outgoing'):
             self._set_items({f'is_call_{direction}': False, f'call_event_{direction}': 'disconnect'})
 
+        try:
+            calllist = self._plugin_instance.get_calllist() or []
+        except Exception as e:
+            self.logger.warning(f'MonitoringService: call list not available: {type(e).__name__}: {e}')
+            return
+
         # the list starts with the latest call
-        calls = [call for call in self._plugin_instance.get_calllist() or [] if call['Type'] in self.CALL_TYPES]
+        calls = [call for call in calllist if call.get('Type') in self.CALL_TYPES]
         if calls:
             self._set_items({'call_direction': self.CALL_TYPES[calls[0]['Type']]})
 
@@ -5497,12 +5506,13 @@ class Callmonitor:
             number = call.get('Caller') or ''
             if direction == 'outgoing':  # own number with prefix, e.g. 'SIP: 1234'
                 number = ''.join(filter(str.isdigit, number))
-            hours, minutes = call['Duration'].split(':')
+            hours, minutes = (call.get('Duration') or '0:00').split(':')
+            called_number = call.get('CalledNumber' if direction == 'incoming' else 'Called') or ''
             self._set_items(
                 {
-                    f'last_caller_{direction}': call.get('Name') or call[partner] or 'Unbekannt',
+                    f'last_caller_{direction}': call.get('Name') or call.get(partner) or 'Unbekannt',
                     f'last_number_{direction}': number,
-                    f'last_called_number_{direction}': call['CalledNumber' if direction == 'incoming' else 'Called'],
+                    f'last_called_number_{direction}': called_number,
                     f'last_call_date_{direction}': f'{call["Date"]:%d.%m.%y %H:%M:%S}',
                     f'call_duration_{direction}': int(hours) * 3600 + int(minutes) * 60,
                 }
@@ -5550,28 +5560,37 @@ class Callmonitor:
                 if line:
                     self._parse_line(line.decode('utf-8', errors='replace'))
 
-    def _start_counter(self, direction: str):
+    def _start_counter(self, direction: str, start: float):
         """
         Start counter to measure duration of a call, if there is an item for it
+
+        :param start: time.monotonic() at the connect of the call
         """
         self._stop_counter(direction)  # stop potential running counter for parallel (older) call
         if not self._get_items(f'call_duration_{direction}'):
             return
 
-        stop = self._stop_events[direction] = threading.Event()
-        threading.Thread(
+        stop = threading.Event()
+        thread = threading.Thread(
             target=self._count_duration,
-            args=(direction, time.monotonic(), stop),
+            args=(direction, start, stop),
             name=f'MonitoringService_Duration_{direction}_{self._plugin_instance.get_instance_name()}',
-        ).start()
+        )
+        self._counters[direction] = (stop, thread)
+        thread.start()
         self.logger.debug(f'Counter {direction} - STARTED')
 
     def _stop_counter(self, direction: str):
         """
         Stop counter to measure duration of a call
         """
-        if direction in self._stop_events:
-            self._stop_events.pop(direction).set()
+        counter = self._counters.pop(direction, None)
+        if counter:
+            stop, thread = counter
+            stop.set()
+            # do not let the counter overwrite a value, which is set afterwards
+            if thread is not threading.current_thread() and thread.is_alive():
+                thread.join(1)
             self.logger.debug(f'Counter {direction} - STOPPED')
 
     def _count_duration(self, direction: str, start: float, stop: threading.Event):
@@ -5606,7 +5625,7 @@ class Callmonitor:
             elif lines[1] == 'CONNECT':
                 self._trigger('', '', lines[0], lines[2], lines[1], lines[3])
             elif lines[1] == 'DISCONNECT':
-                self._trigger('', '', '', lines[2], lines[1], '')
+                self._trigger('', '', '', lines[2], lines[1], '', lines[3])
         except Exception as e:
             self.logger.error(f'MonitoringService: {type(e).__name__} while handling Callmonitor response: {e}')
             self.logger.error(f'Callmonitor response: {lines}')
@@ -5619,7 +5638,7 @@ class Callmonitor:
             self.logger.warning(f'MonitoringService: phone book not available: {type(e).__name__}')
             return phone_number
 
-    def _trigger(self, call_from: str, call_to: str, dt: str, callid: str, event: str, branch: str):
+    def _trigger(self, call_from: str, call_to: str, dt: str, callid: str, event: str, branch: str, duration: str = ''):
         """
         Triggers the event: sets item values and looks up numbers in the phone book.
         """
@@ -5628,23 +5647,30 @@ class Callmonitor:
                 f'_trigger: Event={event}, Call from={call_from}, Call to={call_to}, Time={dt}, CallID={callid}, Branch={branch}'
             )
 
+        # the filter applies to all events of an incoming call, the following ones are known by the ID only
+        if event == 'RING' and self._call_monitor_incoming_filter not in call_to:
+            self._ignored_calls.add(callid)
+            return
+        if event in ('RING', 'CALL'):
+            self._ignored_calls.discard(callid)
+        elif callid in self._ignored_calls:
+            if event == 'DISCONNECT':
+                self._ignored_calls.discard(callid)
+            return
+
         self._set_items({'call_event': event.lower()})
 
         if event == 'RING':
             self._set_items({'call_direction': 'incoming'})
             self._set_trigger_items(call_from, call_to)
-            if self._call_monitor_incoming_filter in call_to:
-                self._handle_new_call('incoming', call_from, call_to, dt, callid, event)
+            self._handle_new_call('incoming', call_from, call_to, dt, callid, event)
 
         elif event == 'CALL':
             self._set_items({'call_direction': 'outgoing'})
             self._handle_new_call('outgoing', call_from, call_to, dt, callid, event)
 
-        else:
-            for direction in ('outgoing', 'incoming'):
-                if callid == self._call_ids[direction]:
-                    self._handle_current_call(direction, event)
-                    break
+        elif callid in self._calls:
+            self._handle_current_call(callid, event, duration)
 
     def _set_trigger_items(self, call_from: str, call_to: str):
         """Set the trigger items matching both numbers of an incoming call, reset the other ones"""
@@ -5656,11 +5682,14 @@ class Callmonitor:
 
     def _handle_new_call(self, direction: str, call_from: str, call_to: str, dt: str, callid: str, event: str):
         """Handle RING and CALL"""
-        self._call_ids[direction] = callid
+        self._calls[callid] = direction
+        self._connected.pop(callid, None)
         partner = call_from if direction == 'incoming' else call_to
+        # keep the duration of a connected call, which is still running
+        values = {} if self._get_connected_call(direction) else {f'call_duration_{direction}': 0}
         self._set_items(
             {
-                f'call_duration_{direction}': 0,
+                **values,
                 f'is_call_{direction}': True,
                 f'last_call_date_{direction}': dt,
                 f'call_event_{direction}': event.lower(),
@@ -5671,15 +5700,38 @@ class Callmonitor:
             }
         )
 
-    def _handle_current_call(self, direction: str, event: str):
-        """Handle CONNECT and DISCONNECT"""
+    def _get_connected_call(self, direction: str) -> Union[str, None]:
+        """Return the ID of the latest connected call of the direction, whose duration is shown"""
+        connected = [callid for callid in self._connected if self._calls.get(callid) == direction]
+        return max(connected, key=self._connected.__getitem__, default=None)
+
+    def _handle_current_call(self, callid: str, event: str, duration: str):
+        """Handle CONNECT and DISCONNECT of a current call"""
+        direction = self._calls[callid]
         if event == 'CONNECT':
-            self._start_counter(direction)
+            self._connected[callid] = time.monotonic()
+            self._start_counter(direction, self._connected[callid])
             self._set_items({f'call_event_{direction}': event.lower()})
-        elif event == 'DISCONNECT':
+            return
+
+        shown = self._get_connected_call(direction) == callid
+        del self._calls[callid]
+        self._connected.pop(callid, None)
+        remaining = self._get_connected_call(direction)
+        if shown:
             self._stop_counter(direction)
+            if remaining:
+                self._start_counter(direction, self._connected[remaining])
+            elif duration.isdigit():  # exact duration by the device
+                self._set_items({f'call_duration_{direction}': int(duration)})
+
+        # there can be another call of this direction, e.g. with call waiting
+        if remaining:
+            self._set_items({f'call_event_{direction}': 'connect'})
+        elif direction in self._calls.values():
+            self._set_items({f'call_event_{direction}': 'ring' if direction == 'incoming' else 'call'})
+        else:
             self._set_items({f'call_event_{direction}': event.lower(), f'is_call_{direction}': False})
-            self._call_ids[direction] = None
 
 
 class FritzHttpInterfaceError(Exception):

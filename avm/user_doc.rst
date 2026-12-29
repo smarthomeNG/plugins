@@ -165,6 +165,27 @@ aktualisiert. Ist das Item bereits beim Start von SmartHomeNG ``True``, bspw. du
 aufgebaut.
 
 
+Anrufmonitor
+------------
+
+- ``call_monitor_incoming_filter`` beschränkt die eingehenden Anrufe auf eigene Rufnummern, die den Filter enthalten.
+  Andere eingehende Anrufe ändern keine Items. Ausgehende Anrufe werden nicht gefiltert.
+- Kommt während eines Gesprächs ein weiterer Anruf (Anklopfen), bleibt ``is_call_incoming`` bzw. ``is_call_outgoing``
+  wahr, bis auch der letzte Anruf dieser Richtung beendet ist. Die Gesprächsdauer gehört zum zuletzt angenommenen Gespräch,
+  die ``last_...``-Items gehören zum zuletzt begonnenen Anruf.
+- Ein Item vom ``avm_data_type`` ``monitor_trigger`` wird gesetzt, wenn ein Anruf der Nummer ``avm_incoming_allowed``
+  auf der eigenen Nummer ``avm_target_number`` eingeht. Beide Nummern werden so angegeben, wie die FRITZ!Box sie meldet,
+  und **in Anführungszeichen**. Ohne diese liest SmartHomeNG eine Zahl, führende ``0`` und ``+`` gehen verloren.
+
+.. code-block:: yaml
+
+    tuerklingel:
+        type: bool
+        avm_data_type: monitor_trigger
+        avm_incoming_allowed: '0891234567'
+        avm_target_number: '987654'
+
+
 Smarthome Geräte
 ----------------
 

@@ -459,9 +459,9 @@
                     <td class="py-1">{{ item.property.type }}</td>
                     <td class="py-1">{{ item_config['avm_data_type'] }}</td>
                     <td class="py-1" id="{{ item_id }}_call_value">
-                        {% if item.property.value == True or item.property.value == False %}
+                        {% if item.property.type == 'bool' %}
                             {{ item.property.value|lower }}
-                        {% elif item.property.value|int != 0 %}
+                        {% elif item.property.type == 'num' %}
                             {{ item.property.value|int }}
                         {% else %}
                             {{ item.property.value }}

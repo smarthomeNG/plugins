@@ -39,8 +39,10 @@ class TestCallMonitorDurationCounter(unittest.TestCase):
         )
         monitor.logger = logging.getLogger(__name__)
         monitor.debug_log = False
-        monitor._call_ids = {'incoming': 'other', 'outgoing': 'other', direction: '1'}
-        monitor._stop_events = {}
+        monitor._calls = {'2': 'incoming', '3': 'outgoing', '1': direction}
+        monitor._connected = {}
+        monitor._ignored_calls = set()
+        monitor._counters = {}
         self.addCleanup(monitor._stop_counter, direction)
         return monitor
 
@@ -68,8 +70,8 @@ class TestCallMonitorDurationCounter(unittest.TestCase):
 
     def test_no_counter_without_item(self):
         monitor = self.create_monitor('incoming')
-        monitor._start_counter('outgoing')
-        self.assertEqual(monitor._stop_events, {})
+        monitor._start_counter('outgoing', time.monotonic())
+        self.assertEqual(monitor._counters, {})
 
     def test_connect_duration_is_independent_of_fritzbox_clock(self):
         for direction in ('incoming', 'outgoing'):

@@ -88,9 +88,9 @@ parameters:
         type: str
         default: ''
         description:
-            de: (optional) Filter, auf welche eigenen Rufnummern (oder Teile davon) der Callmonitor reagieren soll. Ist der Filter leer, werden alle eigenen Rufnummern überwacht. Wird ein Filterstring
-                bspw. "12234" angegeben, werden nur die eigenen Anschlussnummern, die "12234" enthalten, vom CallMonitor verarbeitet.
-            en: (optional) Filter, for which numbers (or part of the number) of own telephone connection the Callmonitor should react.
+            de: (optional) Filter, auf welche eigenen Rufnummern (oder Teile davon) der Callmonitor bei eingehenden Anrufen reagieren soll. Ist der Filter leer, werden alle eigenen Rufnummern überwacht.
+                Wird ein Filterstring bspw. "12234" angegeben, werden nur eingehende Anrufe auf eigene Anschlussnummern, die "12234" enthalten, vom CallMonitor verarbeitet. Ausgehende Anrufe werden nicht gefiltert.
+            en: (optional) Filter, for which own numbers (or part of them) the Callmonitor should react to incoming calls. Outgoing calls are not filtered.
 
     avm_smarthome:
         type: str
@@ -392,8 +392,8 @@ item_attributes:
             - 'Letzter angerufener Kontakt [ro, str]'
             - 'Zeitpunkt des letzten ausgehenden Anrufs [ro, str]'
             - 'Status des letzten ausgehenden Anrufs [ro, str]'
-            - 'Nummer des letzten ausgehenden Anrufes [ro, str]'
-            - 'Letzte verwendete Telefonnummer für ausgehenden Anruf [ro, str]'
+            - 'Eigene Nummer des letzten ausgehenden Anrufs [ro, str]'
+            - 'Angerufene Nummer des letzten ausgehenden Anrufs [ro, str]'
             - 'Dauer des eingehenden Anrufs [ro, num]'
             - 'Dauer des ausgehenden Anrufs [ro, num]'
             # tr064: tam
@@ -580,15 +580,15 @@ item_attributes:
         type: str
         mandatory: false
         description:
-            de: (optional) Definition der erlaubten eingehenden Rufnummer in Items vom avm_data_type `monitor_trigger`.
-            en: (optional) Definition of the allowed incoming number. Only in items of avm_data_type `monitor_trigger`.
+            de: (optional) Definition der erlaubten eingehenden Rufnummer in Items vom avm_data_type `monitor_trigger`. Die Nummer in Anführungszeichen setzen, sonst geht die führende 0 bzw. das + verloren.
+            en: (optional) Definition of the allowed incoming number. Only in items of avm_data_type `monitor_trigger`. Quote the number, otherwise a leading 0 or + is lost.
 
     avm_target_number:
         type: str
         mandatory: false
         description:
-            de: (optional) Definition der erlaubten angerufenen Rufnummer in Items vom avm_data_type `monitor_trigger`.
-            en: (optional) Definition of the allowed called number. Only in items of avm_data_type `monitor_trigger`.
+            de: (optional) Definition der erlaubten angerufenen Rufnummer in Items vom avm_data_type `monitor_trigger`. Die Nummer in Anführungszeichen setzen, sonst geht die führende 0 bzw. das + verloren.
+            en: (optional) Definition of the allowed called number. Only in items of avm_data_type `monitor_trigger`. Quote the number, otherwise a leading 0 or + is lost.
 
     avm_wlan_index:
         type: int
