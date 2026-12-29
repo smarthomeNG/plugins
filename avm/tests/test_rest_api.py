@@ -16,6 +16,7 @@ from plugins.avm import (
     SMARTHOME_REST_ATTRIBUTES,
     SMARTHOME_REST_ONLY_ATTRIBUTES,
     SMARTHOME_RW_ATTRIBUTES,
+    SMARTHOME_STATS_ATTRIBUTES,
     SMARTHOME_WO_ATTRIBUTES,
     FritzBoxConnector,
     FritzHome,
@@ -52,6 +53,7 @@ OVERVIEW = {
             'ain': SOCKET,
             'name': 'FSE200',
             'productName': 'FRITZ!Smart Energy 200',
+            'productCategory': 'socket',
             'manufacturer': 'AVM',
             'firmwareVersion': '04.27',
             'isConnected': True,
@@ -63,6 +65,7 @@ OVERVIEW = {
             'ain': THERMOSTAT,
             'name': 'Heizung',
             'productName': 'FRITZ!Smart Thermo 302',
+            'productCategory': 'thermostat',
             'manufacturer': 'AVM',
             'firmwareVersion': '05.16',
             'isConnected': True,
@@ -110,6 +113,11 @@ OVERVIEW = {
                     'isLockedDeviceApi': True,
                     'boost': {'enabled': False, 'endTime': 0},
                     'windowOpenMode': {'enabled': True, 'endTime': 1712614500},
+                    'temperatureRangeLock': {
+                        'isTemperatureLock': False,
+                        'minimum': {'celsius': 16, 'mode': 'temperature'},
+                        'maximum': {'celsius': 23, 'mode': 'temperature'},
+                    },
                 },
             },
             deviceUid=THERMOSTAT,
@@ -166,6 +174,8 @@ OVERVIEW = {
         }
     ],
     'triggers': [{'ain': TRIGGER, 'enabled': True, 'name': 'Heating on', 'UID': TRIGGER}],
+    'groups': [{'UID': GROUP, 'unitUid': GROUP, 'groupCategory': 'thermostat'}],
+    'globals': {'energyKeyFigures': {'electricityRate': 27.5, 'co2emmissions': 120}},
 }
 
 
@@ -345,10 +355,38 @@ class TestValues(RestTestCase):
         delivered = set().union(*self.home._rest_values.values())
         self.assertEqual(
             delivered & set(SMARTHOME_ATTRIBUTES),
-            # a template can be applied, but has no value
+            # a template can be applied, but has no value; statistics are not part of the overview
             {self.home._get_value_name(avm_data_type) for avm_data_type in SMARTHOME_REST_ATTRIBUTES}
-            - {'template_apply'},
+            - {'template_apply'}
+            - set(SMARTHOME_STATS_ATTRIBUTES),
         )
+
+    def test_temperature_range_lock_and_category(self):
+        self.assert_values(
+            THERMOSTAT,
+            temperature_lock=False,
+            temperature_lock_min=16.0,
+            temperature_lock_max=23.0,
+            product_category='thermostat',
+        )
+        self.assert_values(GROUP, product_category='thermostat')
+        self.assertIsNone(self.home._get_item_value(GROUP, 'temperature_lock'))
+
+    def test_temperature_range_lock_named_like_in_the_examples(self):
+        thermostat = self.get_unit(THERMOSTAT)['interfaces']['thermostatInterface']
+        thermostat['temperatureRangeLock'] = {'temperatureLockEnabled': True}
+        self.assert_values(THERMOSTAT, temperature_lock=True)
+        self.assertIsNone(self.home._get_item_value(THERMOSTAT, 'temperature_lock_min'))
+
+    def test_global_energy_key_figures_of_meters(self):
+        self.assert_values(SOCKET, electricity_rate=27.5, co2_emission=120)
+        self.assertIsNone(self.home._get_item_value(THERMOSTAT, 'electricity_rate'))
+        self.assertIsNone(self.home._get_item_value(THERMOSTAT, 'co2_emission'))
+
+    def test_energy_key_figures_of_the_meter_are_preferred(self):
+        meter = self.get_unit(SOCKET)['interfaces']['multimeterInterface']
+        meter['energyKeyFigures'] = {'electricityRate': 31, 'co2emmissions': 0}
+        self.assert_values(SOCKET, electricity_rate=31, co2_emission=0)
 
     def test_values_of_rest_api_only(self):
         for ain, expected in (
@@ -486,12 +524,12 @@ class TestAvailability(RestTestCase):
         self.assertTrue(self.home.rest_active)
 
     def test_values_of_rest_api_only_are_not_repeated_after_error(self):
-        self.items = [Item('current', SOCKET)]
+        self.items = [Item('outlet_state', SOCKET)]
         self.home.cyclic_item_update()
         self.items[0].config['next_update'] = 0
         self.home.connector.session.request.side_effect = requests.exceptions.ConnectionError
         self.home.cyclic_item_update()
-        self.assertEqual(self.items[0].writes, [0.12])
+        self.assertEqual(self.items[0].writes, ['valid'])
 
     def test_expired_sid_is_renewed_once(self):
         sids = []
@@ -596,7 +634,7 @@ class TestCommands(RestTestCase):
     def test_unknown_template_and_trigger(self):
         self.sent.clear()
         with self.assertLogs(self.home.logger, 'WARNING') as logs:
-            self.assertFalse(self.home.apply_rest_template('tmp1'))
+            self.assertFalse(self.home.apply_template('tmp1'))
             self.assertFalse(self.home.set_trigger_enabled('trg1', True))
         self.assertEqual(len(logs.output), 2)
         self.assertEqual(self.sent, [])

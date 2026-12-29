@@ -82,7 +82,8 @@ SMARTHOME_WO_ATTRIBUTES = _get_attributes(interface='smarthome', access='wo')
 SMARTHOME_RW_ATTRIBUTES = _get_attributes(interface='smarthome', access='rw')
 SMARTHOME_REST_ATTRIBUTES = [name for name in SMARTHOME_ATTRIBUTES if 'REST' in ATTRIBUTES[name]['api']]
 SMARTHOME_REST_ONLY_ATTRIBUTES = _get_attributes(api=['REST'])
-AHA_STATS_ATTRIBUTES = _get_attributes(interface='smarthome', sub_group='statistics')
+SMARTHOME_STATS_ATTRIBUTES = _get_attributes(interface='smarthome', sub_group='statistics')
+AHA_STATS_ATTRIBUTES = [name for name in SMARTHOME_STATS_ATTRIBUTES if 'AHA' in ATTRIBUTES[name]['api']]
 
 
 def _log_swallowed_error(func, args, error):
@@ -2406,6 +2407,15 @@ class FritzHome:
     # Grid in seconds used by the box for monthly statistics, regardless of the length of the months
     STATISTICS_MONTHLY_GRID = 2678400
 
+    # commands of the AHA-HTTP Interface to move a blind are the keys
+    BLIND_ACTIONS = {'open': 'moveUp', 'close': 'moveDown', 'stop': 'stop'}
+
+    # avm_data_types, which can be written, but not be read by the AHA-HTTP Interface
+    AHA_NOT_READABLE = ('blind_action',)
+
+    # state of the triggers of the AHA-HTTP Interface by ain
+    _trigger_states: Dict[str, bool] = {}
+
     # Use of the AHA-HTTP Interface and state of the REST API, see FritzHomeRest
     aha_enabled = True
     rest_enabled = False
@@ -2465,13 +2475,7 @@ class FritzHome:
         update_time = int(time.time())
         self.logger.debug(f'Update of AHA-Device data took {update_time - start_time}s')
 
-        # add device statistics to devices if activated and due
-        if (
-            self.use_device_statistics
-            and (self.last_device_statistics_update + self.device_statistics_min_grid) <= update_time
-        ):
-            self.last_device_statistics_update = update_time
-            self.add_device_statistics_to_devices()
+        self._update_statistics(items, update_time)
 
         # iterate over due items and get data
         for item in items:
@@ -2499,11 +2503,27 @@ class FritzHome:
 
         self.logger.debug(f'Update of {len(items)} AHA-Items took {int(time.time()) - update_time}s')
 
+    def _update_statistics(self, items: list, current_time: int):
+        """
+        Add the statistics to the devices, if activated and due
+
+        :param items: items to be updated
+        :param current_time: timestamp of the update
+        """
+        if (
+            self.use_device_statistics
+            and (self.last_device_statistics_update + self.device_statistics_min_grid) <= current_time
+        ):
+            self.last_device_statistics_update = current_time
+            self.add_device_statistics_to_devices()
+
     def _is_due(self, item, current_time: int, read_all: bool) -> bool:
         """Check, if the item has to be updated"""
         item_config = self._plugin_instance.get_item_config(item)
         # write only items have no value to be read
         if item_config['avm_data_type'] in ALL_ATTRIBUTES_WRITEONLY:
+            return False
+        if item_config['avm_data_type'] in self.AHA_NOT_READABLE and not self.rest_enabled:
             return False
         if read_all:
             return True
@@ -2514,7 +2534,19 @@ class FritzHome:
 
     def _get_item_value(self, ain: str, avm_data_type: str):
         """Return the last value read from the device or None, if it is not available"""
-        return getattr(self.get_devices_as_dict().get(ain), avm_data_type, None)
+        if avm_data_type in self.AHA_NOT_READABLE:
+            return None
+        if avm_data_type == 'trigger_enabled':
+            return self._trigger_states.get(ain)
+
+        devices = self.get_devices_as_dict()
+        if avm_data_type == 'last_button_time':
+            # a button of a device has an own ain
+            for device in devices.values():
+                button = device.buttons.get(ain)
+                if button is not None:
+                    return button.last_pressed
+        return getattr(devices.get(ain), avm_data_type, None)
 
     def update_items_of_ain(self, ain):
         """Update all items connected to an ain"""
@@ -2581,6 +2613,9 @@ class FritzHome:
             'unmapped_saturation': (self.set_unmapped_saturation, {'saturation': value}, self.get_unmapped_saturation),
             'color': (self.set_color, {'hs': value, 'duration': 1, 'mapped': False}, self.get_color),
             'hsv': (self.set_hsv, {'hsv': value, 'duration': 1, 'mapped': False}, self.get_hsv),
+            'blind_action': (self.set_blind_action, {'action': value}, None),
+            'template_apply': (self.apply_template, {'apply': value}, None),
+            'trigger_enabled': (self.set_trigger_enabled, {'enabled': value}, self.get_trigger_enabled),
         }
 
     def handle_updated_item(self, item, avm_data_type: str, readafterwrite: int):
@@ -2767,24 +2802,39 @@ class FritzHome:
                 self.logger.info(f"Adding new Device '{element.attrib['identifier']}'")
                 device = FritzHome.FritzhomeDevice(self, node=element)
                 self._devices[device.ain] = device
+        self._update_trigger_states()
         return True
 
-    def _get_listinfo_elements(self, entity_type):
+    def _update_trigger_states(self):
+        """Read the state of the triggers, if there are items using it"""
+        used = any(
+            self._plugin_instance.get_item_config(item)['avm_data_type'] == 'trigger_enabled'
+            for item in self.item_list()
+        )
+        elements = self._get_listinfo_elements('trigger') if used else None
+        self._trigger_states = {
+            element.attrib.get('identifier'): bool(to_int(element.attrib.get('active'))) for element in elements or []
+        }
+
+    def _get_listinfo_elements(self, entity_type, tags: Union[tuple, None] = None):
         """
         Get the DOM elements for the entity list.
+
+        :param entity_type: type of the list to be requested
+        :param tags: tags of the elements to be returned, if they differ from the entity type
         """
         result = self.aha_request(f'get{entity_type}listinfos')
         if isinstance(result, ElementTree.Element):
-            return result.findall(entity_type)
+            return [element for element in result if element.tag in (tags or (entity_type,))]
         if result:
             self.logger.error(f'Unexpected list response type: {type(result).__name__}.')
         return None
 
     def get_device_elements(self):
         """
-        Get the DOM elements for the device list.
+        Get the DOM elements of all devices and groups.
         """
-        return self._get_listinfo_elements('device')
+        return self._get_listinfo_elements('device', ('device', 'group'))
 
     # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_device_element(self, ain: str):
@@ -2872,15 +2922,27 @@ class FritzHome:
             if self.device_statistics_min_grid == 0 or grid < self.device_statistics_min_grid:
                 self.device_statistics_min_grid = grid
 
-            # the first value is the newest one, unknown values are represented by '-'
-            monthly = grid == self.STATISTICS_MONTHLY_GRID
-            serie = [
-                [subtract_months(datatime, index) if monthly else datatime - index * grid, to_int(value) / scale]
-                for index, value in enumerate(stats.text.split(','))
-                if value.strip() != '-'
-            ]
-            series[avm_data_type] = serie[::-1]
+            # unknown values are represented by '-'
+            values = [None if value.strip() == '-' else to_int(value) for value in stats.text.split(',')]
+            series[avm_data_type] = self._create_serie(datatime, grid, values, scale)
         return series
+
+    def _create_serie(self, newest_time: int, grid: int, values: list, scale: int) -> list:
+        """
+        Return a serie for smartvisu in ascending order of the timestamps
+
+        :param newest_time: timestamp of the newest value
+        :param grid: seconds between two values
+        :param values: numbers with the newest one first, None for unknown values
+        :param scale: divisor to get the unit of the serie
+        """
+        monthly = grid == self.STATISTICS_MONTHLY_GRID
+        serie = [
+            [subtract_months(newest_time, index) if monthly else newest_time - index * grid, value / scale]
+            for index, value in enumerate(values)
+            if value is not None
+        ]
+        return serie[::-1]
 
     def add_device_statistics_to_devices(self):
         """Add device statistics to the devices, which are used by items for statistics"""
@@ -3143,8 +3205,22 @@ class FritzHome:
         """
         return self.get_devices_as_dict()[ain].levelpercentage
 
-    def _set_blind_state(self, ain: str, state: str) -> None:
-        self.aha_request('setblind', ain=ain, param={'target': state})
+    def _set_blind_state(self, ain: str, state: str) -> bool:
+        return self.aha_request('setblind', ain=ain, param={'target': state}) is not None
+
+    def set_blind_action(self, ain: str, action: str) -> bool:
+        """
+        Open, close or stop the blind
+
+        :param ain: ain of the blind
+        :param action: open, close or stop
+        :return: True, if the device accepted the command
+        """
+        action = str(action).strip().lower()
+        if action not in self.BLIND_ACTIONS:
+            self.logger.warning(f'set_blind_action: {action!r} is not valid, use one of {list(self.BLIND_ACTIONS)}')
+            return False
+        return self._set_blind_state(ain, action)
 
     # Deprecated: not used by the plugin anymore, will be removed in a future version
     def set_blind_open(self, ain: str) -> None:
@@ -3540,12 +3616,56 @@ class FritzHome:
         """
         return self.get_templates_as_dict()[ain]
 
-    # Deprecated: not used by the plugin anymore, will be removed in a future version
-    def apply_template(self, ain: str):
+    def apply_template(self, ain: str, apply: bool = True) -> bool:
         """
-        Applies a template.
+        Apply a template or scenario
+
+        :param ain: identifier of the template or scenario
+        :param apply: nothing is sent, if False
+        :return: True, if the device accepted the command
         """
-        return self.aha_request('applytemplate', ain=ain)
+        if not apply:
+            return False
+        return self.aha_request('applytemplate', ain=ain) is not None
+
+    # Trigger-related methods
+
+    def get_templates_and_triggers(self) -> Tuple[Dict[str, dict], Dict[str, dict]]:
+        """
+        Return the templates including scenarios and the triggers known by the device
+
+        :return: templates and triggers, both as dict of their properties by ain
+        """
+        templates = {}
+        for element in self._get_listinfo_elements('template') or []:
+            template = {'name': element.findtext('name')}
+            if element.find('applymask/sub_templates') is not None:
+                template['scenario'] = True
+            templates[element.attrib.get('identifier')] = template
+
+        triggers = {
+            element.attrib.get('identifier'): {
+                'name': element.findtext('name'),
+                'enabled': bool(to_int(element.attrib.get('active'))),
+            }
+            for element in self._get_listinfo_elements('trigger') or []
+        }
+        return templates, triggers
+
+    def set_trigger_enabled(self, ain: str, enabled: bool) -> bool:
+        """
+        Activate or deactivate a trigger
+
+        :param ain: identifier of the trigger
+        :param enabled: state to be set
+        :return: True, if the device accepted the command
+        """
+        return self.aha_request('settriggeractive', ain=ain, param={'active': int(bool(enabled))}) is not None
+
+    def get_trigger_enabled(self, ain: str) -> Union[bool, None]:
+        """Return the state of the trigger or None, if it is not available"""
+        self.update_devices()
+        return self._trigger_states.get(ain)
 
     # Log-related methods
 
@@ -3796,7 +3916,7 @@ class FritzHome:
         """The Fritzhome Device class."""
 
         alert_state = None
-        last_alert_chgtimestamp = None
+        last_alert_time = None
 
         def _update_from_node(self, node):
             super()._update_from_node(node)
@@ -3814,13 +3934,15 @@ class FritzHome:
             alarm_element = node.find('alert')
             if alarm_element is not None:
                 self.alert_state = get_node_value_as_int_as_bool(alarm_element, 'state')
-                self.last_alert_chgtimestamp = get_node_value_as_int(alarm_element, 'lastalertchgtimestamp')
+                self.last_alert_time = get_optional_node_value_as_int(alarm_element, 'lastalertchgtimestamp')
 
     class FritzhomeDeviceButton(FritzhomeDeviceBase):
         """The Fritzhome Device class."""
 
         battery_low = None
         battery_level = None
+        last_button_time = None
+        buttons: dict = {}
 
         def _update_from_node(self, node):
             super()._update_from_node(node)
@@ -3837,9 +3959,13 @@ class FritzHome:
         def _update_button_from_node(self, node):
             self.buttons = {}
 
-            for element in node.findall('button'):
+            for index, element in enumerate(node.findall('button')):
                 button = FritzHome.FritzhomeButton(element)
-                self.buttons[button.button_identifier] = button
+                self.buttons[button.button_identifier or str(index)] = button
+
+            # the last press of any button of the device
+            times = [button.last_pressed for button in self.buttons.values() if button.last_pressed is not None]
+            self.last_button_time = max(times, default=None)
 
         # Deprecated: not used by the plugin anymore, will be removed in a future version
         def get_button_by_ain(self, ain):
@@ -3865,11 +3991,11 @@ class FritzHome:
 
         def _update_from_node(self, node):
 
-            self.button_identifier = node.attrib['identifier']
-            self.button_id = node.attrib['id']
+            self.button_identifier = node.attrib.get('identifier')
+            self.button_id = node.attrib.get('id')
 
             self.button_name = get_node_value(node, 'name')
-            self.last_pressed = get_node_value(node, 'lastpressedtimestamp')
+            self.last_pressed = get_optional_node_value_as_int(node, 'lastpressedtimestamp')
 
         @staticmethod
         def get_node_value(elem, node):
@@ -3914,12 +4040,12 @@ class FritzHome:
             if powermeter_element is not None:
                 self.power = get_node_value_as_float_1000(powermeter_element, 'power')  # raw value in 0.001W
                 self.voltage = get_node_value_as_float_1000(powermeter_element, 'voltage')  # raw value in 0.001V
-                self.energy = get_node_value_as_int(powermeter_element, 'energy')  # raw value in 1Wh
+                self.energy = get_optional_node_value_as_int(powermeter_element, 'energy')  # raw value in 1Wh
 
-                if self.power and self.voltage:
-                    self.current = round(self.power / self.voltage, 1)  # value in A
+                if self.power is not None and self.voltage:
+                    self.current = round(self.power / self.voltage, 3)  # value in A
                 else:
-                    self.current = 0.0
+                    self.current = None
 
         # Deprecated: not used by the plugin anymore, will be removed in a future version
         def get_switch_power(self):
@@ -3968,10 +4094,10 @@ class FritzHome:
             switch_element = node.find('switch')
 
             if switch_element is not None:
-                self.switch_state = get_node_value_as_int_as_bool(switch_element, 'state')
-                self.switch_mode = get_node_value(switch_element, 'mode')
-                self.lock = get_node_value_as_int_as_bool(switch_element, 'lock')
-                self.device_lock = get_node_value_as_int_as_bool(switch_element, 'devicelock')
+                self.switch_state = get_optional_node_value_as_int_as_bool(switch_element, 'state')
+                self.switch_mode = get_node_value(switch_element, 'mode') or None
+                self.lock = get_optional_node_value_as_int_as_bool(switch_element, 'lock')
+                self.device_lock = get_optional_node_value_as_int_as_bool(switch_element, 'devicelock')
 
         def get_switch_state(self):
             """Get the switch state."""
@@ -4033,13 +4159,13 @@ class FritzHome:
         window_open = None
         summer_active = None
         holiday_active = None
-        nextchange_endperiod = None
-        nextchange_temperature = None
+        next_change_time = None
+        next_change_temperature = None
         hkr_boost = None
+        boost_active = None
         windowopenactiveendtime = None
         boostactiveendtime = None
-        adaptiveHeatingActive = None
-        adaptiveHeatingRunning = None
+        adaptive_heating_active = None
 
         def _update_from_node(self, node):
             super()._update_from_node(node)
@@ -4055,29 +4181,34 @@ class FritzHome:
 
         def _update_hkr_from_node(self, node):
             hkr_element = node.find('hkr')
-            if hkr_element is not None:
-                self.current_temperature = get_temp_from_node(hkr_element, 'tist')
-                self.target_temperature = get_temp_from_node(hkr_element, 'tsoll')
-                self.temperature_comfort = get_temp_from_node(hkr_element, 'komfort')
-                self.temperature_reduced = get_temp_from_node(hkr_element, 'absenk')
-                self.battery_low = get_node_value_as_int_as_bool(hkr_element, 'batterylow')
-                self.battery_level = get_node_value_as_int(hkr_element, 'battery')
-                self.window_open = get_node_value_as_int_as_bool(hkr_element, 'windowopenactiv')
-                self.windowopenactiveendtime = get_node_value_as_int(hkr_element, 'windowopenactiveendtime')
-                self.hkr_boost = get_node_value_as_int_as_bool(hkr_element, 'boostactive')
-                self.boostactiveendtime = get_node_value_as_int(hkr_element, 'boostactiveendtime')
-                self.adaptiveHeatingActive = get_node_value_as_int_as_bool(hkr_element, 'adaptiveHeatingActive')
-                self.adaptiveHeatingRunning = get_node_value_as_int(hkr_element, 'adaptiveHeatingRunning')
-                self.holiday_active = get_node_value_as_int_as_bool(hkr_element, 'holidayactive')
-                self.summer_active = get_node_value_as_int_as_bool(hkr_element, 'summeractive')
-                self.lock = get_node_value_as_int_as_bool(hkr_element, 'lock')
-                self.device_lock = get_node_value_as_int_as_bool(hkr_element, 'devicelock')
-                self.errorcode = get_node_value_as_int(hkr_element, 'errorcode')
+            if hkr_element is None:
+                return
+
+            self.current_temperature = get_temp_from_node(hkr_element, 'tist')
+            self.target_temperature = get_temp_from_node(hkr_element, 'tsoll')
+            self.temperature_comfort = get_temp_from_node(hkr_element, 'komfort')
+            self.temperature_reduced = get_temp_from_node(hkr_element, 'absenk')
+            self.battery_low = get_optional_node_value_as_int_as_bool(hkr_element, 'batterylow')
+            self.battery_level = get_optional_node_value_as_int(hkr_element, 'battery')
+            self.window_open = get_optional_node_value_as_int_as_bool(hkr_element, 'windowopenactiv')
+            self.windowopenactiveendtime = get_optional_node_value_as_int(hkr_element, 'windowopenactiveendtime')
+            self.hkr_boost = get_optional_node_value_as_int_as_bool(hkr_element, 'boostactive')
+            self.boost_active = self.hkr_boost
+            self.boostactiveendtime = get_optional_node_value_as_int(hkr_element, 'boostactiveendtime')
+            # the thermostat is heating ahead of a switching point right now
+            self.adaptive_heating_active = get_optional_node_value_as_int_as_bool(hkr_element, 'adaptiveHeatingRunning')
+            self.holiday_active = get_optional_node_value_as_int_as_bool(hkr_element, 'holidayactive')
+            self.summer_active = get_optional_node_value_as_int_as_bool(hkr_element, 'summeractive')
+            self.lock = get_optional_node_value_as_int_as_bool(hkr_element, 'lock')
+            self.device_lock = get_optional_node_value_as_int_as_bool(hkr_element, 'devicelock')
+            self.errorcode = get_optional_node_value_as_int(hkr_element, 'errorcode')
 
             nextchange_element = hkr_element.find('nextchange')
-            if nextchange_element:
-                self.nextchange_endperiod = get_node_value_as_int(nextchange_element, 'endperiod')
-                self.nextchange_temperature = get_temp_from_node(nextchange_element, 'tchange')
+            if nextchange_element is not None:
+                self.next_change_time = get_optional_node_value_as_int(nextchange_element, 'endperiod')
+                temperature = get_temp_from_node(nextchange_element, 'tchange')
+                # 255 is used for an unknown temperature
+                self.next_change_temperature = None if temperature == 127.5 else temperature
 
         # Deprecated: not used by the plugin anymore, will be removed in a future version
         def get_temperature(self):
@@ -4447,10 +4578,23 @@ class FritzHomeRest(FritzHome):
     TEMPLATES_ROUTE = f'{OVERVIEW_ROUTE}/templates'
     TRIGGERS_ROUTE = f'{OVERVIEW_ROUTE}/triggers'
 
+    # element, period and scale of the statistics of a unit by avm_data_type
+    REST_STATISTICS = {
+        'statistics_temp': ('temperatures', 'day', 1),  # raw value in °C
+        'statistics_hum': ('humidities', 'day', 1),  # raw value in percent
+        'statistics_voltage': ('voltages', 'hour', 1000),  # raw value in mV
+        'statistics_power': ('powers', 'hour', 1000),  # raw value in mW
+        'statistics_energy': ('energies', 'twoYears', 1),  # raw value in Wh, monthly values
+        'statistics_energy_daily': ('energies', 'month', 1),  # raw value in Wh, daily values
+        'statistics_energy_24h': ('energies', 'day', 1),  # raw value in Wh, values of 15 minutes
+        'statistics_energy_week': ('energies', 'week', 1),  # raw value in Wh, values of 6 hours
+    }
+
+    # maximum time in seconds between two requests of the statistics, as the newest value of the long terms grows
+    STATISTICS_MAX_AGE = 3600
+
     # waiting time in seconds before the next try, if the device refuses the request (e.g. not supported or missing rights)
     RETRY_DELAY = 600
-
-    BLIND_ACTIONS = {'open': 'moveUp', 'close': 'moveDown', 'stop': 'stop'}
 
     # alerts, which do not represent an active alert
     INACTIVE_ALERTS = ('none', 'closed')
@@ -4477,6 +4621,8 @@ class FritzHomeRest(FritzHome):
         self._rest_values: Dict[str, dict] = {}  # values of the last overview by ain and avm_data_type
         self._ains_requested_by_aha: set = set()
         self._next_rest_try = 0.0
+        self._rest_statistics: Dict[str, dict] = {}  # series by ain and avm_data_type
+        self._next_statistics_request: Dict[str, int] = {}  # timestamp by ain
 
     # item-related methods
 
@@ -4484,21 +4630,30 @@ class FritzHomeRest(FritzHome):
         """Return the interface, which delivers the value of the item"""
         item_config = self._plugin_instance.get_item_config(item)
         avm_data_type = self._get_value_name(item_config['avm_data_type'])
-        if avm_data_type in SMARTHOME_REST_ONLY_ATTRIBUTES or not self.aha_enabled:
+        if (
+            avm_data_type in SMARTHOME_REST_ONLY_ATTRIBUTES
+            or avm_data_type in self.AHA_NOT_READABLE
+            or not self.aha_enabled
+        ):
             return 'REST'
         return 'REST' if avm_data_type in self._rest_values.get(item_config['index'], {}) else 'AHA'
 
     def _get_item_value(self, ain: str, avm_data_type: str):
-        # triggers are no devices and values of a former response must not be used, if the REST API is not available
-        if avm_data_type in SMARTHOME_REST_ONLY_ATTRIBUTES:
-            return self._rest_values.get(ain, {}).get(avm_data_type)
+        if self._is_rest_statistics(avm_data_type):
+            return self._rest_statistics.get(ain, {}).get(avm_data_type)
+        value = self._rest_values.get(ain, {}).get(avm_data_type)
+        # values of a former response must not be used, if the REST API is not available
+        if (
+            value is not None
+            or avm_data_type in SMARTHOME_REST_ONLY_ATTRIBUTES
+            or avm_data_type in self.AHA_NOT_READABLE
+        ):
+            return value
         return super()._get_item_value(ain, avm_data_type)
 
     def _get_commands(self, value) -> dict:
         return super()._get_commands(value) | {
-            'blind_action': (self.set_blind_action, {'action': value}, self.get_blind_action),
-            'template_apply': (self.apply_rest_template, {'apply': value}, None),
-            'trigger_enabled': (self.set_trigger_enabled, {'enabled': value}, self.get_trigger_enabled),
+            'blind_action': (self.set_blind_action, {'action': value}, self.get_blind_action)
         }
 
     @staticmethod
@@ -4613,6 +4768,80 @@ class FritzHomeRest(FritzHome):
         self._rest_values = {}
         self.rest_templates = {}
         self.rest_triggers = {}
+        self._rest_statistics = {}
+        self._next_statistics_request = {}
+
+    # statistics-related methods
+
+    def _is_rest_statistics(self, avm_data_type: str) -> bool:
+        """Return, if the statistics are read by the REST API; the AHA-HTTP Interface is preferred, if it has them"""
+        return avm_data_type in self.REST_STATISTICS and (
+            avm_data_type in SMARTHOME_REST_ONLY_ATTRIBUTES or not self.aha_enabled
+        )
+
+    def _update_statistics(self, items: list, current_time: int):
+        """
+        Request the statistics of the units, which are needed by the items and due
+
+        :param items: items to be updated
+        :param current_time: timestamp of the update
+        """
+        if self.aha_enabled:
+            super()._update_statistics(items, current_time)
+        if not self.rest_active:
+            return
+
+        item_configs = [self._plugin_instance.get_item_config(item) for item in items]
+        ains = {config['index'] for config in item_configs if self._is_rest_statistics(config['avm_data_type'])}
+        for ain in ains:
+            if current_time >= self._next_statistics_request.get(ain, 0):
+                self._request_statistics(ain, current_time)
+
+    def _request_statistics(self, ain: str, current_time: int):
+        """
+        Read the statistics of a unit; they are not part of the overview
+
+        :param ain: ain of the unit
+        :param current_time: timestamp of the request, which is used for the newest values
+        """
+        unit = self._units.get(ain)
+        if unit is None:
+            return
+
+        try:
+            response = self._rest_request('GET', f'{self.UNITS_ROUTE}/{quote(unit.get("UID") or ain, safe="")}')
+            statistics = response.json().get('statistics') or {}
+        except (
+            FritzAuthorizationError,
+            FritzHttpTimeoutError,
+            FritzHttpInterfaceError,
+            FritzHttpRequestError,
+            ValueError,
+            AttributeError,
+        ) as e:
+            self.logger.warning(f"Error '{e}' occurred during requesting statistics of '{ain}'")
+            statistics = {}
+
+        series = {}
+        grids = {}
+        for avm_data_type, (element, period, scale) in self.REST_STATISTICS.items():
+            entry = next((entry for entry in statistics.get(element) or [] if entry.get('period') == period), {})
+            grid = entry.get('interval')
+            if entry.get('statisticsState') != 'valid' or not grid:
+                continue
+            grids[avm_data_type] = grid
+            series[avm_data_type] = self._create_serie(current_time, grid, entry.get('values') or [], scale)
+        self._rest_statistics[ain] = series
+
+        # next request according to the finest grid used by items of the unit
+        item_configs = [self._plugin_instance.get_item_config(item) for item in self.item_list()]
+        used = [
+            grids[config['avm_data_type']]
+            for config in item_configs
+            if config['index'] == ain and config['avm_data_type'] in grids
+        ]
+        delay = min(used, default=self.RETRY_DELAY)
+        self._next_statistics_request[ain] = current_time + min(delay, self.STATISTICS_MAX_AGE)
 
     # device-related methods
 
@@ -4625,6 +4854,12 @@ class FritzHomeRest(FritzHome):
             return super().update_devices() if self.aha_enabled else False
 
         devices = {device['UID']: device for device in overview.get('devices') or [] if device.get('UID')}
+        # groups are represented by a unit, but have no device
+        group_categories = {
+            group.get('unitUid') or group.get('UID'): group.get('groupCategory')
+            for group in overview.get('groups') or []
+        }
+        energy_key_figures = (overview.get('globals') or {}).get('energyKeyFigures')
         units = {}
         values = {}
         # some devices have an own ain in addition to their units
@@ -4635,7 +4870,14 @@ class FritzHomeRest(FritzHome):
             if ain:
                 device = devices.get(unit.get('deviceUid') or unit.get('parentUid'), {})
                 units[ain] = unit
-                values[ain] = self._get_device_values(device) | self._get_unit_values(unit)
+                values[ain] = self._get_device_values(device) | self._get_unit_values(unit, energy_key_figures)
+                category = group_categories.get(unit.get('UID'))
+                if category:
+                    values[ain]['product_category'] = category
+
+        # templates, scenarios and triggers are no devices, so their values are not part of the device objects
+        self.rest_templates = {entry['UID']: entry for entry in overview.get('templates') or [] if entry.get('UID')}
+        self.rest_triggers = {entry['UID']: entry for entry in overview.get('triggers') or [] if entry.get('UID')}
 
         if self._is_aha_needed(values) and super().update_devices():
             self._ains_requested_by_aha = set(values)
@@ -4651,9 +4893,6 @@ class FritzHomeRest(FritzHome):
                 setattr(device, name, value)
             device.name = device.device_name or ''
 
-        # these are no devices, so their values are not part of the device objects
-        self.rest_templates = {entry['UID']: entry for entry in overview.get('templates') or [] if entry.get('UID')}
-        self.rest_triggers = {entry['UID']: entry for entry in overview.get('triggers') or [] if entry.get('UID')}
         for uid, trigger in self.rest_triggers.items():
             if trigger.get('enabled') is not None:
                 values[uid] = {'trigger_enabled': trigger['enabled']}
@@ -4680,11 +4919,14 @@ class FritzHomeRest(FritzHome):
             avm_data_type = item_config['avm_data_type']
             if (
                 avm_data_type in ALL_ATTRIBUTES_WRITEONLY
+                or avm_data_type in self.AHA_NOT_READABLE
                 or avm_data_type in AHA_STATS_ATTRIBUTES
                 or avm_data_type in SMARTHOME_REST_ONLY_ATTRIBUTES
             ):
                 continue
             if item_config['avm_data_cycle'] == 0 and self.initial_read_done:
+                continue
+            if avm_data_type == 'trigger_enabled' and item_config['index'] in self.rest_triggers:
                 continue
             if avm_data_type not in values.get(item_config['index'], {}):
                 return True
@@ -4697,6 +4939,7 @@ class FritzHomeRest(FritzHome):
             'device_name': device.get('name'),
             'manufacturer': device.get('manufacturer'),
             'product_name': device.get('productName'),
+            'product_category': device.get('productCategory'),
             'fw_version': device.get('firmwareVersion'),
             'connected': device.get('isConnected'),
             'battery_low': device.get('isBatteryLow'),
@@ -4706,8 +4949,13 @@ class FritzHomeRest(FritzHome):
             values['battery_level'] = device.get('batteryValue')
         return {name: value for name, value in values.items() if value is not None}
 
-    def _get_unit_values(self, unit: dict) -> dict:
-        """Transform a unit of the REST API to values by avm_data_type in the units of the AHA-HTTP Interface"""
+    def _get_unit_values(self, unit: dict, energy_key_figures: Union[dict, None] = None) -> dict:
+        """
+        Transform a unit of the REST API to values by avm_data_type in the units of the AHA-HTTP Interface
+
+        :param unit: unit of the overview
+        :param energy_key_figures: global electricity rate and CO2 emission
+        """
 
         # values of an interface can be outdated or default values, if its state is not valid
         interfaces = {
@@ -4721,6 +4969,7 @@ class FritzHomeRest(FritzHome):
         window_open = thermostat.get('windowOpenMode') or {}
         boost = thermostat.get('boost') or {}
         next_change = thermostat.get('nextChange') or {}
+        temperature_range = thermostat.get('temperatureRangeLock') or {}
         alert = interfaces.get('alertInterface', {})
         blind = interfaces.get('blindInterface', {})
         connected = unit.get('isConnected')
@@ -4742,10 +4991,17 @@ class FritzHomeRest(FritzHome):
             'window_open': window_open.get('enabled'),
             'windowopenactiveendtime': window_open.get('endTime'),
             'hkr_boost': boost.get('enabled'),
+            'boost_active': boost.get('enabled'),
             'boostactiveendtime': boost.get('endTime'),
             'holiday_active': thermostat.get('isHolidayActive'),
             'summer_active': thermostat.get('isSummertimeActive'),
             'thermostat_state': thermostat.get('thermostatState'),
+            # the specification names the state differently for the overview and in the examples
+            'temperature_lock': temperature_range.get(
+                'isTemperatureLock', temperature_range.get('temperatureLockEnabled')
+            ),
+            'temperature_lock_min': self._get_mode_temperature(temperature_range.get('minimum')),
+            'temperature_lock_max': self._get_mode_temperature(temperature_range.get('maximum')),
             'adaptive_heating_active': thermostat.get('isAdaptiveActive', thermostat.get('isAdaptiveRunning')),
             'next_change_time': next_change.get('changeTime'),
             'next_change_temperature': self._get_mode_temperature(next_change.get('temperatureChange')),
@@ -4768,6 +5024,13 @@ class FritzHomeRest(FritzHome):
         smartmeter_state = (all_interfaces.get('smartmeterInterface') or {}).get('smartmeterState')
         if smartmeter_state is not None:
             values['smartmeter_state'] = ', '.join(smartmeter_state)
+
+        # global settings, which are reported for the meters
+        meter = all_interfaces.get('multimeterInterface')
+        if meter is not None:
+            figures = meter.get('energyKeyFigures') or energy_key_figures or {}
+            values['electricity_rate'] = figures.get('electricityRate')
+            values['co2_emission'] = figures.get('co2emmissions')  # spelled like this by the REST API
 
         alerts = [entry for entry in alert.get('alerts', alert.get('alert')) or [] if entry != 'unknown']
         if alerts:
@@ -4970,19 +5233,10 @@ class FritzHomeRest(FritzHome):
             interfaces['onOffInterface'] = {'active': bool(percentage)}
         return self._put_unit(ain, interfaces)
 
-    def _set_blind_state(self, ain: str, state: str) -> None:
+    def _set_blind_state(self, ain: str, state: str) -> bool:
         if not self._has_rest_interface(ain, 'blindInterface'):
             return super()._set_blind_state(ain, state)
-        self._put_unit(ain, {'blindInterface': {'blindAction': self.BLIND_ACTIONS[state]}})
-
-    def set_blind_action(self, ain: str, action: str) -> bool:
-        """Open, close or stop the blind"""
-        action = str(action).strip().lower()
-        if action not in self.BLIND_ACTIONS:
-            self.logger.warning(f'set_blind_action: {action!r} is not valid, use one of {list(self.BLIND_ACTIONS)}')
-            return False
-        self._set_blind_state(ain, action)
-        return True
+        return self._put_unit(ain, {'blindInterface': {'blindAction': self.BLIND_ACTIONS[state]}})
 
     def get_blind_action(self, ain: str) -> Union[str, None]:
         return self._read_rest_value(ain, 'blind_action')
@@ -5002,9 +5256,9 @@ class FritzHomeRest(FritzHome):
 
     # methods for templates and triggers
 
-    def apply_rest_template(self, ain: str, apply: bool = True) -> bool:
+    def apply_template(self, ain: str, apply: bool = True) -> bool:
         """
-        Apply a template or scenario
+        Apply a template or scenario; the AHA-HTTP Interface replaces the REST API, if that is not available
 
         :param ain: UID of the template or scenario
         :param apply: nothing is sent, if False
@@ -5012,25 +5266,37 @@ class FritzHomeRest(FritzHome):
         """
         if not apply:
             return False
+        if self.aha_enabled and not self.rest_active:
+            return super().apply_template(ain)
         if ain not in self.rest_templates:
             self.logger.warning(f"Template '{ain}' is not known by the REST API and can not be applied.")
             return False
         return self._send_command('POST', self.TEMPLATES_ROUTE, ain, {'triggerEvent': True})
 
+    def get_templates_and_triggers(self) -> Tuple[Dict[str, dict], Dict[str, dict]]:
+        """Return the templates and triggers of the last overview or of the AHA-HTTP Interface"""
+        if self.aha_enabled and not self.rest_active:
+            return super().get_templates_and_triggers()
+        return self.rest_templates, self.rest_triggers
+
     def set_trigger_enabled(self, ain: str, enabled: bool) -> bool:
         """
-        Activate or deactivate a trigger
+        Activate or deactivate a trigger; the AHA-HTTP Interface replaces the REST API, if that is not available
 
         :param ain: UID of the trigger
+        :param enabled: state to be set
         :return: True, if the device accepted the command
         """
+        if self.aha_enabled and not self.rest_active:
+            return super().set_trigger_enabled(ain, enabled)
         if ain not in self.rest_triggers:
             self.logger.warning(f"Trigger '{ain}' is not known by the REST API and can not be changed.")
             return False
         return self._send_command('PUT', self.TRIGGERS_ROUTE, ain, {'enabled': bool(enabled)})
 
     def get_trigger_enabled(self, ain: str) -> Union[bool, None]:
-        return self._read_rest_value(ain, 'trigger_enabled')
+        self.update_devices()
+        return self._get_item_value(ain, 'trigger_enabled')
 
 
 class Callmonitor:
@@ -5440,19 +5706,28 @@ def get_node_value_as_int_as_bool(elem, node) -> bool:
     return bool(value)
 
 
-def get_temp_from_node(elem, node) -> float:
-    value = get_node_value_as_int(elem, node)
-    return float(value) / 2
+def get_optional_node_value_as_int_as_bool(elem, node) -> Union[bool, None]:
+    """Return the value or None, if it is not contained or empty"""
+    value = get_optional_node_value_as_int(elem, node)
+    return None if value is None else bool(value)
 
 
-def get_node_value_as_float_1000(elem, node) -> float:
-    value = get_node_value_as_int(elem, node)
-    return float(value) / 1000
+def get_temp_from_node(elem, node) -> Union[float, None]:
+    """Return the temperature of a thermostat value or None, if it is not contained or empty"""
+    value = get_optional_node_value_as_int(elem, node)
+    return None if value is None else value / 2
 
 
-def get_node_value_as_float_10(elem, node) -> float:
-    value = get_node_value_as_int(elem, node)
-    return float(value) / 10
+def get_node_value_as_float_1000(elem, node) -> Union[float, None]:
+    """Return the value divided by 1000 or None, if it is not contained or empty"""
+    value = get_optional_node_value_as_int(elem, node)
+    return None if value is None else value / 1000
+
+
+def get_node_value_as_float_10(elem, node) -> Union[float, None]:
+    """Return the value divided by 10 or None, if it is not contained or empty"""
+    value = get_optional_node_value_as_int(elem, node)
+    return None if value is None else value / 10
 
 
 def lxml_element_to_dict(node):

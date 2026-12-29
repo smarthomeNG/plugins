@@ -412,7 +412,8 @@
                     <td class="py-1">{{ p.fritz_home.get_device_by_ain(device.ain).__dict__ }}</td>
                 </tr>
             {% endfor %}
-            {% for uid, template in p.fritz_home.rest_templates.items() %}
+            {% set templates, triggers = p.fritz_home.get_templates_and_triggers() %}
+            {% for uid, template in templates.items() %}
                 <tr>
                     <td></td>
                     <td class="py-1">{{ uid }}</td>
@@ -420,7 +421,7 @@
                     <td class="py-1">{{ template }}</td>
                 </tr>
             {% endfor %}
-            {% for uid, trigger in p.fritz_home.rest_triggers.items() %}
+            {% for uid, trigger in triggers.items() %}
                 <tr>
                     <td></td>
                     <td class="py-1">{{ uid }}</td>

@@ -197,7 +197,7 @@ item_attributes:
             - wan_is_connected
             - wan_uptime
             - wan_ip
-            - wan_ip_v6
+            - wan_ip_v6  # since 2.2.4
             - wan_upstream
             - wan_downstream
             - wan_total_packets_sent
@@ -230,8 +230,8 @@ item_attributes:
             - device_ip
             - device_connection_type
             - device_hostname
-            - device_vpn
-            - device_connection_location
+            - device_vpn  # since 2.2.5
+            - device_connection_location  # since 2.2.5
             - connection_status
             - is_host_active
             - host_info
@@ -328,33 +328,41 @@ item_attributes:
             - statistics_voltage
             - statistics_power
             - statistics_energy
-            - statistics_energy_daily
-            - unit_type
-            - update_available
+            - statistics_energy_daily  # since 2.4.0
+            - statistics_energy_24h  # since 2.4.0
+            - statistics_energy_week  # since 2.4.0
+            - unit_type  # since 2.4.0
+            - update_available  # since 2.4.0
+            - product_category  # since 2.4.0
             # smarthome: hkr
-            - thermostat_state
-            - adaptive_heating_active
-            - next_change_time
-            - next_change_temperature
+            - thermostat_state  # since 2.4.0
+            - temperature_lock  # since 2.4.0
+            - temperature_lock_min  # since 2.4.0
+            - temperature_lock_max  # since 2.4.0
+            - adaptive_heating_active  # since 2.4.0
+            - next_change_time  # since 2.4.0
+            - next_change_temperature  # since 2.4.0
             # smarthome: powermeter
-            - current
+            - current  # since 2.4.0
             # smarthome: switch
-            - outlet_state
+            - outlet_state  # since 2.4.0
             # smarthome: powermeter
-            - smartmeter_state
+            - smartmeter_state  # since 2.4.0
+            - electricity_rate  # since 2.4.0
+            - co2_emission  # since 2.4.0
             # smarthome: illuminance
-            - illuminance
+            - illuminance  # since 2.4.0
             # smarthome: alarm
-            - alert_type
-            - last_alert_time
+            - alert_type  # since 2.4.0
+            - last_alert_time  # since 2.4.0
             # smarthome: button
-            - last_button_time
+            - last_button_time  # since 2.4.0
             # smarthome: blind
-            - blind_action
+            - blind_action  # since 2.4.0
             # smarthome: template
-            - template_apply
+            - template_apply  # since 2.4.0
             # smarthome: trigger
-            - trigger_enabled
+            - trigger_enabled  # since 2.4.0
         valid_list_description:
             # tr064: fritz_device
             - 'Laufzeit des Fritzdevice in Sekunden [ro, num]'
@@ -478,7 +486,7 @@ item_attributes:
             - 'Zeitliches Ende der "Window Open" Funktion [ro, num, AHA/REST]'
             - 'Boost-Funktion (Setzen) [wo, bool, AHA/REST]'
             - 'Boost-Funktion (Status und Setzen) [rw, bool, AHA/REST]'
-            - 'Status der "Boost" Funktion [ro, bool, AHA, veraltet]'
+            - 'Status der "Boost" Funktion [ro, bool, AHA/REST, veraltet]'
             - 'Zeitliches Ende der Boost Funktion [ro, num, AHA/REST]'
             - 'Status der "Sommer" Funktion [ro, bool, AHA/REST]'
             - 'Status der "Holiday" Funktion [ro, bool, AHA/REST]'
@@ -526,38 +534,46 @@ item_attributes:
             - 'automatische Zeitschaltung oder manuell fahren [ro, str, AHA]'
             - 'ist die Endlage für das Rollo konfiguriert [ro, bool, AHA/REST]'
             # smarthome: device
-            - 'Wertestatistik für Temperatur [ro, list, AHA]'
-            - 'Wertestatistik für Feuchtigkeit [ro, list, AHA]'
-            - 'Wertestatistik für Spannung [ro, list, AHA]'
-            - 'Wertestatistik für Leistung [ro, list, AHA]'
-            - 'Wertestatistik für Energie in Wh (Monatswerte) [ro, list, AHA]'
-            - 'Wertestatistik für Energie in Wh (Tageswerte) [ro, list, AHA]'
+            - 'Wertestatistik für Temperatur [ro, list, AHA/REST]'
+            - 'Wertestatistik für Feuchtigkeit [ro, list, AHA/REST]'
+            - 'Wertestatistik für Spannung [ro, list, AHA/REST]'
+            - 'Wertestatistik für Leistung [ro, list, AHA/REST]'
+            - 'Wertestatistik für Energie in Wh (Monatswerte; AHA 12, REST API 24 Monate) [ro, list, AHA/REST]'
+            - 'Wertestatistik für Energie in Wh (Tageswerte) [ro, list, AHA/REST]'
+            - 'Wertestatistik für Energie in Wh (letzte 24 Stunden in 15 Minuten Werten) [ro, list, REST]'
+            - 'Wertestatistik für Energie in Wh (letzte 7 Tage in 6 Stunden Werten) [ro, list, REST]'
             - 'Art der Einheit, z.B. avmPlugSocket, avmThermostat oder windowOpenCloseDetector [ro, str, REST]'
             - 'Update der Firmware des Gerätes verfügbar [ro, bool, REST]'
+            - 'Kategorie: blind, control, lamp, other, sensor, socket, switchable oder thermostat [ro, str, REST]'
             # smarthome: hkr
             - 'Zustand des Heizkörperreglers, z.B. noError, noAdapt oder valveInstall; siehe auch "errorcode" [ro, str, REST]'
-            - 'adaptive Heizregelung heizt aktuell vor einem Schaltpunkt auf [ro, bool, REST]'
-            - 'Zeitpunkt der nächsten Temperaturänderung als Unix-Timestamp, 0 bei unbekannt [ro, num, REST]'
-            - 'Soll-Temperatur nach der nächsten Temperaturänderung; 126.5 = aus, 127 = an [ro, num, REST]'
+            - 'Sperre des Temperaturbereichs aktiv [ro, bool, REST]'
+            - 'Untergrenze des gesperrten Temperaturbereichs [ro, num, REST]'
+            - 'Obergrenze des gesperrten Temperaturbereichs [ro, num, REST]'
+            - 'adaptive Heizregelung heizt aktuell vor einem Schaltpunkt auf [ro, bool, AHA/REST]'
+            - 'Zeitpunkt der nächsten Temperaturänderung als Unix-Timestamp, 0 bei unbekannt [ro, num, AHA/REST]'
+            - 'Soll-Temperatur nach der nächsten Temperaturänderung; 126.5 = aus, 127 = an [ro, num, AHA/REST]'
             # smarthome: powermeter
-            - 'Stromstärke in A [ro, num, REST]'
+            - 'Stromstärke in A; mit AHA aus Leistung und Spannung berechnet [ro, num, AHA/REST]'
             # smarthome: switch
             - 'Zustand der Steckdose: valid, overcurrent oder relayStuck [ro, str, REST]'
             # smarthome: powermeter
             - 'Meldungen des Stromzähler-Sensors mit Komma getrennt, z.B. noData oder scatteredLight; leer, wenn keine vorliegt [ro, str, REST]'
+            - 'in der FRITZ!Box hinterlegter Strompreis in Cent je kWh [ro, num, REST]'
+            - 'in der FRITZ!Box hinterlegter CO2-Ausstoß in g je kWh [ro, num, REST]'
             # smarthome: illuminance
             - 'Beleuchtungsstärke in Lux [ro, num, REST]'
             # smarthome: alarm
             - 'Art des Alarms, mehrere mit Komma getrennt, z.B. open, closed, smoke, motion oder none [ro, str, REST]'
-            - 'Zeitpunkt des letzten Alarms als Unix-Timestamp, 0 bei unbekannt [ro, num, REST]'
+            - 'Zeitpunkt des letzten Alarms als Unix-Timestamp, 0 bei unbekannt; mit AHA die letzte Änderung des Alarmzustands [ro, num, AHA/REST]'
             # smarthome: button
-            - 'Zeitpunkt des letzten Tastendrucks als Unix-Timestamp [ro, num, REST]'
+            - 'Zeitpunkt des letzten Tastendrucks als Unix-Timestamp; mit der AIN des Gerätes mit mehreren Tastern gilt der zuletzt gedrückte (nur AHA) [ro, num, AHA/REST]'
             # smarthome: blind
-            - 'Rollladen fahren: open, close oder stop; liefert die zuletzt gemeldete Aktion [rw, str, REST]'
+            - 'Rollladen fahren: open, close oder stop; nur die REST API liefert die zuletzt gemeldete Aktion [rw, str, AHA/REST]'
             # smarthome: template
-            - 'Vorlage oder Szenario mit True anwenden; "avm_ain" ist die Kennung der Vorlage (tmp...) [wo, bool, REST]'
+            - 'Vorlage oder Szenario mit True anwenden; "avm_ain" ist die Kennung der Vorlage (tmp...) [wo, bool, AHA/REST]'
             # smarthome: trigger
-            - 'Routine aktivieren oder deaktivieren; "avm_ain" ist die Kennung der Routine (trg...) [rw, bool, REST]'
+            - 'Routine aktivieren oder deaktivieren; "avm_ain" ist die Kennung der Routine (trg...) [rw, bool, AHA/REST]'
         # END generated by update_plugin_yaml.py
 
     avm_incoming_allowed:

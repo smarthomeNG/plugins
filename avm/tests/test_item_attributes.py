@@ -42,6 +42,14 @@ class TestItemAttributes(unittest.TestCase):
             'plugin.yaml does not match item_attributes_master.py, please run update_plugin_yaml.py',
         )
 
+    def test_comments_are_transferred_to_plugin_yaml(self):
+        comments = update_plugin_yaml.get_comments()
+        self.assertEqual(comments['statistics_energy_week'], '# since 2.4.0')
+        self.assertNotIn('switch_state', comments)
+        for name, comment in comments.items():
+            with self.subTest(name=name):
+                self.assertIn(f'- {name}  {comment}\n', self.content)
+
     def test_plugin_yaml_contains_all_values_and_descriptions(self):
         definition = self.metadata['item_attributes']['avm_data_type']
         self.assertEqual(definition['valid_list'], list(ATTRIBUTES))
