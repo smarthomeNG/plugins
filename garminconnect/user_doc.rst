@@ -140,4 +140,5 @@ Die Funktionen ``get_stats(date)``, ``get_heart_rates(date)`` und
 wird der aktuelle Tag verwendet. Das Datum kann beispielsweise als
 ``yyyy-mm-dd`` oder ``dd.mm.yyyy`` angegeben werden. ``get_activities``
 liefert die Aktivitätsliste und deren Summen als Dictionary; bei einem
-Anmeldefehler liefern die Funktionen ``None``.
+Anmeldefehler liefern die Funktionen ``None``. Aktivitäten werden direkt für
+den gewählten Tag abgefragt, auch wenn dieser weit zurückliegt.

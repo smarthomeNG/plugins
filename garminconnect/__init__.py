@@ -431,52 +431,38 @@ class GarminConnect(SmartPlugin):
             if api is None:
                 return None
 
-            today = self._get_date(date_str).strftime('%Y-%m-%d')
-            today_activities = []
-            page = 0
-            page_size = 100
+            date = self._get_date(date_str).strftime('%Y-%m-%d')
+            try:
+                activities = api.get_activities_by_date(date, date)
+            except (
+                GarminConnectAuthenticationError,
+                GarminConnectConnectionError,
+                GarminConnectTooManyRequestsError,
+            ) as err:
+                if isinstance(err, GarminConnectAuthenticationError):
+                    self._api = None
+                self.logger.error('Error retrieving activities: %s', err)
+                return None
 
-            while page < 10:
-                try:
-                    activities = api.get_activities(page * page_size, page_size)
-                except (
-                    GarminConnectAuthenticationError,
-                    GarminConnectConnectionError,
-                    GarminConnectTooManyRequestsError,
-                ) as err:
-                    if isinstance(err, GarminConnectAuthenticationError):
-                        self._api = None
-                    self.logger.error('Error retrieving activities: %s', err)
-                    return None
+            if not isinstance(activities, list):
+                self.logger.error('Invalid Garmin activities response')
+                return None
+            matching_activities = [
+                activity
+                for activity in activities
+                if isinstance(activity, dict)
+                and isinstance(activity.get('startTimeLocal'), str)
+                and activity['startTimeLocal'].startswith(date)
+            ]
 
-                if not isinstance(activities, list) or not activities:
-                    break
-
-                matching, found_older_activity = self._filter_activities(activities, today)
-                today_activities.extend(matching)
-                if found_older_activity or len(activities) < page_size:
-                    break
-                page += 1
-
-            return {'date': today, 'activities': today_activities, 'totals': self._activity_totals(today_activities)}
+            return {
+                'date': date,
+                'activities': matching_activities,
+                'totals': self._activity_totals(matching_activities),
+            }
         except Exception as err:
             self.logger.error('Error retrieving activities: %s', err)
             return None
-
-    @staticmethod
-    def _filter_activities(activities: list[object], date: str) -> tuple[list[dict], bool]:
-        matching = []
-        found_older = False
-        for activity in activities:
-            if not isinstance(activity, dict):
-                continue
-            start_time = activity.get('startTimeLocal')
-            if isinstance(start_time, str):
-                if start_time.startswith(date):
-                    matching.append(activity)
-                elif start_time[:10] < date:
-                    found_older = True
-        return matching, found_older
 
     @staticmethod
     def _activity_totals(activities: list[dict]) -> dict[str, int | float]:
