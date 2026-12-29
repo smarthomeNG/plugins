@@ -326,6 +326,7 @@ class Database(SmartPlugin):
         self._handled_items = []  # items that have a 'database' attribute set
         self._items_with_maxage = []  # items that have a 'database_maxage' attribute set
         self._maxage_worklist = []  # work copy of self._items_with_maxage
+        self._maxage_backlog = []  # items with more to clean up than one cycle handles, or with a failed attempt
         self._items_with_invalid_after = {}  # item -> configured database_invalid_after, in seconds
         self._item_by_id_cache = {}  # database id -> Item, for readLogCount()'s native-mode cagg routing
         self._item_id_cache = {}  # item path -> database id, id() is a stable 1:1 mapping once assigned
@@ -1760,7 +1761,7 @@ class Database(SmartPlugin):
 
         return
 
-    def markLogInvalid(self, id, time=None, changed=None, cur=NO_CURSOR, with_commit=True):
+    def markLogInvalid(self, id, time=None, changed=None, cur=NO_CURSOR):
         """
         Reversibly flag a database log record as invalid, preserving its value
 
@@ -1776,9 +1777,9 @@ class Database(SmartPlugin):
         :param cur: A database cursor object if available (optional)
         :return:
         """
-        self._log_store.set_quality(id, QUALITY_INVALID, time=time, changed=changed, cur=cur, commit=with_commit)
+        self._log_store.set_quality(id, QUALITY_INVALID, time=time, changed=changed, cur=cur)
 
-    def markLogValid(self, id, time=None, changed=None, cur=NO_CURSOR, with_commit=True):
+    def markLogValid(self, id, time=None, changed=None, cur=NO_CURSOR):
         """
         Undo markLogInvalid(): restore a database log record's val_quality to valid
 
@@ -1790,7 +1791,7 @@ class Database(SmartPlugin):
         :param cur: A database cursor object if available (optional)
         :return:
         """
-        self._log_store.set_quality(id, QUALITY_VALID, time=time, changed=changed, cur=cur, commit=with_commit)
+        self._log_store.set_quality(id, QUALITY_VALID, time=time, changed=changed, cur=cur)
 
     def build_orphanlist(self, log_activity=False):
         """See MaintenanceManager.build_orphanlist() (maintenance.py)."""

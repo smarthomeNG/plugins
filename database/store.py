@@ -24,6 +24,7 @@ are otherwise fully independent of the plugin lifecycle.
 
 import contextlib
 import logging
+from time import sleep
 
 from lib.db import NO_CURSOR
 from .constants import COL_ITEM_ID, BufferEntry, LogHead, QUALITY_VALID
@@ -218,11 +219,11 @@ class ItemStore:
             return _rename(tcur)
 
     def delete(self, item_id: int, cur=NO_CURSOR) -> None:
-        """Delete the item row *and* all its log rows, as one atomic unit.
+        """Delete the item row *and* all its log rows.
 
-        With ``cur`` omitted this acquires its own lock and commits both
-        deletes via ``self._db.transaction()`` - a crash between them
-        can never leave one done and the other not.
+        With ``cur`` omitted the log rows are deleted in chunks (see
+        :meth:`LogStore.delete_range`), the last of them together with the
+        item row - a failure can never leave log rows without their item.
 
         :param item_id: Database item ID.
         :param cur:     Optional cursor for transaction batching.
@@ -232,6 +233,7 @@ class ItemStore:
             log_store.delete_range(item_id, cur=cur)
             self._execute('DELETE FROM {item} WHERE id=:id;', {'id': item_id}, cur=cur)
             return
+        log_store.delete_range(item_id)
         with _self_healing_transaction(self._db) as tcur:
             log_store.delete_range(item_id, cur=tcur)
             self._execute('DELETE FROM {item} WHERE id=:id;', {'id': item_id}, cur=tcur)
@@ -297,6 +299,9 @@ class LogStore:
     :param table_names: Table-name mapping dict.
     :param logger:      Logger instance.
     """
+
+    delete_chunk_rows = 10000  # log rows deleted per transaction
+    delete_chunk_pause = 0.05  # seconds between two of them
 
     def __init__(self, db, table_names: dict, logger=None) -> None:
         self._db = db
@@ -425,9 +430,10 @@ class LogStore:
         All criteria are optional; if none are given, *all* rows for
         *item_id* are deleted.
 
-        No ``commit`` parameter: with ``cur`` omitted this acquires its own
-        lock and commits via ``self._db.transaction()`` (matching
-        :meth:`ItemStore.insert`) - with an explicit ``cur``, the caller
+        No ``commit`` parameter: with ``cur`` omitted this deletes in chunks
+        of :attr:`delete_chunk_rows`, each in a transaction of its own, so
+        that others get the lock in between; a failure raises and leaves the
+        chunks before it deleted. With an explicit ``cur``, the caller
         already holds the lock and owns the commit/rollback decision, so
         this never touches it.
 
@@ -453,8 +459,17 @@ class LogStore:
         if cur is not NO_CURSOR:
             self._execute(stmt, params, cur=cur)
             return
-        with _self_healing_transaction(self._db) as tcur:
-            self._execute(stmt, params, cur=tcur)
+        chunk_end = 'SELECT time FROM {log} WHERE ' + where + ' ORDER BY time LIMIT 1 OFFSET :chunk_offset;'
+        chunk_stmt = 'DELETE FROM {log} WHERE ' + where + ' AND time <= :chunk_end;'
+        while True:
+            with _self_healing_transaction(self._db) as tcur:
+                rows = self._fetchall(chunk_end, {**params, 'chunk_offset': self.delete_chunk_rows - 1}, cur=tcur)
+                if not rows:
+                    self._execute(stmt, params, cur=tcur)
+                    return
+                self._execute(chunk_stmt, {**params, 'chunk_end': rows[0][0]}, cur=tcur)
+            # the lock is not fair: without a pause, waiting threads would hardly get it
+            sleep(self.delete_chunk_pause)
 
     def set_quality(
         self,
@@ -468,7 +483,6 @@ class LogStore:
         changed_start=None,
         changed_end=None,
         cur=NO_CURSOR,
-        commit=True,
     ) -> None:
         """Set ``val_quality`` on matching log rows without touching their values.
 
@@ -476,6 +490,9 @@ class LogStore:
         action), as opposed to :meth:`delete_range` which permanently
         removes rows. ``duration``/``val_str``/``val_num``/``val_bool`` are
         left untouched.
+
+        Commits like :meth:`delete_range`: on its own without ``cur``, not
+        at all with one. A failure is raised to the caller.
 
         :param item_id:       Database item ID.
         :param quality:       New ``val_quality`` value.
@@ -486,7 +503,6 @@ class LogStore:
         :param changed_start: Lower bound on ``changed`` (optional).
         :param changed_end:   Upper bound on ``changed`` (optional).
         :param cur:           Optional cursor.
-        :param commit:        If ``True`` (default) commit after the update.
         """
         where, params = build_where_clause(
             item_id,
@@ -498,13 +514,12 @@ class LogStore:
             changed_end=changed_end,
         )
         params['quality'] = quality
-        try:
-            self._execute('UPDATE {log} SET val_quality=:quality WHERE ' + where + ';', params, cur=cur)
-            if commit:
-                self._db.commit()
-        except Exception as e:
-            self.logger.error('LogStore.set_quality: {}'.format(e))
-            self._db.rollback()
+        stmt = 'UPDATE {log} SET val_quality=:quality WHERE ' + where + ';'
+        if cur is not NO_CURSOR:
+            self._execute(stmt, params, cur=cur)
+            return
+        with _self_healing_transaction(self._db) as tcur:
+            self._execute(stmt, params, cur=tcur)
 
     # ── read ─────────────────────────────────────────────────────────────────
 
@@ -600,8 +615,10 @@ class LogStore:
         if exclude_duration is None:
             rows = self._fetchall('SELECT min(time) FROM {log} WHERE item_id=:id;', {'id': item_id}, cur=cur)
         else:
+            # not min(time): MariaDB then reads every row of the item, as duration is not indexed
             rows = self._fetchall(
-                'SELECT min(time) FROM {log} WHERE item_id=:id AND (duration IS NULL OR duration != :exclude_duration);',
+                'SELECT time FROM {log} WHERE item_id=:id AND (duration IS NULL OR duration != :exclude_duration)'
+                ' ORDER BY time LIMIT 1;',
                 {'id': item_id, 'exclude_duration': exclude_duration},
                 cur=cur,
             )
@@ -625,25 +642,47 @@ class LogStore:
             )
         return rows[0][0] if rows else None
 
-    def find_open(self, item_id: int, cur=NO_CURSOR) -> 'int | None':
+    def find_open(self, item_id: int, time_start: int, time_end: int, cur=NO_CURSOR) -> 'int | None':
         """Return the ``time`` of the still-open (``duration IS NULL``,
-        valid-quality) row for *item_id*, or ``None`` if there is none.
+        valid-quality) row of *item_id* in [*time_start*, *time_end*), or
+        ``None`` if there is none.
 
-        At most one such row can exist per item by construction - it is
-        the currently active value, not yet closed by a later change. A
-        no-data gap row (``val_quality != 0``) is also duration-NULL but
+        A no-data gap row (``val_quality != 0``) is also duration-NULL but
         is not "open" in this sense, so it is excluded.
 
-        :param item_id: Database item ID.
-        :param cur:     Optional cursor.
-        :rtype:         int | None
+        :param item_id:    Database item ID.
+        :param time_start: Inclusive lower bound on ``time``.
+        :param time_end:   Exclusive upper bound on ``time``.
+        :param cur:        Optional cursor.
+        :rtype:            int | None
         """
         rows = self._fetchall(
-            'SELECT time FROM {log} WHERE item_id=:id AND duration IS NULL AND val_quality=:quality;',
-            {'id': item_id, 'quality': QUALITY_VALID},
+            'SELECT time FROM {log} WHERE item_id=:id AND time>=:time_start AND time<:time_end'
+            ' AND duration IS NULL AND val_quality=:quality ORDER BY time DESC;',
+            {'id': item_id, 'time_start': time_start, 'time_end': time_end, 'quality': QUALITY_VALID},
             cur=cur,
         )
         return rows[0][0] if rows else None
+
+    def last_closed_row(self, item_id: int, time_start: int, time_end: int, cur=NO_CURSOR) -> 'tuple | None':
+        """Return ``(time, duration, val_str, val_num, val_bool)`` of the newest valid-quality row with a duration
+        in [*time_start*, *time_end*), or ``None`` if there is none.
+
+        :param item_id:    Database item ID.
+        :param time_start: Inclusive lower bound on ``time``.
+        :param time_end:   Exclusive upper bound on ``time``.
+        :param cur:        Optional cursor.
+        :rtype:            tuple | None
+        """
+        where, params = build_where_clause(item_id, time_start=time_start - 1, time_end=time_end, exclude_gaps=True)
+        rows = self._fetchall(
+            'SELECT time, duration, val_str, val_num, val_bool FROM {log} WHERE '
+            + where
+            + ' AND duration IS NOT NULL ORDER BY time DESC LIMIT 1;',
+            params,
+            cur=cur,
+        )
+        return rows[0] if rows else None
 
     def last_row(self, item_id: int, cur=NO_CURSOR) -> 'LogHead | None':
         """Return the row with the newest ``time`` for *item_id*, or ``None`` if the item has no rows.

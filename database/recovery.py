@@ -128,6 +128,35 @@ class CrashRecovery:
             plugin.logger.info(f'Database: closed {closed} log rows left open by an unclean shutdown')
         return closed
 
+    def _close_at_next_row(self, item_id: int, open_time: int, cur) -> bool:
+        """Close the open row at *open_time* at the item's next row, but one of an earlier run not after the last
+        flush before this run, when known.
+
+        :return: False if there is no next row, so that nothing tells when the row ended
+        """
+        store = self._plugin._log_store
+        next_time = store.next_time(item_id, open_time, cur=cur)
+        if next_time is None:
+            return False
+        last_flush = self._last_flush
+        if last_flush is not None and open_time >= self._plugin._plugin_start_ts:
+            last_flush = None
+        end = self._closing_time(open_time, next_time, last_flush)
+        store.close_open(item_id, open_time, end - open_time, cur=cur)
+        return True
+
+    def close_stale_between(self, item_id: int, time_start: int, time_end: int, live_time: 'int | None', cur) -> bool:
+        """Close the stale open rows of *item_id* in [*time_start*, *time_end*) within the caller's transaction.
+
+        :param live_time: ``time`` of the row holding the item's active value, which stays open; None if there is none
+        :return: False if a stale row had to stay open because it is the item's last one
+        """
+        closed_all = True
+        for open_time in self._plugin._log_store.open_row_times(item_id, time_start - 1, None, time_end, cur=cur):
+            if open_time != live_time:
+                closed_all = self._close_at_next_row(item_id, open_time, cur) and closed_all
+        return closed_all
+
     def recover_stale_slice(self) -> bool:
         """Examine the next ``window_rows`` log rows of one item and close the stale open rows among them, each at
         the time of the item's next row (but not after the last flush before this run, when known).
@@ -152,11 +181,7 @@ class CrashRecovery:
                 item_id = self._worklist[0]
                 upto = store.window_end(item_id, self._after, self.window_rows, cur=cur)
                 for open_time in store.open_row_times(item_id, self._after, upto, plugin._plugin_start_ts, cur=cur):
-                    next_time = store.next_time(item_id, open_time, cur=cur)
-                    if next_time is None:
-                        continue
-                    end = self._closing_time(open_time, next_time, self._last_flush)
-                    store.close_open(item_id, open_time, end - open_time, cur=cur)
+                    self._close_at_next_row(item_id, open_time, cur)
         except Exception as e:
             self._log_failure(e, 'recovering stale open log rows', plugin._db_maint)
             return True

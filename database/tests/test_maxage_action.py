@@ -1,5 +1,8 @@
+import datetime
 import time
 from unittest import mock
+
+import dateutil.tz
 
 from plugins.database.constants import COL_LOG_TIME, COL_LOG_DURATION, COL_LOG_VAL_NUM, COL_LOG_VAL_STR, QUALITY_NO_DATA
 from plugins.database.tests.base import TestDatabaseBase
@@ -498,6 +501,196 @@ class TestMaxageAction(TestDatabaseBase):
         self.assertEqual(now_ms, rows[0][COL_LOG_TIME])
         self.assertEqual(42.0, rows[0][COL_LOG_VAL_NUM])
 
+    def _compact(self, path, rows, val_type='num', action=None):
+        """Compact *rows* of (offset ms, duration ms, value) and return the resulting (hour, duration, row) list."""
+        hour = 3600 * 1000
+        plugin = self.plugin()
+        item = self.sh.items.return_item(path)
+        item_id = self.create_item(plugin, path)
+        start = self._old_bucket_start(hour, days_ago=5)
+        for offset, duration, val in rows:
+            plugin.insertLog(item_id, time=start + offset, duration=duration, val=val, it=val_type)
+        plugin._db.commit()
+        action = action or plugin._maxage_action_for(item)
+        plugin._compact_maxage(item, item_id, path, plugin.get_maxage_ts(item), action)
+        result = sorted(plugin.readLogs(item_id), key=lambda r: r[COL_LOG_TIME])
+        return [((r[COL_LOG_TIME] - start) / hour, r[COL_LOG_DURATION] / hour, r) for r in result]
+
+    def test_compact_maxage_avg_splits_a_value_lasting_several_intervals(self):
+        minute = 60 * 1000
+        rows = [(0, 50 * minute, 100.0), (50 * minute, 160 * minute, 1000.0), (210 * minute, 30 * minute, 0.0)]
+        result = self._compact('main.maxage_avg', rows)
+        self.assertEqual([(0, 1), (1, 1), (2, 1), (3, 1)], [r[:2] for r in result])
+        for expected, (_, _, row) in zip((250.0, 1000.0, 1000.0, 500.0), result):
+            self.assertAlmostEqual(expected, row[COL_LOG_VAL_NUM], places=3)
+
+    def test_compact_maxage_min_max_last_keep_a_lasting_value(self):
+        minute = 60 * 1000
+        rows = [(30 * minute, 120 * minute, 7.0), (150 * minute, 30 * minute, 9.0)]
+        for action, expected in (('min', [7, 7, 7]), ('max', [7, 7, 9]), ('last', [7, 7, 9])):
+            with self.subTest(action=action):
+                result = self._compact('main.maxage_min', rows, action=action)
+                self.assertEqual(expected, [r[2][COL_LOG_VAL_NUM] for r in result])
+        rows = [(30 * minute, 150 * minute, 'on')]
+        result = self._compact('main.maxage_last_str', rows, val_type='str')
+        self.assertEqual(['on'] * 3, [r[2][COL_LOG_VAL_STR] for r in result])
+
+    def test_compact_maxage_sum_countall_do_not_count_a_lasting_value_again(self):
+        for action, expected in (('sum', 5), ('countall', 1)):
+            with self.subTest(action=action):
+                result = self._compact('main.maxage_sum', [(0, 3 * 3600 * 1000, 5.0)], action=action)
+                self.assertEqual([expected], [r[2][COL_LOG_VAL_NUM] for r in result])
+
+    def test_compact_maxage_carried_value_ends_at_the_next_row_and_at_a_gap(self):
+        hour = 3600 * 1000
+        rows = [(0, 9 * hour, 4.0), (5 * hour // 2, hour // 2, 8.0)]
+        result = self._compact('main.maxage_avg', rows)
+        self.assertEqual([(0, 1), (1, 1), (2, 1)], [r[:2] for r in result])
+        self.assertAlmostEqual(6.0, result[2][2][COL_LOG_VAL_NUM], places=3)
+
+        result = self._compact('main.maxage_avg', [(0, hour // 2, 4.0), (3 * hour, hour, 8.0)])
+        self.assertEqual([0, 3], [r[0] for r in result], 'time without a value stays empty')
+
+    def test_compact_maxage_carried_value_stays_raw_behind_the_cutoff(self):
+        hour = 3600 * 1000
+        plugin = self.plugin()
+        item = self.sh.items.return_item('main.maxage_avg')
+        item_id = self.create_item(plugin, 'main.maxage_avg')
+        cutoff = plugin._timestamp(plugin.get_maxage_ts(item))
+        plugin.insertLog(item_id, time=cutoff - 2 * hour, duration=10 * hour, val=3.0, it='num')
+        plugin._db.commit()
+        plugin._compact_maxage(item, item_id, 'main.maxage_avg', plugin.get_maxage_ts(item), 'avg')
+        rows = sorted(plugin.readLogs(item_id), key=lambda r: r[COL_LOG_TIME])
+        self.assertEqual(
+            [(cutoff - 2 * hour, hour), (cutoff - hour, hour), (cutoff, 8 * hour)],
+            [(r[COL_LOG_TIME], r[COL_LOG_DURATION]) for r in rows],
+        )
+
+    def test_compact_maxage_closes_a_stale_open_row_at_the_next_row(self):
+        hour = 3600 * 1000
+        rows = [(0, None, 5.0), (2 * hour, hour // 2, 7.0)]
+        for action in ('avg', 'integrate'):
+            with self.subTest(action=action):
+                result = self._compact('main.maxage_avg', rows, action=action)
+                expected = [5.0, 5.0, 7.0] if action == 'avg' else [5.0 * 2 * hour, 7.0 * hour // 2]
+                self.assertEqual(expected, [r[2][COL_LOG_VAL_NUM] for r in result])
+
+    def test_close_stale_between_uses_the_last_flush_only_for_rows_of_earlier_runs(self):
+        plugin = self.plugin()
+        item_id = self.create_item(plugin, 'main.maxage_avg')
+        for start in (1000, 5000, 9000):
+            plugin.insertLog(item_id, time=start, duration=None, val=1.0, it='num')
+        plugin._db.commit()
+        plugin._recovery._last_flush = 3000
+        plugin._plugin_start_ts = 4000
+        with plugin._db.transaction() as cur:
+            self.assertTrue(plugin._recovery.close_stale_between(item_id, 1000, 9000, None, cur))
+            self.assertTrue(plugin._recovery.close_stale_between(item_id, 9000, 9001, 9000, cur), 'live row')
+            self.assertFalse(plugin._recovery.close_stale_between(item_id, 9000, 9001, None, cur), 'last row')
+        self.assertEqual([2000, 4000, None], [r[COL_LOG_DURATION] for r in plugin.readLogs(item_id)])
+
+    def test_compact_maxage_avg_of_rows_without_any_duration(self):
+        hour = 3600 * 1000
+        result = self._compact('main.maxage_avg', [(0, 0, 4.0), (1000, 0, 8.0), (hour, hour, 7.0)])
+        self.assertEqual([(0, 1, 6.0), (1, 1, 7.0)], [(*r[:2], r[2][COL_LOG_VAL_NUM]) for r in result])
+
+    def test_compact_maxage_avg_keeps_a_stale_last_row_next_to_closed_ones(self):
+        hour = 3600 * 1000
+        plugin = self.plugin()
+        item = self.sh.items.return_item('main.maxage_avg')
+        item_id = self.create_item(plugin, 'main.maxage_avg')
+        start = self._old_bucket_start(hour)
+        plugin.insertLog(item_id, time=start, duration=1000, val=1.0, it='num')
+        plugin.insertLog(item_id, time=start + 1000, duration=None, val=2.0, it='num')
+        plugin._db.commit()
+        plugin._compact_maxage(item, item_id, 'main.maxage_avg', plugin.get_maxage_ts(item), 'avg')
+        self.assertEqual([1.0, 2.0], sorted(r[COL_LOG_VAL_NUM] for r in plugin.readLogs(item_id)))
+
+    def test_backlog_is_worked_on_in_addition_to_the_worklist(self):
+        plugin = self.plugin()
+        big, other = (self.sh.items.return_item(f'main.maxage_{name}') for name in ('sum', 'min'))
+        plugin._items_with_maxage = [big, other]
+        cleaned = []
+
+        def clean(item):
+            cleaned.append(item)
+            if item is big:
+                plugin._maxage_backlog.append(item)
+
+        with mock.patch.object(plugin._maintenance, '_clean_up_item', side_effect=clean):
+            for _ in range(4):
+                plugin.remove_older_than_maxage()
+        self.assertEqual([big, big, other, big, other, big, other], cleaned)
+
+    def test_interval_bounds_of_whole_hours_follow_local_time(self):
+        plugin = self.plugin()
+        hour = 3600 * 1000
+        tz = dateutil.tz.gettz('Europe/Berlin')
+
+        def ms(*args):
+            return int(datetime.datetime(*args, tzinfo=tz).timestamp() * 1000)
+
+        with mock.patch.object(type(plugin.shtime), 'tzinfo', return_value=tz):
+            bounds = plugin._maxage.interval_bounds
+            for time_ms, hours, start, end in (
+                (ms(2024, 1, 10, 0, 30), 24, ms(2024, 1, 10), ms(2024, 1, 11)),
+                (ms(2024, 7, 10, 23, 59), 24, ms(2024, 7, 10), ms(2024, 7, 11)),
+                (ms(2024, 3, 31, 12), 24, ms(2024, 3, 31), ms(2024, 4, 1)),
+                (ms(2024, 10, 27, 12), 24, ms(2024, 10, 27), ms(2024, 10, 28)),
+                (ms(2024, 7, 10, 13), 12, ms(2024, 7, 10, 12), ms(2024, 7, 11)),
+                (ms(2024, 7, 10, 13, 5), 1, ms(2024, 7, 10, 13), ms(2024, 7, 10, 14)),
+            ):
+                with self.subTest(time_ms=time_ms, hours=hours):
+                    self.assertEqual((start, end), bounds(time_ms, hours * hour))
+            self.assertEqual(23 * hour, bounds(ms(2024, 3, 31, 12), 24 * hour)[1] - ms(2024, 3, 31))
+
+    def test_interval_bounds_always_contain_the_time_and_leave_no_gap(self):
+        plugin = self.plugin()
+        minute = 60 * 1000
+        first = 1711756800000  # 2024-03-30 00:00 UTC
+        for zone in ('Europe/Berlin', 'America/New_York', 'Asia/Kolkata', 'Australia/Lord_Howe', 'UTC'):
+            tz = dateutil.tz.gettz(zone)
+            with mock.patch.object(type(plugin.shtime), 'tzinfo', return_value=tz):
+                for interval in (15, 45, 60, 90, 120, 180, 1440, 10080):
+                    for day in (0, 7, 211, 218):
+                        for t in range(first + day * 1440 * minute, first + (day + 2) * 1440 * minute, 25 * minute):
+                            start, end = plugin._maxage.interval_bounds(t, interval * minute)
+                            self.assertTrue(start <= t < end, (zone, interval, t))
+                            self.assertEqual((start, end), plugin._maxage.interval_bounds(start, interval * minute))
+
+    def test_compact_maxage_day_interval_starts_at_local_midnight(self):
+        hour = 3600 * 1000
+        tz = dateutil.tz.gettz('Europe/Berlin')
+        plugin = self.plugin()
+        item = self.sh.items.return_item('main.maxage_avg')
+        item_id = self.create_item(plugin, 'main.maxage_avg')
+        midnight = int(datetime.datetime(2024, 10, 27, tzinfo=tz).timestamp() * 1000)
+        plugin.insertLog(item_id, time=midnight, duration=25 * hour, val=1.0, it='num')
+        plugin.insertLog(item_id, time=midnight + 25 * hour, duration=12 * hour, val=3.0, it='num')
+        plugin._db.commit()
+        with mock.patch.object(type(plugin.shtime), 'tzinfo', return_value=tz):
+            with mock.patch.object(plugin._maxage, 'interval_seconds_for', return_value=86400):
+                plugin._compact_maxage(item, item_id, 'main.maxage_avg', plugin.get_maxage_ts(item), 'avg')
+        rows = sorted(plugin.readLogs(item_id), key=lambda r: r[COL_LOG_TIME])
+        self.assertEqual(
+            [(midnight, 24 * hour, 1.0), (midnight + 25 * hour, 24 * hour, 3.0)],
+            [(r[COL_LOG_TIME], r[COL_LOG_DURATION], r[COL_LOG_VAL_NUM]) for r in rows],
+        )
+        self.assertNotIn(item, plugin._maxage_backlog)
+
+    def test_compact_maxage_does_not_requeue_a_finished_item(self):
+        plugin = self.plugin()
+        item = self.sh.items.return_item('main.maxage_sum')
+        item_id = self.create_item(plugin, 'main.maxage_sum')
+        plugin.insertLog(item_id, time=self._old_bucket_start(3600 * 1000), duration=1000, val=5.0, it='num')
+        plugin._db.commit()
+        plugin._maxage_worklist = []
+
+        time_end = plugin.get_maxage_ts(item)
+        plugin._compact_maxage(item, item_id, 'main.maxage_sum', time_end, plugin._maxage_action_for(item))
+
+        self.assertNotIn(item, plugin._maxage_backlog, 'only aggregate rows are left - nothing to requeue')
+
     def test_compact_maxage_is_self_healing_across_bounded_calls(self):
         # max_aggregate_intervals=1 forces two separate calls to fully
         # process two old buckets - there is no persisted cursor, so the
@@ -528,7 +721,7 @@ class TestMaxageAction(TestDatabaseBase):
         self.assertEqual(5.0, rows[0][COL_LOG_VAL_NUM])
         self.assertEqual(1000, rows[1][COL_LOG_DURATION], 'bucket2 must still be the original raw row')
         self.assertEqual(7.0, rows[1][COL_LOG_VAL_NUM])
-        self.assertIn(item, plugin._maxage_worklist, 'item must be requeued - a second old bucket remains')
+        self.assertIn(item, plugin._maxage_backlog, 'item must be requeued - a second old bucket remains')
 
         plugin._compact_maxage(item, item_id, 'main.maxage_sum', time_end, action)
         rows = sorted(plugin.readLogs(item_id), key=lambda r: r[COL_LOG_TIME])

@@ -316,6 +316,47 @@ class TestDatabaseBasic(TestDatabaseBase):
         self.assertEqual(10, res[0][4])  # val_num preserved
         self.assertEqual(3600, res[0][2])  # duration preserved
 
+    def test_markLogInvalid_holds_the_db_lock_until_its_commit(self):
+        plugin = self.plugin()
+        id = self.create_item(plugin, 'main.num')
+        plugin.insertLog(id, time=0, duration=3600, val=10, it='num')
+        held = []
+        commit = plugin._db.commit
+        with mock.patch.object(
+            plugin._db, 'commit', side_effect=lambda: (held.append(plugin._db._fdb_lock.locked()), commit())
+        ):
+            plugin.markLogInvalid(id, time=0)
+        self.assertTrue(held and all(held), held)
+
+    def test_markLogInvalid_with_a_cursor_leaves_the_transaction_to_the_caller(self):
+        plugin = self.plugin()
+        id = self.create_item(plugin, 'main.num')
+        plugin.insertLog(id, time=0, duration=3600, val=10, it='num')
+        with self.assertRaises(RuntimeError):
+            with plugin._db.transaction() as cur:
+                plugin.markLogInvalid(id, time=0, cur=cur)
+                raise RuntimeError('caller rolls back')
+        self.assertEqual(0, plugin.readLog(id, time=0)[0][7])
+
+    def test_delete_orphan_now_deletes_the_item_row_only_after_its_log(self):
+        plugin = self.plugin()
+        id = self.create_item(plugin, 'main.num')
+        plugin.insertLog(id, time=0, duration=3600, val=10, it='num')
+        with mock.patch.object(plugin._log_store, 'delete_range', side_effect=ConnectionError('gone')):
+            with self.assertRaises(ConnectionError):
+                plugin.delete_orphan_now('main.num')
+        self.assertIsNotNone(plugin.readItem(id))
+
+        plugin.delete_orphan_now('main.num')
+        self.assertIsNone(plugin.readItem(id))
+        self.assertEqual(0, plugin.readLogCount(id))
+
+    def test_markLogInvalid_raises_a_failure(self):
+        plugin = self.plugin()
+        with mock.patch.object(plugin._log_store, '_execute', side_effect=RuntimeError('db')):
+            with self.assertRaises(RuntimeError):
+                plugin.markLogInvalid(1, time=0)
+
     def test_markLogValid_restores_previously_invalidated_row(self):
         plugin = self.plugin()
         id = self.create_item(plugin, 'main.num')

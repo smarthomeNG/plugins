@@ -243,13 +243,11 @@ class MaintenanceManager:
 
     def delete_orphan_now(self, item_path):
         """
-        Delete an orphan item and all its log data in one unbounded pass, triggered
-        by a direct user action rather than the scheduled cleanup cycle.
+        Delete an orphan item and all its log data at once, triggered by a direct
+        user action rather than the scheduled cleanup cycle.
 
-        Unlike delete_orphan(), which chunks by delete_orphan_chunk_size for the
-        unattended scheduled cleanup, this mirrors deleteLog()'s own unguarded
-        single-item deletion (the plugin's existing pattern for a user-initiated
-        "delete now" click) and additionally removes the now-empty item row.
+        The item row goes last, so that a failure leaves an orphan that can be
+        deleted again instead of log rows without an item.
 
         :param item_path: path_name of the (orphan) item to delete
         """
@@ -257,7 +255,7 @@ class MaintenanceManager:
         if not plugin._ensure_db_maint():
             raise ConnectionError('Database maintenance connection not available')
         item_id = plugin.id(item_path, create=False)
-        plugin.deleteLog(item_id)
+        plugin._log_store.delete_range(item_id)
         with plugin._db_maint.transaction() as cur:
             plugin._execute(plugin._prepare('DELETE FROM {item} WHERE id = :id;'), {'id': item_id}, cur=cur)
         plugin._evict_item_caches(item_path=item_path)
@@ -378,7 +376,8 @@ class MaintenanceManager:
 
         No persisted resume cursor is kept: the next interval to compact is
         always simply the oldest remaining raw data for this item
-        (self._log_store.oldest_time - a cheap MIN(time) index seek).
+        (self._log_store.oldest_time - an index walk over the already
+        compacted rows that stops at the first raw one).
         Compaction always proceeds oldest-first and only deletes an
         interval's raw rows in the same transaction as writing its
         aggregate, so this is self-healing across restarts/crashes by
@@ -434,10 +433,14 @@ class MaintenanceManager:
             if oldest is None:
                 break  # nothing left to compact
 
-            interval_start = (oldest // interval_ms) * interval_ms
-            interval_end = interval_start + interval_ms
+            interval_start, interval_end = plugin._maxage.interval_bounds(oldest, interval_ms)
             if interval_end > cutoff_ms:
                 break  # this interval isn't entirely past the cutoff yet - leave it raw
+
+            closed_expr = expr
+            if action in plugin._maxage._MAXAGE_CLIPPED_ACTIONS:
+                rest = f'{interval_end} - time'
+                closed_expr = expr.replace('duration', f'CASE WHEN duration > {rest} THEN {rest} ELSE duration END')
 
             # transaction() ensures a failure here (e.g. a protocol
             # desync/dropped connection mid-statement) triggers a rollback
@@ -455,12 +458,15 @@ class MaintenanceManager:
             try:
                 with plugin._db.transaction(timeout=300) as cur:
                     # A crash orphan looks identical in storage but matches neither of the two times.
-                    open_time = plugin._log_store.find_open(item_id, cur=cur)
-                    open_in_interval = open_time is not None and interval_start <= open_time < interval_end
+                    open_time = plugin._log_store.find_open(item_id, interval_start, interval_end, cur=cur)
                     open_row = plugin._buffer_mgr.open_row(item)
-                    open_is_live = open_in_interval and (
+                    open_is_live = open_time is not None and (
                         plugin._timestamp(item.last_change()) == open_time
                         or (open_row is not None and open_row.time == open_time)
+                    )
+
+                    closed_all = open_time is None or plugin._recovery.close_stale_between(
+                        item_id, interval_start, interval_end, open_time if open_is_live else None, cur
                     )
 
                     if edge_order:
@@ -472,16 +478,27 @@ class MaintenanceManager:
                             item_id, edge_order, time_start=interval_start - 1, time_end=interval_end, cur=cur
                         )
                         value = plugin._item_value_tuple_rev(item_type, edge) if edge else None
+                    elif not closed_all and action in ('avg', 'integrate', 'duty_cycle'):
+                        value = None  # the item's last row, without anything telling how long it was valid
                     elif open_is_live and action in ('avg', 'integrate', 'duty_cycle'):
                         # Clipped to interval_end, not "now" - a provable bound (still open, so
                         # certainly still this value then), same technique as _series()'s duration_now.
-                        clipped_expr = expr.replace('duration', f'COALESCE(duration, {interval_end} - time)')
+                        clipped_expr = closed_expr.replace('duration', f'COALESCE(duration, {interval_end} - time)')
                         value = plugin._log_store.aggregate(
                             item_id, clipped_expr, time_start=interval_start - 1, time_end=interval_end, cur=cur
                         )
                     else:
                         value = plugin._log_store.aggregate(
-                            item_id, expr, time_start=interval_start - 1, time_end=interval_end, cur=cur
+                            item_id, closed_expr, time_start=interval_start - 1, time_end=interval_end, cur=cur
+                        )
+
+                    if value is None and closed_all and action in plugin._maxage._MAXAGE_UNWEIGHTED_EXPR:
+                        value = plugin._log_store.aggregate(
+                            item_id,
+                            plugin._maxage._MAXAGE_UNWEIGHTED_EXPR[action],
+                            time_start=interval_start - 1,
+                            time_end=interval_end,
+                            cur=cur,
                         )
 
                     if value is None:
@@ -494,7 +511,7 @@ class MaintenanceManager:
                         if valid_rows:
                             plugin.logger.warning(
                                 f'remove_older_: {itempath} interval at {interval_start} has {valid_rows} '
-                                f"valid rows but action '{action}' produced no value (all durations NULL?) - "
+                                f"valid rows but action '{action}' produced no value (end of the last value unknown?) - "
                                 f'leaving interval raw'
                             )
                             stalled = True
@@ -504,6 +521,10 @@ class MaintenanceManager:
                     # (time < interval_end) naturally skip it - value/quality untouched.
                     if open_is_live:
                         plugin._log_store.reanchor_open(item_id, open_time, interval_end, cur=cur)
+
+                    carried = None
+                    if action in plugin._maxage._MAXAGE_CARRY_ACTIONS:
+                        carried = self._carried_entry(item_id, item_type, interval_start, interval_end, cur)
 
                     # delete before insert: interval_start is derived from
                     # the oldest raw row's own timestamp, so a raw row can
@@ -522,6 +543,8 @@ class MaintenanceManager:
                             time=interval_start, duration=interval_ms, value=value, quality=QUALITY_VALID
                         )
                         plugin._log_store.insert(item_id, entry, item_type, now_ms, cur=cur)
+                        if carried is not None:
+                            plugin._log_store.insert(item_id, carried, item_type, now_ms, cur=cur)
             except TimeoutError:
                 plugin.logger.info(
                     f'remove_older_: {itempath} could not acquire database lock, giving up this compaction cycle'
@@ -562,17 +585,50 @@ class MaintenanceManager:
         if connection_failed:
             # Can't reliably tell if there's more work without querying the
             # DB again, which is exactly what just failed - requeue
-            # unconditionally so this item is retried next cycle rather
+            # unconditionally so this item is retried soon rather
             # than waiting for the worklist to rotate all the way around.
-            plugin._maxage_worklist.append(item)
+            plugin._maxage_backlog.append(item)
         else:
-            oldest = plugin._log_store.oldest_time(item_id)
-            if not stalled and oldest is not None and oldest + interval_ms <= cutoff_ms:
-                plugin._maxage_worklist.append(item)
+            oldest = plugin._log_store.oldest_time(item_id, exclude_duration=interval_ms)
+            if (
+                not stalled
+                and oldest is not None
+                and plugin._maxage.interval_bounds(oldest, interval_ms)[1] <= cutoff_ms
+            ):
+                plugin._maxage_backlog.append(item)
+
+    def _carried_entry(self, item_id, item_type, interval_start, interval_end, cur):
+        """
+        Return the part of an interval's last value that lasts beyond *interval_end* as a log entry of its own,
+        so that compacting the interval doesn't drop it.
+
+        :param item_id: database id of the item
+        :param item_type: type of the item
+        :param interval_start: inclusive start of the interval (ms)
+        :param interval_end: exclusive end of the interval (ms)
+        :param cur: cursor of the running transaction
+        :return: BufferEntry starting at *interval_end*, or None if the last value ends within the interval
+        """
+        plugin = self._plugin
+        last = plugin._log_store.last_closed_row(item_id, interval_start, interval_end, cur=cur)
+        if last is None:
+            return None
+        last_time, duration, *values = last
+        value_end = last_time + duration
+        next_time = plugin._log_store.next_time(item_id, interval_end - 1, cur=cur)
+        if next_time is not None:
+            value_end = min(value_end, next_time)
+        if value_end <= interval_end:
+            return None
+        value = plugin._item_value_tuple_rev(item_type, values)
+        return BufferEntry(time=interval_end, duration=value_end - interval_end, value=value, quality=QUALITY_VALID)
 
     def remove_older_than_maxage(self):
         """
-        Remove log entries older than maxage of an item
+        Remove log entries older than maxage of the next item, and of the next one of the backlog
+
+        An item with more to clean up than one cycle handles goes to the backlog. It is worked on in addition
+        to the worklist, so that neither has to wait for the other.
 
         Called by scheduler
         """
@@ -607,25 +663,33 @@ class MaintenanceManager:
             plugin.remove_orphan_items()
 
         # go to work
-        if plugin._maxage_worklist == []:
-            # Fill work list, if it is empty
-            if plugin._default_maxage == 0:
-                plugin._maxage_worklist = [i for i in plugin._items_with_maxage]
-            else:
-                plugin._maxage_worklist = [i for i in plugin._handled_items]
-            plugin.logger.info(f'remove_older_: Worklist filled with {len(plugin._maxage_worklist)} items')
+        if plugin._maxage_backlog:
+            self._clean_up_item(plugin._maxage_backlog.pop(0))
 
         if not plugin._maxage_worklist:
-            return  # nothing to do this cycle (no items with 'database' set)
+            # Fill work list, if it is empty
+            items = plugin._items_with_maxage if plugin._default_maxage == 0 else plugin._handled_items
+            plugin._maxage_worklist = [i for i in items if i not in plugin._maxage_backlog]
+            if plugin._maxage_worklist:
+                plugin.logger.info(f'remove_older_: Worklist filled with {len(plugin._maxage_worklist)} items')
 
-        item = plugin._maxage_worklist.pop(0)
+        if plugin._maxage_worklist:
+            self._clean_up_item(plugin._maxage_worklist.pop(0))
+
+    def _clean_up_item(self, item):
+        """
+        Delete or compact one cycle's share of an item's log entries older than maxage
+
+        :param item: item to clean up; it is put into the backlog if there is more to do or the attempt failed
+        """
+        plugin = self._plugin
         itempath = item.property.path
 
         # plugin.id() returns None on failure rather than raising, so a stuck DB must be checked for explicitly here.
         item_id = plugin.id(item, create=False)
         if item_id is None:
             plugin.logger.info(f'remove_older_: no id for item {itempath}, retrying next cycle')
-            plugin._maxage_worklist.append(item)
+            plugin._maxage_backlog.append(item)
             return
 
         time_end = plugin.get_maxage_ts(item)
@@ -673,7 +737,7 @@ class MaintenanceManager:
                     f'remove_older_: {itempath} could not read latest log entry, retrying next cycle: {e}',
                     exc_info=True,
                 )
-                plugin._maxage_worklist.append(item)
+                plugin._maxage_backlog.append(item)
                 return
             if new_must_keep_timestamp is None:
                 return
@@ -725,7 +789,7 @@ class MaintenanceManager:
                     f'remove_older_: {itempath} could not acquire database lock for deletion, retrying next cycle'
                     f'{plugin._db.lock_holder_description()}'
                 )
-                plugin._maxage_worklist.append(item)
+                plugin._maxage_backlog.append(item)
                 return
             except Exception as e:
                 # Same self-healing case as _compact_maxage()'s equivalent
@@ -736,15 +800,15 @@ class MaintenanceManager:
                 plugin._log_db_exception(
                     e, f'remove_older_: {itempath} deletion failed, retrying next cycle: {e}', exc_info=True
                 )
-                plugin._maxage_worklist.append(item)
+                plugin._maxage_backlog.append(item)
                 return
             time_used_for_deletion = time.time() - time_start_deletion
             plugin.logger.info(
                 f'remove_older_: {itempath} deleted {max_delete_logentries_str} of {count_log_records_to_delete_str} log entries - took {time_used_for_deletion:.2f} seconds, averaging {100 * time_used_for_deletion / plugin.max_delete_logentries:.4f} seconds per 100 entries'
             )
 
-            # Re-Add item to worklist, since there are more records to be deleted
-            plugin._maxage_worklist.append(item)
+            # there are more records to be deleted
+            plugin._maxage_backlog.append(item)
 
         elif count_log_records_to_delete:
             time_start_deletion = time.time()
