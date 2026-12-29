@@ -22,6 +22,7 @@
 #
 #########################################################################
 
+import calendar
 import datetime
 import hashlib
 import logging
@@ -146,6 +147,20 @@ def is_same_phone_number(number_1: str, number_2: str) -> bool:
         and international.endswith(national[1:])
         and 2 <= len(international) - len(national[1:]) <= 4
     )
+
+
+def subtract_months(timestamp: int, months: int) -> int:
+    """
+    Get the timestamp of the same day and time in local time the given number of calendar months earlier
+
+    If the earlier month is shorter, its last day is used.
+    """
+    if not months:
+        return timestamp
+    date = datetime.datetime.fromtimestamp(timestamp)
+    year, month = divmod(date.year * 12 + date.month - 1 - months, 12)
+    day = min(date.day, calendar.monthrange(year, month + 1)[1])
+    return int(date.replace(year=year, month=month + 1, day=day).timestamp())
 
 
 def clamp(n, min_n, max_n):
@@ -2901,14 +2916,18 @@ class FritzHome:
     COLOR_TEMP_RANGE = {'min': 2700, 'max': 6500}
     HKR_TEMP_RANGE = {'min': 8, 'max': 28, 'discrete': {0: 253, 100: 254}}
 
-    # Element and scale of the statistics by avm_data_type
+    # Element, scale and grid in seconds (None: first statistic of the element) of the statistics by avm_data_type
     STATISTICS = {
-        'statistics_temp': ('temperature', 10),  # raw value in 0.1°C
-        'statistics_hum': ('humidity', 1),  # raw value in percent
-        'statistics_voltage': ('voltage', 1000),  # raw value in 0.001V
-        'statistics_power': ('power', 100),  # raw value in 0.01W
-        'statistics_energy': ('energy', 1),  # raw value in 1Wh
+        'statistics_temp': ('temperature', 10, None),  # raw value in 0.1°C
+        'statistics_hum': ('humidity', 1, None),  # raw value in percent
+        'statistics_voltage': ('voltage', 1000, None),  # raw value in 0.001V
+        'statistics_power': ('power', 100, None),  # raw value in 0.01W
+        'statistics_energy': ('energy', 1, None),  # raw value in 1Wh, monthly values
+        'statistics_energy_daily': ('energy', 1, 86400),  # raw value in 1Wh, daily values
     }
+
+    # Grid in seconds used by the box for monthly statistics, regardless of the length of the months
+    STATISTICS_MONTHLY_GRID = 2678400
 
     # Use of the AHA-HTTP Interface and state of the REST API, see FritzHomeRest
     aha_enabled = True
@@ -3355,6 +3374,7 @@ class FritzHome:
         Get device statistics of device by avm_data_type
 
         Each serie is a list of lists for smartvisu like [[timestamp1, value1], [timestamp2, value2], ...]
+        in ascending order of the timestamps
         """
 
         dom = self.get_device_statistics(ain)
@@ -3362,24 +3382,24 @@ class FritzHome:
             return None
 
         series = {}
-        for avm_data_type, (name, scale) in self.STATISTICS.items():
-            # just the first statistic is used, if there are several ones with different grids
-            stats = dom.find(f'{name}/stats')
+        for avm_data_type, (name, scale, stats_grid) in self.STATISTICS.items():
+            stats = dom.find(f'{name}/stats' + (f"[@grid='{stats_grid}']" if stats_grid else ''))
             if stats is None or not stats.text:
                 continue
 
-            count = to_int(stats.attrib.get('count'))
             grid = to_int(stats.attrib.get('grid'))
             datatime = to_int(stats.attrib.get('datatime'))
             if self.device_statistics_min_grid == 0 or grid < self.device_statistics_min_grid:
                 self.device_statistics_min_grid = grid
 
-            # unknown values are represented by '-'
-            series[avm_data_type] = [
-                [datatime - (count - index) * grid, to_int(value) / scale]
-                for index, value in enumerate(stats.text.split(','), start=1)
+            # the first value is the newest one, unknown values are represented by '-'
+            monthly = grid == self.STATISTICS_MONTHLY_GRID
+            serie = [
+                [subtract_months(datatime, index) if monthly else datatime - index * grid, to_int(value) / scale]
+                for index, value in enumerate(stats.text.split(','))
                 if value.strip() != '-'
             ]
+            series[avm_data_type] = serie[::-1]
         return series
 
     def add_device_statistics_to_devices(self):
@@ -4879,6 +4899,7 @@ class FritzHome:
         statistics_voltage: Union[list, None] = None
         statistics_power: Union[list, None] = None
         statistics_energy: Union[list, None] = None
+        statistics_energy_daily: Union[list, None] = None
 
         def __init__(self, fritz=None, node=None):
             super().__init__(fritz, node)

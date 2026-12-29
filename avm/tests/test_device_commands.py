@@ -1,5 +1,6 @@
 """Requests sent to the Fritz!Box via TR-064 and AHA-HTTP interface."""
 
+import datetime
 import logging
 import unittest
 from types import SimpleNamespace
@@ -152,7 +153,7 @@ class TestDeviceStatistics(unittest.TestCase):
         <voltage><stats count="2" grid="10" datatime="10000">228615,229040</stats></voltage>
         <power><stats count="2" grid="10" datatime="10000">1067,0</stats></power>
         <energy><stats count="1" grid="2678400" datatime="10000">413</stats>
-            <stats count="1" grid="86400" datatime="10000">41</stats></energy>
+            <stats count="3" grid="86400" datatime="1000000">41,0,126</stats></energy>
     </devicestats>"""
     SENSOR = """<devicestats>
         <temperature><stats count="1" grid="900" datatime="10000">200</stats></temperature>
@@ -182,14 +183,28 @@ class TestDeviceStatistics(unittest.TestCase):
     def test_all_statistics_of_a_device(self):
         self.home.add_device_statistics_to_devices()
         socket = self.devices['socket']
-        self.assertEqual(socket.statistics_temp, [[8200, 24.5], [10000, 25.0]])
-        self.assertEqual(socket.statistics_voltage, [[9990, 228.615], [10000, 229.04]])
-        self.assertEqual(socket.statistics_power, [[9990, 10.67], [10000, 0.0]])
+        self.assertEqual(socket.statistics_temp, [[8200, 25.0], [10000, 24.5]])
+        self.assertEqual(socket.statistics_voltage, [[9990, 229.04], [10000, 228.615]])
+        self.assertEqual(socket.statistics_power, [[9990, 0.0], [10000, 10.67]])
         self.assertEqual(socket.statistics_energy, [[10000, 413]])
+        self.assertEqual(socket.statistics_energy_daily, [[827200, 126], [913600, 0], [1000000, 41]])
         self.assertFalse(hasattr(socket, 'statistics_hum'))
         self.assertEqual(self.devices['sensor'].statistics_temp, [[10000, 20.0]])
         self.assertEqual(self.devices['sensor'].statistics_hum, [[10000, 55]])
+        self.assertFalse(hasattr(self.devices['sensor'], 'statistics_energy_daily'))
         self.assertEqual(self.home.device_statistics_min_grid, 10)
+
+    def test_monthly_statistics_use_calendar_months(self):
+        def timestamp(*date):
+            return int(datetime.datetime(*date, 12, 30).timestamp())
+
+        newest = timestamp(2026, 3, 31)
+        self.responses['socket'] = f"""<devicestats><energy>
+            <stats count="5" grid="2678400" datatime="{newest}">5,4,3,-,1</stats></energy></devicestats>"""
+        self.assertEqual(
+            self.home.get_device_statistics_series('socket')['statistics_energy'],
+            [[timestamp(2025, 11, 30), 1], [timestamp(2026, 1, 31), 3], [timestamp(2026, 2, 28), 4], [newest, 5]],
+        )
 
     def test_one_request_for_devices_used_by_items(self):
         self.home.add_device_statistics_to_devices()

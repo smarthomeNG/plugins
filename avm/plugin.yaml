@@ -328,6 +328,7 @@ item_attributes:
             - statistics_voltage
             - statistics_power
             - statistics_energy
+            - statistics_energy_daily
             - unit_type
             - update_available
             # smarthome: hkr
@@ -529,7 +530,8 @@ item_attributes:
             - 'Wertestatistik für Feuchtigkeit [ro, list, AHA]'
             - 'Wertestatistik für Spannung [ro, list, AHA]'
             - 'Wertestatistik für Leistung [ro, list, AHA]'
-            - 'Wertestatistik für Energie [ro, list, AHA]'
+            - 'Wertestatistik für Energie in Wh (Monatswerte) [ro, list, AHA]'
+            - 'Wertestatistik für Energie in Wh (Tageswerte) [ro, list, AHA]'
             - 'Art der Einheit, z.B. avmPlugSocket, avmThermostat oder windowOpenCloseDetector [ro, str, REST]'
             - 'Update der Firmware des Gerätes verfügbar [ro, bool, REST]'
             # smarthome: hkr
