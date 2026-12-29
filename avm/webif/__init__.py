@@ -67,12 +67,12 @@ class WebInterface(SmartPluginWebIf):
             tr064_item_count = None
 
         if self.plugin.fritz_home is not None:
-            aha_items = self.plugin.get_aha_items()
-            aha_item_count = len(aha_items)
+            smarthome_items = self.plugin.get_smarthome_items()
+            smarthome_item_count = len(smarthome_items)
             logentries = self.plugin.fritz_home.get_device_log_from_lua_separated()
         else:
-            aha_items = None
-            aha_item_count = None
+            smarthome_items = None
+            smarthome_item_count = None
             if self.plugin.fritz_device:
                 logentries = self.plugin.fritz_device.get_device_log_from_tr064_separated()
             else:
@@ -96,8 +96,8 @@ class WebInterface(SmartPluginWebIf):
             tr064_item_count=tr064_item_count,
             call_monitor_items=call_monitor_items,
             call_monitor_item_count=call_monitor_item_count,
-            aha_items=aha_items,
-            aha_item_count=aha_item_count,
+            smarthome_items=smarthome_items,
+            smarthome_item_count=smarthome_item_count,
             logentries=logentries,
             p=self.plugin,
             webif_pagelength=pagelength,
@@ -143,17 +143,19 @@ class WebInterface(SmartPluginWebIf):
                 data['tr064_items_blacklistet'] = self.plugin.get_tr064_items_blacklisted()
 
             if self.plugin.fritz_home:
-                data['aha_items'] = {}
-                for item in self.plugin.get_aha_items():
-                    data['aha_items'][item.property.path] = {}
-                    data['aha_items'][item.property.path]['value'] = item()
-                    data['aha_items'][item.property.path]['last_update'] = item.property.last_update.strftime(
+                data['smarthome_items'] = {}
+                for item in self.plugin.get_smarthome_items():
+                    data['smarthome_items'][item.property.path] = {}
+                    data['smarthome_items'][item.property.path]['value'] = item()
+                    data['smarthome_items'][item.property.path]['last_update'] = item.property.last_update.strftime(
                         '%d.%m.%Y %H:%M:%S'
                     )
-                    data['aha_items'][item.property.path]['last_change'] = item.property.last_change.strftime(
+                    data['smarthome_items'][item.property.path]['last_change'] = item.property.last_change.strftime(
                         '%d.%m.%Y %H:%M:%S'
                     )
+                    data['smarthome_items'][item.property.path]['source'] = self.plugin.fritz_home.get_item_source(item)
                 data['aha_last_request'] = self.plugin.fritz_home.last_request
+                data['rest_last_request'] = self.plugin.fritz_home.last_rest_request
 
             data['maintenance'] = True if self.plugin.log_level <= 20 else False
 

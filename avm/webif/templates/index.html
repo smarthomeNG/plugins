@@ -126,10 +126,11 @@
 				shngInsertText (item+'_tr064_last_update', objResponse['tr064_items'][item]['last_update'], 'itemtable');
 				shngInsertText (item+'_tr064_last_change', objResponse['tr064_items'][item]['last_change'], 'itemtable');
 			}
-            for (var item in objResponse['aha_items']) {
-                shngInsertText (item+'_aha_value', objResponse['aha_items'][item]['value'], 'smarthomeitemtable', 5);
-				shngInsertText (item+'_aha_last_update', objResponse['aha_items'][item]['last_update'], 'smarthomeitemtable');
-				shngInsertText (item+'_aha_last_change', objResponse['aha_items'][item]['last_change'], 'smarthomeitemtable');
+            for (var item in objResponse['smarthome_items']) {
+                shngInsertText (item+'_smarthome_value', objResponse['smarthome_items'][item]['value'], 'smarthomeitemtable', 5);
+				shngInsertText (item+'_smarthome_last_update', objResponse['smarthome_items'][item]['last_update'], 'smarthomeitemtable');
+				shngInsertText (item+'_smarthome_last_change', objResponse['smarthome_items'][item]['last_change'], 'smarthomeitemtable');
+				shngInsertText (item+'_smarthome_source', objResponse['smarthome_items'][item]['source'], 'smarthomeitemtable');
 			}
             for (var item in objResponse['call_monitor']) {
                 shngInsertText (item+'_call_value', objResponse['call_monitor'][item]['value'], 'call_monitortable', 5);
@@ -138,6 +139,7 @@
 			}
 			shngInsertText ('tr064_blacklisted', objResponse['tr064_items_blacklistet'], 'maintenance_table', 5);
 			shngInsertText ('aha_last_request', objResponse['aha_last_request'], 'maintenance_table', 5);
+			shngInsertText ('rest_last_request', objResponse['rest_last_request'], 'maintenance_table', 5);
 
 		}
 	}
@@ -159,14 +161,14 @@
     {% set tab2title = "hidden" %} 
 {% endif %}
 
-{% if p.fritz_home and aha_item_count > 0 %}
-    {% set tab2title = _("<strong>"'AVM AHA Items'"</strong> (" ~ aha_item_count ~ ") ") %}
+{% if p.fritz_home and smarthome_item_count > 0 %}
+    {% set tab2title = _("<strong>"'AVM Smarthome Items'"</strong> (" ~ smarthome_item_count ~ ") ") %}
 {% else %}
     {% set tab2title = "hidden" %} 
 {% endif %}
 
 {% if p.fritz_home and len(p.fritz_home._devices) > 0%}
-    {% set tab3title = _("<strong>"'AVM AHA Devices'"</strong> (" ~ len(p.fritz_home._devices) ~ ") ") %}
+    {% set tab3title = _("<strong>"'AVM Smarthome Devices'"</strong> (" ~ len(p.fritz_home._devices) ~ ") ") %}
 {% else %}
     {% set tab3title = "hidden" %} 
 {% endif %}
@@ -236,7 +238,31 @@
                 {% endif %}
                 <strong>{{ _('FritzHome') }}</strong>
             </td>
-            <td class="py-1"></td>
+            <td class="py-1">
+                {% if p.fritz_home %}
+                    <strong>{{ _('REST-API') }}: </strong>
+                    {% if not p.fritz_home.rest_enabled %}
+                        {{ _('nicht aktiviert') }}
+                    {% elif p.fritz_home.rest_active %}
+                        {{ _('aktiv') }}
+                    {% elif p.fritz_home.rest_error %}
+                        {{ _('nicht verfügbar') }} ({{ p.fritz_home.rest_error }})
+                    {% else %}
+                        {{ _('noch nicht abgefragt') }}
+                    {% endif %}
+                    &nbsp;|&nbsp;
+                    <strong>{{ _('AHA') }}: </strong>
+                    {% if not p.fritz_home.aha_enabled %}
+                        {{ _('nicht aktiviert') }}
+                    {% elif p.fritz_home.rest_active %}
+                        {{ _('ergänzend') }}
+                    {% elif p.fritz_home.last_request %}
+                        {{ _('aktiv') }}
+                    {% else %}
+                        {{ _('noch nicht abgefragt') }}
+                    {% endif %}
+                {% endif %}
+            </td>
 			<td class="py-1">
                 <strong>{{ _('Passwort: ') }}</strong>
                 {{ p.get_parameter_value_for_display('password') }}
@@ -327,11 +353,12 @@
             <th class="value">{{ _('Wert') }}</th>
             <th class="update" style="text-align: center">{{ _('Letztes Update') }}</th>
             <th class="update" style="text-align: center">{{ _('Letzter Change') }}</th>
+            <th class="cycle" style="text-align: center">{{ _('Quelle') }}</th>
         </tr>
     </thead>
     <tbody>
-        {% if aha_items %}
-            {% for item in aha_items %}
+        {% if smarthome_items %}
+            {% for item in smarthome_items %}
                 {% set item_config = p.get_item_config(item) %}
                 <tr>
                     <td></td>
@@ -339,7 +366,7 @@
                     <td class="py-1">{{ item.property.type }}</td>
                     <td class="py-1">{{ item_config['avm_data_type'] }}</td>
                     <td class="py-1" style="text-align: right">{{ item_config['avm_data_cycle'] }}</td>
-                    <td class="py-1" id="{{ item.id() }}_aha_value">
+                    <td class="py-1" id="{{ item.id() }}_smarthome_value">
                         {% if item.property.value == True or item.property.value == False %}
                             {{ item.property.value|lower }}
                         {% elif item.property.value|int != 0 %}
@@ -348,8 +375,9 @@
                             {{ item.property.value }}
                         {% endif %}
                     </td>
-                    <td class="py-1" id="{{ item.id() }}_aha_last_update" style="text-align: center">{{ item.property.last_update.strftime('%d.%m.%Y %H:%M:%S') }}</td>
-                    <td class="py-1" id="{{ item.id() }}_aha_last_change" style="text-align: center">{{ item.property.last_change.strftime('%d.%m.%Y %H:%M:%S') }}</td>
+                    <td class="py-1" id="{{ item.id() }}_smarthome_last_update" style="text-align: center">{{ item.property.last_update.strftime('%d.%m.%Y %H:%M:%S') }}</td>
+                    <td class="py-1" id="{{ item.id() }}_smarthome_last_change" style="text-align: center">{{ item.property.last_change.strftime('%d.%m.%Y %H:%M:%S') }}</td>
+                    <td class="py-1" id="{{ item.id() }}_smarthome_source" style="text-align: center">{{ p.fritz_home.get_item_source(item) }}</td>
                 </tr>
             {% endfor %}
         {% endif %}
@@ -380,6 +408,22 @@
                     <td class="py-1">{{ p.fritz_home.get_device_by_ain(device.ain).__dict__ }}</td>
                 </tr>
             {% endfor %}
+            {% for uid, template in p.fritz_home.rest_templates.items() %}
+                <tr>
+                    <td></td>
+                    <td class="py-1">{{ uid }}</td>
+                    <td class="py-1">{% if template['scenario'] %}{{ _('Szenario') }}{% else %}{{ _('Vorlage') }}{% endif %}</td>
+                    <td class="py-1">{{ template }}</td>
+                </tr>
+            {% endfor %}
+            {% for uid, trigger in p.fritz_home.rest_triggers.items() %}
+                <tr>
+                    <td></td>
+                    <td class="py-1">{{ uid }}</td>
+                    <td class="py-1">{{ _('Routine') }}</td>
+                    <td class="py-1">{{ trigger }}</td>
+                </tr>
+            {% endfor %}
         {% endif %}
     </tbody>
 </table>
@@ -403,16 +447,12 @@
         {% if call_monitor_items %}
             {% for item in call_monitor_items %}
                 {% set item_id = item.id() %}
-                {% if p.get_instance_name() %}
-                    {% set instance_key = "avm_data_type@"+p.get_instance_name() %}
-                {% else %}
-                    {% set instance_key = "avm_data_type" %}
-                {% endif %}
+                {% set item_config = p.get_item_config(item) %}
                 <tr>
                     <td></td>
                     <td class="py-1">{{ item_id }}</td>
                     <td class="py-1">{{ item.property.type }}</td>
-                    <td class="py-1">{{ item.conf[instance_key]}}</td>
+                    <td class="py-1">{{ item_config['avm_data_type'] }}</td>
                     <td class="py-1" id="{{ item_id }}_call_value">
                         {% if item.property.value == True or item.property.value == False %}
                             {{ item.property.value|lower }}
@@ -532,7 +572,7 @@
                 {% if p.fritz_home %}
                 <tr>
                     <td></td>
-                    <td class="py-1">{{ "03 AHA Items @ Fritz_Home" }}</td>
+                    <td class="py-1">{{ "03 Smarthome Items @ Fritz_Home" }}</td>
                     <td class="py-1">{{ p.fritz_home.item_list() }}</td>
                 </tr>
                 <tr>
@@ -540,6 +580,13 @@
                     <td class="py-1">{{ " 04 AHA LastRequest XML" }}</td>
                     <td class="py-1" id="aha_last_request">{{ p.fritz_home.last_request | string }}</td>
                 </tr>
+                {% if p.fritz_home.rest_enabled %}
+                <tr>
+                    <td></td>
+                    <td class="py-1">{{ " 04 REST LastRequest JSON" }}</td>
+                    <td class="py-1" id="rest_last_request">{{ p.fritz_home.last_rest_request | string }}</td>
+                </tr>
+                {% endif %}
                 {% endif %}
                 {% if p.monitoring_service %}
                     <tr>

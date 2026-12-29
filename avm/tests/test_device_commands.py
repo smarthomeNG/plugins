@@ -4,8 +4,10 @@ import logging
 import unittest
 from types import SimpleNamespace
 from unittest import mock
+from xml.etree import ElementTree
 
 from plugins.avm import FritzBoxConnector, FritzDevice, FritzHome
+from plugins.avm.item_attributes import AHA_STATS_ATTRIBUTES
 
 
 class TestTr064Commands(unittest.TestCase):
@@ -143,6 +145,60 @@ class TestTr064Commands(unittest.TestCase):
             self.calls, [('set', {'NewEnable': 1}), ('set', {'NewEnable': 1}), ('poll',), ('set', {'NewEnable': 0})]
         )
         guest_time.assert_not_called()
+
+
+class TestDeviceStatistics(unittest.TestCase):
+    SOCKET = """<devicestats>
+        <temperature><stats count="3" grid="900" datatime="10000">245,-,250</stats></temperature>
+        <voltage><stats count="2" grid="10" datatime="10000">228615,229040</stats></voltage>
+        <power><stats count="2" grid="10" datatime="10000">1067,0</stats></power>
+        <energy><stats count="1" grid="2678400" datatime="10000">413</stats>
+            <stats count="1" grid="86400" datatime="10000">41</stats></energy>
+    </devicestats>"""
+    SENSOR = """<devicestats>
+        <temperature><stats count="1" grid="900" datatime="10000">200</stats></temperature>
+        <humidity><stats count="1" grid="900" datatime="10000">55</stats></humidity>
+    </devicestats>"""
+
+    def setUp(self):
+        self.home = object.__new__(FritzHome)
+        self.home.logger = logging.getLogger(__name__)
+        self.home.device_statistics_min_grid = 0
+        self.responses = {'socket': self.SOCKET, 'sensor': self.SENSOR, 'unused': self.SENSOR, 'offline': None}
+        self.devices = {ain: SimpleNamespace(ain=ain) for ain in self.responses}
+        self.home.get_devices = lambda: list(self.devices.values())
+        self.home.aha_request = mock.Mock(side_effect=self.get_response)
+
+        configs = [{'avm_data_type': name, 'index': ain} for name in AHA_STATS_ATTRIBUTES for ain in self.responses]
+        configs = [config for config in configs if config['index'] != 'unused']
+        configs.append({'avm_data_type': 'power', 'index': 'unused'})
+        self.home._plugin_instance = SimpleNamespace(
+            get_smarthome_items=lambda: configs, get_item_config=lambda config: config
+        )
+
+    def get_response(self, command, ain):
+        response = self.responses[ain]
+        return None if response is None else ElementTree.fromstring(response)
+
+    def test_all_statistics_of_a_device(self):
+        self.home.add_device_statistics_to_devices()
+        socket = self.devices['socket']
+        self.assertEqual(socket.statistics_temp, [[8200, 24.5], [10000, 25.0]])
+        self.assertEqual(socket.statistics_voltage, [[9990, 228.615], [10000, 229.04]])
+        self.assertEqual(socket.statistics_power, [[9990, 10.67], [10000, 0.0]])
+        self.assertEqual(socket.statistics_energy, [[10000, 413]])
+        self.assertFalse(hasattr(socket, 'statistics_hum'))
+        self.assertEqual(self.devices['sensor'].statistics_temp, [[10000, 20.0]])
+        self.assertEqual(self.devices['sensor'].statistics_hum, [[10000, 55]])
+        self.assertEqual(self.home.device_statistics_min_grid, 10)
+
+    def test_one_request_for_devices_used_by_items(self):
+        self.home.add_device_statistics_to_devices()
+        requested = [call.kwargs['ain'] for call in self.home.aha_request.call_args_list]
+        self.assertEqual(sorted(requested), ['offline', 'sensor', 'socket'])
+
+    def test_statistics_match_item_attributes(self):
+        self.assertEqual(set(FritzHome.STATISTICS), set(AHA_STATS_ATTRIBUTES))
 
 
 class TestAhaRequests(unittest.TestCase):

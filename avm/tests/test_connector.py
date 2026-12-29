@@ -157,7 +157,7 @@ class TestAhaWithConnector(unittest.TestCase):
 
 
 class TestPluginInit(unittest.TestCase):
-    PARAMETERS = {'host': 'fritz.box', 'avm_home_automation': True, 'call_monitor': False, 'ssl': True, 'verify': True}
+    PARAMETERS = {'host': 'fritz.box', 'avm_smarthome': 'aha', 'call_monitor': False, 'ssl': True, 'verify': True}
 
     def create_plugin(self, session):
         with (

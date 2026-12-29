@@ -38,3 +38,14 @@ plugin_translations:
         'de': '='
         'en': 'Do you really want to reconnect the internet connection?'
         'fr': ''
+    'Quelle': {'de': '=', 'en': 'Source', 'fr': ''}
+    'REST-API': {'de': '=', 'en': 'REST API', 'fr': ''}
+    'aktiv': {'de': '=', 'en': 'active', 'fr': ''}
+    'nicht aktiviert': {'de': '=', 'en': 'not activated', 'fr': ''}
+    'nicht verfügbar': {'de': '=', 'en': 'not available', 'fr': ''}
+    'AHA': {'de': '=', 'en': '=', 'fr': ''}
+    'ergänzend': {'de': '=', 'en': 'in addition', 'fr': ''}
+    'noch nicht abgefragt': {'de': '=', 'en': 'not requested yet', 'fr': ''}
+    'Szenario': {'de': '=', 'en': 'Scenario', 'fr': ''}
+    'Vorlage': {'de': '=', 'en': 'Template', 'fr': ''}
+    'Routine': {'de': '=', 'en': '=', 'fr': ''}
