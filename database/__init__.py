@@ -466,7 +466,9 @@ class Database(SmartPlugin):
                         with the item, caller, source and dest as arguments and in case of the knx plugin the value
                         can be sent to the knx with a knx write function within the knx plugin.
         """
-        if self.has_iattr(item.conf, 'database') and self.get_iattr_value(item.conf, 'database') not in ['no', 'false']:
+        if self.has_iattr(item.conf, 'database') and str(
+            self.get_iattr_value(item.conf, 'database')
+        ).strip().lower() not in ('no', 'false'):
             self._webdata.update({item.property.path: {}})
             self._handled_items.append(item)
             if self.has_iattr(item.conf, 'database_maxage'):

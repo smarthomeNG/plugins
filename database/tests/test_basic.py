@@ -901,3 +901,14 @@ class TestDatabaseBasic(TestDatabaseBase):
 
         # item must survive for a retry on the next cycle, not vanish silently
         self.assertIn('main.nodb', plugin.orphanlist)
+
+
+class TestDatabaseAttribute(TestDatabaseBase):
+    def test_off_is_recognized_in_every_spelling(self):
+        plugin = self.plugin()
+        item = self.sh.items.return_item('main.nodb')
+        for value in ('no', 'No', 'false', 'False', ' FALSE ', False):
+            with self.subTest(value=value):
+                item.conf['database'] = value
+                plugin.parse_item(item)
+                self.assertNotIn(item, plugin._handled_items)
