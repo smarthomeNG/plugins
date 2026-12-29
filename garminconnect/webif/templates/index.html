@@ -1,12 +1,13 @@
 {% extends "base_plugin.html" %}
 
 {% if day and month and year %}
-    {% set stats = p.get_stats(day+"."+month+"."+year) %}
-    {% set heart_rates = p.get_heart_rates(day+"."+month+"."+year) %}
+    {% set selected_date = '%04d-%02d-%02d' | format(year | int, month | int, day | int) %}
 {% else %}
-    {% set stats = p.get_stats() %}
-    {% set heart_rates = p.get_heart_rates() %}
+    {% set selected_date = none %}
 {% endif %}
+{% set stats = p.get_stats(selected_date) or {} %}
+{% set display_date = stats.get('calendarDate') or selected_date or now.strftime('%Y-%m-%d') %}
+{% set moderate_seconds = p._moderately_active_seconds(stats) %}
 
 {%- block scripts %}
 {{ super() }}
@@ -19,17 +20,29 @@
 {%- block styles %}
 {{ super() }}
 <link rel="stylesheet" href="/gstatic/bootstrap-datepicker/css/bootstrap-datepicker.min.css" type="text/css"/>
-    <script src="/gstatic/chartjs/Chart.min.css"></script>
+<link rel="stylesheet" href="/gstatic/chartjs/Chart.min.css" type="text/css"/>
+<style>
+    #items-table { width: 100%; min-width: 700px; table-layout: fixed; }
+    #items-table td { vertical-align: top; overflow-wrap: anywhere; }
+    #items-table pre { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 0; }
+</style>
 {%- endblock styles %}
 
 {% set logo_frame = false %}
 {% set use_bodytabs = true %}
 {% set language = p.get_sh().get_defaultlanguage() %}
 {% set tab1title = _('Tagesüberblick') %}
-{% set tab2title = _('Plugin-API') %}
-{% set tab3title = _('Rohdaten') %}
+{% set tab2title = _('Aktivitäten') %}
+{% set tab3title = _('Items') %}
+{% set tab4title = _('Plugin-API') %}
+{% set tab5title = _('Rohdaten') %}
 
 {% block headtable %}
+<div id="garmin-page-loading" role="status" hidden style="position: fixed; inset: 0; z-index: 2000; background: rgba(0, 0, 0, 0.3);">
+    <div class="card p-3" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);">
+        <span><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> {{ _('Daten werden geladen') }}</span>
+    </div>
+</div>
 <table class="table table-striped table-hover">
 	<tbody>
 		<tr>
@@ -49,14 +62,12 @@
 {% endblock %}
 
 {% block bodytab1 %}
-<div class="table-responsive" style="margin-left: 2px; margin-right: 2px;" class="row">
-	<div class="col-sm-12 pt-3">
-        <div class="tab-content" id="myTabContent">
-            <div style="float:right; width:220px;" id="datepicker">
-            </div>
-            <div style="margin-right: 220px;">
-                <h4 style="margin-left: 10px;">{{ _('Daten vom') }} {{ stats['calendarDate'][8:10] }}.{{ stats['calendarDate'][5:7] }}.{{ stats['calendarDate'][0:4] }}</h4>
-                <table class="table table-striped table-hover pluginList" style="width:500px; float:left;">
+<div class="container-fluid pt-3">
+    <div class="row">
+        <div class="col-12 col-lg-4 col-xl-auto mb-3 mb-lg-0">
+            <h4>{{ _('Daten vom') }} {{ display_date[8:10] }}.{{ display_date[5:7] }}.{{ display_date[0:4] }}</h4>
+            <div class="table-responsive" style="width: 500px; max-width: 100%;">
+                <table class="table table-striped table-hover pluginList">
                     <tbody>
                         {% if stats %}
                         <tr>
@@ -78,6 +89,9 @@
                             <td class="py-1" style="font-weight: bold;">{{ _('Aktivzeit') }}</td><td class="py-1">{% if stats['activeSeconds'] is not none %}{{ p.shtime.seconds_to_displaystring(stats['activeSeconds']) }}{% else %}-{% endif %}</td>
                         </tr>
                         <tr>
+                            <td class="py-1" style="font-weight: bold;">{{ _('Moderate Aktivzeit') }}</td><td class="py-1">{% if moderate_seconds is not none %}{{ p.shtime.seconds_to_displaystring(moderate_seconds) }}{% else %}-{% endif %}</td>
+                        </tr>
+                        <tr>
                             <td class="py-1" style="font-weight: bold;">{{ _('Sitzzeit') }}</td><td class="py-1">{% if stats['sedentarySeconds'] is not none %}{{ p.shtime.seconds_to_displaystring(stats['sedentarySeconds']) }}{% else %}-{% endif %}</td>
                         </tr>
                         <tr>
@@ -86,6 +100,15 @@
                         <tr>
                             <td class="py-1" style="font-weight: bold;">{{ _('Stresslevel') }}</td><td class="py-1">{% if stats['averageStressLevel'] is not none %}{{ stats['averageStressLevel'] }}{% else %}-{% endif %}</td>
                         </tr>
+                        <tr>
+                            <td class="py-1" style="font-weight: bold;">{{ _('Ruhepuls') }}</td><td class="py-1">{% if stats.get('restingHeartRate') is not none %}{{ stats['restingHeartRate'] }} {{ _('bpm') }}{% elif stats.get('allDayRestingHeartRate') is not none %}{{ stats['allDayRestingHeartRate'] }} {{ _('bpm') }}{% else %}-{% endif %}</td>
+                        </tr>
+                        <tr>
+                            <td class="py-1" style="font-weight: bold;">{{ _('Niedrigster Puls') }}</td><td class="py-1">{% if stats.get('minHeartRate') is not none %}{{ stats['minHeartRate'] }} {{ _('bpm') }}{% else %}-{% endif %}</td>
+                        </tr>
+                        <tr>
+                            <td class="py-1" style="font-weight: bold;">{{ _('Höchster Puls') }}</td><td class="py-1">{% if stats.get('maxHeartRate') is not none %}{{ stats['maxHeartRate'] }} {{ _('bpm') }}{% else %}-{% endif %}</td>
+                        </tr>
                         {% else %}
                         <td colspan="9"></td>
                         {% endif %}
@@ -93,37 +116,43 @@
                 </table>
             </div>
         </div>
+        <div class="col-12 col-lg mb-3 mb-lg-0" style="min-width: 0;">
+            <p id="heart-rate-status" role="status"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> {{ _('Daten werden geladen') }}</p>
+            <div style="position: relative; height: 260px;">
+                <canvas id="myChart"></canvas>
+            </div>
+        </div>
+        <div class="col-12 col-lg-3">
+            <div class="garmin-datepicker"></div>
+            {% if selected_date and selected_date < now.strftime('%Y-%m-%d') %}
+            <button id="update-history" type="button" class="btn btn-outline-primary mt-3">{{ _('Gespeicherten Tag aktualisieren') }}</button>
+            <p class="small mt-2">{{ _('Nur abgeschlossene Schnappschüsse. Aktuelle Items bleiben unverändert.') }}</p>
+            <div id="history-update-status" role="status" class="small" style="white-space: pre-wrap;"></div>
+            {% endif %}
+        </div>
     </div>
-</div>
-<br style="clear:both;"/>
-<div class="ml-4" style="width:90%; height:200px;">
-    <canvas id="myChart" width="500" height="150"></canvas>
+    <div class="row mt-3">
+        {% for id, title in [('activity-time', 'Aktivitätszeiten'), ('energy', 'Energieverbrauch'), ('activity-comparison', 'Aktivitätsvergleich'), ('steps', 'Schritte im Tagesverlauf'), ('stress', 'Stress im Tagesverlauf'), ('body_battery', 'Body Battery')] %}
+        <div class="col-12 col-xl-4 col-md-6 mb-3" style="min-width: 0;">
+            <h5>{{ _(title) }}</h5>
+            <p id="{{ id }}-status" role="status"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> {{ _('Daten werden geladen') }}</p>
+            <div style="position: relative; height: 240px;"><canvas id="{{ id }}-chart"></canvas></div>
+        </div>
+        {% endfor %}
+    </div>
 </div>
 
 <script>
-	$('#datepicker').datepicker({
-		language: "{{ language }}",
-		autoclose: true,
-		todayHighlight: true,
-		todayBtn: "linked",
-		endDate: "{% if language == 'en' %}{{ now.strftime('%m/%d/%Y') }}{% else %}{{ now.strftime('%d.%m.%Y') }}{% endif %}"
-	});
-	$('#datepicker').datepicker().on('changeDate', function(e) {
-		date = $('#datepicker').datepicker('getDate');
-		location.href='?day='+date.getDate()+'&month='+(date.getMonth()+1)+'&year='+date.getFullYear();
-    });
-    $('#datepicker').datepicker('update', '{% if day and month and year %}{% if language == 'en' %}{{ month }}/{{ day }}/{{ year }}{% else %}{{ day }}.{{ month }}.{{ year }}{% endif %}{% else %}{% if language == 'en' %}{{ now.strftime('%-m/%-d/%Y') }}{% else %}{{ now.strftime('%-d.%-m.%Y') }}{% endif %}{% endif %}');
-
     var ctx = document.getElementById('myChart').getContext('2d');
     var myChart = new Chart(ctx, {
         type: 'line',
         data: {
-            labels: [{% for heart_rate in heart_rates['heartRateValues'] %}{% if heart_rate[1] is not none %}'{{ (p.shtime.datetime_transform(p.shtime.tzinfo().utcoffset(now).total_seconds()+(heart_rate[0]/1000))).strftime('%H:%M') }}',{% endif %}{% endfor %}],
+            labels: [],
             datasets: [{
-                label: '{{ stats['calendarDate'][8:10] }}.{{ stats['calendarDate'][5:7] }}.{{ stats['calendarDate'][0:4] }}',
+                label: '{{ display_date[8:10] }}.{{ display_date[5:7] }}.{{ display_date[0:4] }}',
                 backgroundColor: 'rgb(255, 99, 132)',
                 borderColor: 'rgb(255, 99, 132)',
-                data: [{% for heart_rate in heart_rates['heartRateValues'] %}{% if heart_rate[1] is not none %}{{ heart_rate[1] }},{% endif %}{% endfor %}],
+                data: [],
                 fill: false,
             }]
         },
@@ -134,6 +163,7 @@
                 }
             },
             responsive: true,
+            maintainAspectRatio: false,
             title: {
                 display: true,
                 text: '{{ _('Heart Rate Chart') }}'
@@ -164,10 +194,233 @@
             }
         }
     });
+
+    window.addEventListener('beforeunload', () => {
+        document.getElementById('garmin-page-loading').hidden = false;
+    });
+    window.addEventListener('pageshow', () => {
+        document.getElementById('garmin-page-loading').hidden = true;
+    });
+
+    document.addEventListener('DOMContentLoaded', () => {
+    const historyButton = document.getElementById('update-history');
+    if (historyButton) {
+        historyButton.addEventListener('click', async () => {
+            if (!window.confirm({{ _('Gespeicherte Tageswerte mit frischen Garmin-Daten überschreiben? Fehlende Schnappschüsse werden nur zwischen vorhandenen Einträgen ergänzt.') | tojson }})) return;
+            const status = document.getElementById('history-update-status');
+            historyButton.disabled = true;
+            status.replaceChildren();
+            const spinner = document.createElement('span');
+            spinner.className = 'spinner-border spinner-border-sm';
+            spinner.setAttribute('aria-hidden', 'true');
+            status.append(spinner, ' ', {{ _('Daten werden geladen') | tojson }});
+            try {
+                const response = await fetch(new URL('update_history', window.location.href), {
+                    method: 'POST',
+                    headers: {'X-Garmin-History': '1'},
+                    body: new URLSearchParams({date: {{ selected_date | tojson }}}),
+                    cache: 'no-store'
+                });
+                if (!response.ok) throw new Error('HTTP ' + response.status);
+                const data = await response.json();
+                const labels = {
+                    updated: {{ _('Aktualisiert') | tojson }},
+                    inserted: {{ _('Ergänzt') | tojson }},
+                    skipped: {{ _('Übersprungen') | tojson }}
+                };
+                const reasons = {
+                    'missing-value': {{ _('Garmin-Wert fehlt') | tojson }},
+                    'wrong-database': {{ _('Item gehört nicht zur konfigurierten Datenbank') | tojson }},
+                    'missing-item': {{ _('Item fehlt in der Datenbank') | tojson }},
+                    'multiple-snapshots': {{ _('Mehrere Schnappschüsse in der letzten Sekunde') | tojson }},
+                    'open-snapshot': {{ _('Neuester oder noch offener Schnappschuss') | tojson }},
+                    'missing-neighbours': {{ _('Abgeschlossener Vorgänger oder späterer Eintrag fehlt') | tojson }}
+                };
+                status.textContent = data.results.map(result =>
+                    result.item + ': ' + labels[result.status] +
+                    (result.reason ? ' — ' + reasons[result.reason] : ' (' + result.value + ')')
+                ).join('\n');
+            } catch (error) {
+                status.textContent = {{ _('Gespeicherter Tag konnte nicht aktualisiert werden') | tojson }} + ' (' + error.message + ')';
+            } finally {
+                historyButton.disabled = false;
+            }
+        });
+    }
+    $('.garmin-datepicker').datepicker({
+        language: "{{ language }}",
+        autoclose: true,
+        todayHighlight: true,
+        todayBtn: "linked",
+        endDate: "{% if language == 'en' %}{{ now.strftime('%m/%d/%Y') }}{% else %}{{ now.strftime('%d.%m.%Y') }}{% endif %}"
+    }).datepicker('update', '{% if day and month and year %}{% if language == 'en' %}{{ month }}/{{ day }}/{{ year }}{% else %}{{ day }}.{{ month }}.{{ year }}{% endif %}{% else %}{% if language == 'en' %}{{ now.strftime('%m/%d/%Y') }}{% else %}{{ now.strftime('%d.%m.%Y') }}{% endif %}{% endif %}')
+      .on('changeDate', function() {
+        const date = $(this).datepicker('getDate');
+        document.getElementById('garmin-page-loading').hidden = false;
+        location.href='?day='+date.getDate()+'&month='+(date.getMonth()+1)+'&year='+date.getFullYear();
+    });
+
+    const detailsUrl = new URL('get_details', window.location.href);
+    {% if selected_date %}detailsUrl.searchParams.set('date', {{ selected_date | tojson }});{% endif %}
+    const loadError = {{ _('Daten konnten nicht geladen werden') | tojson }};
+    const noData = {{ _('Keine Daten verfügbar') | tojson }};
+    function renderChart(id, type, labels, values, unit) {
+        const status = document.getElementById(id + '-status');
+        if (!values.some(value => typeof value === 'number' && Number.isFinite(value) && value >= 0)) {
+            status.textContent = noData;
+            return;
+        }
+        status.textContent = '';
+        new Chart(document.getElementById(id + '-chart').getContext('2d'), {
+            type: type,
+            data: {labels: labels, datasets: [{
+                label: unit, data: values, backgroundColor: type === 'doughnut' ? ['#36a2eb', '#ff6384'] : '#36a2eb',
+                borderColor: '#36a2eb', fill: false, pointRadius: id === 'stress' ? 2 : 0, spanGaps: id === 'stress'
+            }]},
+            options: {
+                responsive: true, maintainAspectRatio: false,
+                legend: {display: type === 'doughnut'},
+                scales: type === 'doughnut' ? {} : {yAxes: [{ticks: {beginAtZero: true}, scaleLabel: {display: true, labelString: unit}}]}
+            }
+        });
+    }
+    const activitySeconds = {{ [stats.get('activeSeconds'), stats.get('highlyActiveSeconds'), moderate_seconds, stats.get('sedentarySeconds'), stats.get('sleepingSeconds')] | tojson }};
+    renderChart('activity-time', 'bar',
+        {{ [_('Aktivzeit'), _('Hochaktive Zeit'), _('Moderate Aktivzeit'), _('Sitzzeit'), _('Schlafdauer')] | tojson }},
+        activitySeconds.map(value => typeof value === 'number' && value >= 0 ? value / 3600 : null), {{ _('Stunden') | tojson }});
+    const totalEnergy = {{ stats.get('totalKilocalories') | tojson }};
+    const activeEnergy = {{ stats.get('activeKilocalories') | tojson }};
+    const energy = typeof totalEnergy === 'number' && typeof activeEnergy === 'number' &&
+        activeEnergy >= 0 && totalEnergy >= activeEnergy ? [activeEnergy, totalEnergy - activeEnergy] : [];
+    renderChart('energy', 'doughnut', {{ [_('Aktivkilokalorien'), _('Übrige Kilokalorien')] | tojson }}, energy, 'kcal');
+
+    function loadTimeSeries() {
+    for (const chart of ['steps', 'stress', 'body_battery']) {
+        const url = new URL('get_chart', window.location.href);
+        url.searchParams.set('chart', chart);
+        {% if selected_date %}url.searchParams.set('date', {{ selected_date | tojson }});{% endif %}
+        fetch(url, {credentials: 'same-origin'})
+            .then(response => {
+                if (!response.ok) throw new Error('HTTP ' + response.status);
+                return response.json();
+            })
+            .then(data => renderChart(chart, chart === 'steps' ? 'bar' : 'line', data.labels, data.values,
+                chart === 'steps' ? {{ _('Schritte') | tojson }} : chart === 'stress' ? {{ _('Stresslevel') | tojson }} : 'Body Battery'))
+            .catch(error => {
+                console.error('Garmin chart request failed:', chart, error);
+                document.getElementById(chart + '-status').textContent = loadError;
+            });
+    }
+    }
+
+    fetch(detailsUrl, {credentials: 'same-origin'})
+        .then(response => {
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            return response.json();
+        })
+        .then(data => {
+            if (data.heart_rates === null) {
+                document.getElementById('heart-rate-status').textContent = loadError;
+                document.getElementById('raw-heart-rates').textContent = loadError;
+            } else {
+                document.getElementById('heart-rate-status').textContent = '';
+                document.getElementById('raw-heart-rates').textContent = JSON.stringify(data.heart_rates, null, 2);
+                myChart.data.labels = data.heart_rate_labels;
+                myChart.data.datasets[0].data = data.heart_rate_values;
+                myChart.update();
+            }
+            if (data.activities_html === null) {
+                document.getElementById('activities-content').textContent = loadError;
+            } else {
+                document.getElementById('activities-content').innerHTML = data.activities_html;
+            }
+            if (data.activities && Array.isArray(data.activities.activities)) {
+                const activities = data.activities.activities;
+                renderChart('activity-comparison', 'bar',
+                    activities.map(activity => activity.activityName || (activity.activityType || {}).typeKey || '-'),
+                    activities.map(activity => typeof activity.duration === 'number' && activity.duration >= 0 ? activity.duration / 60 : null),
+                    {{ _('Minuten') | tojson }});
+            } else {
+                document.getElementById('activity-comparison-status').textContent = loadError;
+            }
+        })
+        .catch(error => {
+            console.error('Garmin details request failed:', error);
+            document.getElementById('heart-rate-status').textContent = loadError;
+            document.getElementById('raw-heart-rates').textContent = loadError;
+            document.getElementById('activities-content').textContent = loadError;
+            document.getElementById('activity-comparison-status').textContent = loadError;
+        })
+        .finally(loadTimeSeries);
+
+    const itemsStatus = document.getElementById('items-status');
+    const itemsError = document.getElementById('items-error');
+    const itemsTable = document.getElementById('items-table');
+    const itemsBody = itemsTable.querySelector('tbody');
+    const itemsEmpty = document.getElementById('items-empty');
+    const refreshItems = document.getElementById('refresh-items');
+
+    function loadItems() {
+        if (refreshItems.disabled) return;
+        refreshItems.disabled = true;
+        itemsStatus.hidden = false;
+        itemsError.hidden = true;
+        fetch(new URL('get_items', window.location.href), {credentials: 'same-origin'})
+            .then(response => {
+                if (!response.ok) throw new Error('HTTP ' + response.status);
+                return response.json();
+            })
+            .then(items => {
+                itemsBody.replaceChildren();
+                for (const item of items) {
+                    const row = itemsBody.insertRow();
+                    for (const value of [item.path, item.type, item.mapping]) {
+                        row.insertCell().textContent = value;
+                    }
+                    const valueCell = row.insertCell();
+                    if (item.mapping === 'activities' && item.value !== null && typeof item.value === 'object') {
+                        const details = document.createElement('details');
+                        const summary = document.createElement('summary');
+                        const formatted = document.createElement('pre');
+                        summary.textContent = 'JSON';
+                        formatted.textContent = JSON.stringify(item.value, null, 2);
+                        details.append(summary, formatted);
+                        valueCell.append(details);
+                    } else {
+                        valueCell.textContent = item.value;
+                    }
+                    row.insertCell().textContent = item.last_update;
+                }
+                itemsTable.hidden = items.length === 0;
+                itemsEmpty.hidden = items.length !== 0;
+            })
+            .catch(error => {
+                console.error('Garmin items request failed:', error);
+                itemsError.hidden = false;
+            })
+            .finally(() => {
+                itemsStatus.hidden = true;
+                refreshItems.disabled = false;
+            });
+    }
+
+    refreshItems.addEventListener('click', loadItems);
+    document.querySelector('[data-bs-target="#bodytab_3"]').addEventListener('shown.bs.tab', loadItems);
+    if (document.getElementById('bodytab_3').classList.contains('active')) loadItems();
+    });
 </script>
 {% endblock %}
 
 {% block bodytab2 %}
+    <div class="container-fluid pt-3">
+        <div class="row">
+            <div id="activities-content" class="col-12 col-md-8 col-lg-9" role="status"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> {{ _('Daten werden geladen') }}</div>
+            <div class="col-12 col-md-4 col-lg-3"><div class="garmin-datepicker"></div></div>
+        </div>
+    </div>
+{% endblock %}
+
+{% block bodytab4 %}
     <div class="container ml-1 pl-1 mr-1 pr-1 pt-3">
     {%  for function, dict in p.metadata.plugin_functions.items() %}
         <div class="card mb-2">
@@ -199,8 +452,31 @@
     </div>
 {% endblock %}
 
-{% block bodytab3 %}
+{% block bodytab5 %}
     <div class="container ml-1 pl-1 mr-1 pr-1 pt-3">
-    {{ stats }}<hr>{{ heart_rates }}
+    {{ stats }}<hr><pre id="raw-heart-rates"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> {{ _('Daten werden geladen') }}</pre>
+    </div>
+{% endblock %}
+
+{% block bodytab3 %}
+    <div class="container-fluid pt-3">
+        <p>{{ _('Die Item-Werte sind unabhängig vom ausgewählten Datum.') }}</p>
+        <button id="refresh-items" type="button" class="btn btn-shng btn-sm">{{ _('Items aktualisieren') }}</button>
+        <p id="items-status" role="status" hidden><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> {{ _('Daten werden geladen') }}</p>
+        <p id="items-error" role="alert" hidden>{{ _('Item-Werte konnten nicht geladen werden') }}</p>
+        <p id="items-empty" hidden>{{ _('Keine Garmin-Items konfiguriert') }}</p>
+        <div class="table-responsive">
+            <table id="items-table" class="table table-striped table-hover" hidden>
+                <colgroup>
+                    <col style="width: 23%;">
+                    <col style="width: 7%;">
+                    <col style="width: 18%;">
+                    <col style="width: 35%;">
+                    <col style="width: 17%;">
+                </colgroup>
+                <thead><tr><th>{{ _('Item') }}</th><th>{{ _('Typ') }}</th><th>{{ _('Garmin-Wert') }}</th><th>{{ _('Wert') }}</th><th>{{ _('Letztes Update') }}</th></tr></thead>
+                <tbody></tbody>
+            </table>
+        </div>
     </div>
 {% endblock %}

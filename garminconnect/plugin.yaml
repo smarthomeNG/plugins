@@ -12,7 +12,7 @@ plugin:
     documentation: 'http://smarthomeng.de/user/plugins_doc/config/garminconnect.html'   # url of documentation (wiki) page
     support: 'https://knx-user-forum.de/forum/supportforen/smarthome-py/1451496-support-thread-f%C3%BCr-das-garminconnect-plugin'
 
-    version: 1.2.2                 # Plugin version
+    version: 1.3.0                 # Plugin version
     sh_minversion: '1.6'             # minimum shNG version to use this plugin
 #    sh_maxversion:                # maximum shNG version to use this plugin (leave empty if latest)
     multi_instance: False          # plugin supports multi instance
@@ -39,18 +39,169 @@ parameters:
         description:
             de: 'Flag, ob Garmin Connect in China genutzt wird.'
             en: 'Flag, if Garmin Connect in China is being used.'
+    cycle:
+        type: int
+        default: 3600
+        description:
+            de: 'Intervall in Sekunden zwischen zwei Abfragen der täglichen Garmin-Daten.'
+            en: 'Interval in seconds between two requests for Garmin daily data.'
+    database_plugin:
+        type: str
+        default: database
+        description:
+            de: 'Konfigurationsname des database-Plugins für die manuelle Korrektur historischer Tageswerte.'
+            en: 'Configuration name of the database plugin used for manual historical daily corrections.'
 
-item_attributes: NONE
-    # Definition of item attributes defined by this plugin
+item_attributes:
+    garmin_history:
+        type: str
+        valid_list:
+            - total_kilocalories
+            - active_kilocalories
+            - total_steps
+            - total_distance_meters
+            - highly_active_seconds
+            - active_seconds
+            - moderately_active_seconds
+            - sedentary_seconds
+            - sleeping_seconds
+            - average_stress_level
+            - resting_heart_rate
+            - min_heart_rate
+            - max_heart_rate
+        description:
+            de: 'Garmin-Tageswert für ein separates numerisches Datenbank-Verlaufsitem. Nur manuell im Webinterface korrigiert; nicht mit garmin kombinieren.'
+            en: 'Garmin daily value for a separate numeric database-history item. Corrected manually in the web interface only; do not combine with garmin.'
+    garmin:
+        type: str
+        valid_list:
+            - activities
+            - total_kilocalories
+            - active_kilocalories
+            - total_steps
+            - total_distance_meters
+            - highly_active_seconds
+            - active_seconds
+            - moderately_active_seconds
+            - sedentary_seconds
+            - sleeping_seconds
+            - average_stress_level
+            - resting_heart_rate
+            - min_heart_rate
+            - max_heart_rate
+        valid_list_description:
+            de:
+                - 'Alle Garmin-Aktivitäten des aktuellen Tages sowie deren Summen als Dictionary.'
+                - 'Gesamter Energieverbrauch des Tages in Kilokalorien.'
+                - 'Aktiv verbrauchte Energie des Tages in Kilokalorien.'
+                - 'Gesamtzahl der Schritte des Tages.'
+                - 'Zurückgelegte Gesamtstrecke des Tages in Metern.'
+                - 'Zeit in Sekunden mit hoher Aktivität.'
+                - 'Gesamte aktive Zeit in Sekunden.'
+                - 'Zeit in Sekunden mit moderater Aktivität.'
+                - 'Zeit in Sekunden mit sitzender Aktivität.'
+                - 'Schlafdauer in Sekunden.'
+                - 'Durchschnittlicher Stresslevel des Tages.'
+                - 'Ruhepuls des Tages in Schlägen pro Minute.'
+                - 'Niedrigster Herzfrequenzwert des Tages in Schlägen pro Minute.'
+                - 'Höchster Herzfrequenzwert des Tages in Schlägen pro Minute.'
+            en:
+                - 'All Garmin activities for the current day and their summed totals as a dictionary.'
+                - 'Total energy expenditure for the day in kilocalories.'
+                - 'Active energy expenditure for the day in kilocalories.'
+                - 'Total number of steps for the day.'
+                - 'Total distance covered for the day in metres.'
+                - 'Time spent with high activity in seconds.'
+                - 'Total active time in seconds.'
+                - 'Time spent with moderate activity in seconds.'
+                - 'Time spent sedentary in seconds.'
+                - 'Sleep duration in seconds.'
+                - 'Average stress level for the day.'
+                - 'Resting heart rate for the day in beats per minute.'
+                - 'Lowest heart rate for the day in beats per minute.'
+                - 'Highest heart rate for the day in beats per minute.'
+        description:
+            de: 'Tageswert, der dem Item zugewiesen wird.'
+            en: 'Daily value to assign to the item.'
 
-item_structs: NONE
-  # Definition of item-structure templates for this plugin
+item_structs:
+    daily:
+        name: 'Tägliche Garmin-Statistiken'
+        activities:
+            name: 'Aktivitäten'
+            type: dict
+            garmin: activities
+        total_kilocalories:
+            name: 'Gesamtenergie'
+            type: num
+            garmin: total_kilocalories
+        active_kilocalories:
+            name: 'Aktivenergie'
+            type: num
+            garmin: active_kilocalories
+        total_steps:
+            name: 'Schritte'
+            type: num
+            garmin: total_steps
+        total_distance_meters:
+            name: 'Gesamtstrecke'
+            type: num
+            garmin: total_distance_meters
+        highly_active_seconds:
+            name: 'Hochaktive Zeit'
+            type: num
+            garmin: highly_active_seconds
+        active_seconds:
+            name: 'Aktivzeit'
+            type: num
+            garmin: active_seconds
+        moderately_active_seconds:
+            name: 'Moderate Aktivzeit'
+            type: num
+            garmin: moderately_active_seconds
+        sedentary_seconds:
+            name: 'Sitzzeit'
+            type: num
+            garmin: sedentary_seconds
+        sleeping_seconds:
+            name: 'Schlafdauer'
+            type: num
+            garmin: sleeping_seconds
+        average_stress_level:
+            name: 'Durchschnittliches Stresslevel'
+            type: num
+            garmin: average_stress_level
+        resting_heart_rate:
+            name: 'Ruhepuls'
+            type: num
+            garmin: resting_heart_rate
+        min_heart_rate:
+            name: 'Niedrigster Puls'
+            type: num
+            garmin: min_heart_rate
+        max_heart_rate:
+            name: 'Höchster Puls'
+            type: num
+            garmin: max_heart_rate
 
 logic_parameters: NONE
     # Definition of logic parameters defined by this plugin
 
 plugin_functions:
     # Definition of function interface of the plugin
+
+    get_activities:
+        type: dict
+        description:
+            de: 'Gibt alle Aktivitäten eines Tages und deren Summen zurück.'
+            en: 'Returns all activities for a day and their summed totals.'
+        parameters:
+            date:
+                type: str
+                mandatory: false
+                description:
+                    de: 'Datum im Format yyyy-mm-dd, yy-mm-dd, dd.mm.yyyy oder dd.mm.yy. Standard: heute.'
+                    en: 'Date in yyyy-mm-dd, yy-mm-dd, dd.mm.yyyy or dd.mm.yy format. Default: today.'
 
     get_stats:
         type: dict

@@ -1,0 +1,70 @@
+{% autoescape true %}
+{% macro distance(value) -%}
+    {%- set meters = value | round | int -%}
+    {{ meters // 1000 }} km {{ meters % 1000 }} m
+{%- endmacro %}
+{% macro duration(value) -%}
+    {%- set seconds = value | round | int -%}
+    {{ p.shtime.seconds_to_displaystring(seconds) if seconds else '0 s' }}
+{%- endmacro %}
+{% macro calories(value) -%}
+    {{ value | int if value is number and value == value | int else value }} {{ _('kcal') }}
+{%- endmacro %}
+<div class="container ml-1 pl-1 mr-1 pr-1 pt-3">
+    <h4>{{ _('Aktivitätsübersicht') }}: {{ display_date[8:10] }}.{{ display_date[5:7] }}.{{ display_date[0:4] }}</h4>
+    <table class="table table-striped table-hover pluginList">
+        <tbody>
+            <tr>
+                <td class="py-1" style="font-weight: bold;">{{ _('Anzahl') }}</td>
+                <td class="py-1">{{ activities.get('totals', {}).get('count', 0) }}</td>
+            </tr>
+            <tr>
+                <td class="py-1" style="font-weight: bold;">{{ _('Gesamtdistanz') }}</td>
+                <td class="py-1">{{ distance(activities.get('totals', {}).get('distance', 0)) }}</td>
+            </tr>
+            <tr>
+                <td class="py-1" style="font-weight: bold;">{{ _('Kilokalorien') }}</td>
+                <td class="py-1">{{ calories(activities.get('totals', {}).get('calories', 0)) }}</td>
+            </tr>
+            <tr>
+                <td class="py-1" style="font-weight: bold;">{{ _('Dauer') }}</td>
+                <td class="py-1">{{ duration(activities.get('totals', {}).get('duration', 0)) }}</td>
+            </tr>
+            <tr>
+                <td class="py-1" style="font-weight: bold;">{{ _('Schritte') }}</td>
+                <td class="py-1">{{ activities.get('totals', {}).get('steps', 0) }}</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <div class="table-responsive">
+        <table class="table table-striped table-hover pluginList">
+            <thead>
+                <tr>
+                    <th>{{ _('Aktivität') }}</th>
+                    <th>{{ _('Beginn') }}</th>
+                    <th>{{ _('Dauer') }}</th>
+                    <th>{{ _('Distanz') }}</th>
+                    <th>{{ _('Kilokalorien') }}</th>
+                    <th>{{ _('Schritte') }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for activity in activities.get('activities', []) %}
+                <tr>
+                    <td>{{ activity.get('activityName') or (activity.get('activityType') or {}).get('typeKey') or '-' }}</td>
+                    {% set start = activity.get('startTimeLocal') %}
+                    <td>{% if start %}{{ start[8:10] }}.{{ start[5:7] }}.{{ start[:4] }}{{ start[10:] | replace('T', ' ', 1) }}{% else %}-{% endif %}</td>
+                    <td>{% if activity.get('duration') is not none %}{{ duration(activity.get('duration')) }}{% else %}-{% endif %}</td>
+                    <td>{% if activity.get('distance') is not none %}{{ distance(activity.get('distance')) }}{% else %}-{% endif %}</td>
+                    <td>{% if activity.get('calories') is not none %}{{ calories(activity.get('calories')) }}{% else %}-{% endif %}</td>
+                    <td>{% if activity.get('steps') is not none %}{{ activity.get('steps') }}{% else %}-{% endif %}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="6">-</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endautoescape %}
