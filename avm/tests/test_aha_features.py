@@ -8,6 +8,7 @@ from xml.etree import ElementTree
 
 from plugins.avm import FritzHome, FritzHomeRest
 from plugins.avm.tests.test_aha import create_home
+from plugins.avm.tests.test_rest_api import OVERVIEW, SCENARIO, SOCKET, THERMOSTAT, create_response
 
 GROUP = 'grp1'
 TRIGGER = 'trg695F2D-3CBF1DC25'
@@ -230,6 +231,36 @@ class TestAhaReplacesRestApi(unittest.TestCase):
     def test_former_blind_action_is_not_repeated(self):
         self.home._devices['1'] = SimpleNamespace(blind_action='stop', buttons={})
         self.assertIsNone(self.home._get_item_value('1', 'blind_action'))
+
+
+def create_rest_home(items, smarthome, *overviews):
+    """Return a home, whose REST API answers with the given overviews one after the other, the last one repeatedly"""
+    home = create_home_with_items(items, FritzHomeRest)
+    home._plugin_instance.get_parameter_value = lambda name: None
+    home.aha_enabled = 'AHA' in smarthome
+    responses = [create_response(content=overview) for overview in overviews]
+
+    def request(method, route, body=None):
+        if method == 'GET' and route == home.OVERVIEW_ROUTE:
+            return responses.pop(0) if len(responses) > 1 else responses[0]
+        return create_response()
+
+    home._rest_request = mock.Mock(side_effect=request)
+    return home
+
+
+class TestRestWithoutReadableItems(unittest.TestCase):
+    def test_first_command_reads_the_overview(self):
+        commands = {
+            'template_apply': lambda home: home.apply_template(SCENARIO),
+            'set_target_temperature': lambda home: home.set_target_temperature(THERMOSTAT, 21),
+        }
+        for avm_data_type, command in commands.items():
+            with self.subTest(avm_data_type=avm_data_type):
+                home = create_rest_home([Item(avm_data_type, THERMOSTAT)], 'REST', OVERVIEW)
+                home.cyclic_item_update(read_all=True)
+                self.assertIsNot(command(home), False)
+                self.assertIn(home._rest_request.call_args.args[0], ('POST', 'PUT'))
 
 
 if __name__ == '__main__':

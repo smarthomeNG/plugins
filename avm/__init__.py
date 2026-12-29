@@ -5125,8 +5125,15 @@ class FritzHomeRest(FritzHome):
 
     # methods to change units
 
+    def _ensure_overview(self):
+        """Read the overview before a command; without readable items, the update cycle does not request it"""
+        known = self._units or self.rest_templates or self.rest_triggers
+        if not known and time.time() >= self._next_rest_try:
+            self.update_devices()
+
     def _has_rest_interface(self, ain: str, interface: str) -> bool:
         """Check, if the interface of the unit can be controlled by the REST API"""
+        self._ensure_overview()
         return interface in ((self._units.get(ain) or {}).get('interfaces') or {})
 
     def _put_unit(self, ain: str, interfaces: Dict[str, dict]) -> bool:
@@ -5295,6 +5302,7 @@ class FritzHomeRest(FritzHome):
         """
         if not apply:
             return False
+        self._ensure_overview()
         if self.aha_enabled and not self.rest_active:
             return super().apply_template(ain)
         if ain not in self.rest_templates:
@@ -5316,6 +5324,7 @@ class FritzHomeRest(FritzHome):
         :param enabled: state to be set
         :return: True, if the device accepted the command
         """
+        self._ensure_overview()
         if self.aha_enabled and not self.rest_active:
             return super().set_trigger_enabled(ain, enabled)
         if ain not in self.rest_triggers:
