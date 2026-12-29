@@ -10,7 +10,7 @@ from unittest import mock
 import requests
 
 from lib.item._internal._pathresolution import find_attribute_with_instance
-from plugins.avm import AVM, FritzAuthorizationError, FritzBoxConnector, FritzDevice, FritzHome
+from plugins.avm import AVM, FritzAuthorizationError, FritzBoxConnector, FritzDevice, FritzHome, FritzHttpInterfaceError
 
 
 class Item:
@@ -47,6 +47,7 @@ def create_plugin():
     plugin.fritz_home = None
     plugin.connector = None
     plugin.monitoring_service = None
+    plugin._unreachable_interfaces = set()
     plugin._cycle = 60
     plugin._call_monitor = False
     plugin._smarthome_interfaces = []
@@ -482,6 +483,76 @@ class TestRestart(unittest.TestCase):
         self.plugin.run()
         self.assertEqual(set(self.jobs), {'poll_tr064', 'poll_smarthome'})
         self.assertIsNotNone(self.plugin.monitoring_service)
+
+    def test_items_without_cycle_are_read_once(self):
+        for item in (self.uptime, self.temperature):
+            self.items[item]['avm_data_cycle'] = 0
+        with mock.patch.object(AVM, 'scheduler_add') as scheduler_add:
+            self.plugin.run()
+        self.assertEqual([call.args[0] for call in scheduler_add.call_args_list], ['poll_tr064', 'poll_smarthome'])
+        for call in scheduler_add.call_args_list:
+            self.assertNotIn('cycle', call.kwargs)
+            self.assertTrue(call.kwargs['cron'].startswith('init+'))
+
+    def test_unreachable_device_is_connected_later(self):
+        create = self.classes['FritzDevice'].side_effect
+        self.classes['FritzDevice'].side_effect = lambda *args: mock.Mock(connected=False)
+        self.classes['FritzBoxConnector'].side_effect = lambda *args: mock.Mock(
+            login=mock.Mock(side_effect=FritzHttpInterfaceError('offline'))
+        )
+        with self.assertLogs(__name__, 'WARNING'):
+            self.plugin.run()
+        self.assertIsNone(self.plugin.fritz_device)
+        self.assertIsNone(self.plugin.fritz_home)
+        self.assertEqual(set(self.jobs), {'connect'})
+
+        # nothing is done as long as the device is not reachable
+        self.classes['FritzDevice'].reset_mock()
+        with mock.patch.object(self.plugin, '_is_reachable', return_value=False):
+            self.jobs['connect']()
+        self.classes['FritzDevice'].assert_not_called()
+
+        self.classes['FritzDevice'].side_effect = create
+        self.classes['FritzBoxConnector'].side_effect = lambda *args: mock.Mock()
+        with mock.patch.object(self.plugin, '_is_reachable', side_effect=lambda name: name != 'call_monitor'):
+            self.jobs['connect']()
+        device = self.plugin.fritz_device
+        self.assertEqual(set(self.jobs), {'connect', 'poll_tr064', 'poll_smarthome'})
+        self.assertIsNone(self.plugin.monitoring_service)
+
+        with mock.patch.object(self.plugin, '_is_reachable', return_value=True):
+            self.jobs['connect']()
+        self.assertIs(self.plugin.fritz_device, device)
+        self.assertEqual(set(self.jobs), {'poll_tr064', 'poll_smarthome'})
+        self.plugin.monitoring_service.set_callmonitor_item_values_initially.assert_called_once_with()
+
+    def test_refused_login_is_not_repeated(self):
+        self.classes['FritzDevice'].side_effect = FritzAuthorizationError('Error 401')
+        self.classes['FritzBoxConnector'].side_effect = lambda *args: mock.Mock(
+            login=mock.Mock(side_effect=FritzAuthorizationError('Login failed'))
+        )
+        with self.assertLogs(__name__, 'WARNING'):
+            self.plugin.run()
+        self.assertEqual(self.jobs, {})
+
+    def test_stop_ends_tries_to_connect(self):
+        self.classes['FritzDevice'].side_effect = lambda *args: mock.Mock(connected=False)
+        with self.assertLogs(__name__, 'WARNING'):
+            self.plugin.run()
+        connect = self.jobs['connect']
+        self.plugin.stop()
+        self.assertEqual(self.jobs, {})
+        connect()
+        self.assertIsNone(self.plugin.fritz_device)
+
+    def test_reachable_uses_port_of_interface(self):
+        self.classes['FritzBoxConnector']._get_prefixed_host = FritzBoxConnector._get_prefixed_host
+        with mock.patch('plugins.avm.socket.create_connection') as create_connection:
+            for interface, port in (('smarthome', 443), ('call_monitor', 1012)):
+                self.assertTrue(self.plugin._is_reachable(interface))
+                self.assertEqual(create_connection.call_args.args, (('fritz.box', port),))
+            create_connection.side_effect = ConnectionRefusedError
+            self.assertFalse(self.plugin._is_reachable('smarthome'))
 
     def test_vpn_items_are_ignored_by_repeater(self):
         item = self.parse('device_vpn', avm_mac='00:00:00:00:00:01')

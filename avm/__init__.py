@@ -34,7 +34,7 @@ from abc import ABC
 from enum import IntFlag
 from typing import Dict
 from typing import Tuple, Union
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from xml.etree import ElementTree
 import lxml.etree as ET
 import requests
@@ -163,6 +163,13 @@ class AVM(SmartPlugin):
 
     PLUGIN_VERSION = '2.4.0'
 
+    # interfaces in the order to be connected
+    INTERFACES = ('tr064', 'smarthome', 'call_monitor')
+    CALL_MONITOR_PORT = 1012
+
+    # time in seconds between the tries to connect interfaces, which were not reachable at start
+    CONNECT_CYCLE = 60
+
     # ToDo: FritzHome.handle_updated_item: implement 'saturation'
     # ToDo: FritzHome.handle_updated_item: implement 'unmapped_hue'
     # ToDo: FritzHome.handle_updated_item: implement 'unmapped_saturation'
@@ -195,77 +202,160 @@ class AVM(SmartPlugin):
         self.connector = None
         self.fritz_home = None
         self.monitoring_service = None
+        self._unreachable_interfaces = set()
 
         # init WebIF
         self.init_webinterface(WebInterface)
 
-    def _connect(self):
-        """Establish the connections to the device; an interface, which is not available, is None"""
+    def _connect(self, interfaces: tuple = INTERFACES):
+        """
+        Establish the connections to the device; an interface, which is not available, is None
 
-        _host = self.get_parameter_value('host')
-        _port = self.get_parameter_value('port')
-        _verify = self.get_parameter_value('verify')
-        _username = self.get_parameter_value('username')
-        _passwort = self.get_parameter_value('password')
-        _call_monitor_incoming_filter = self.get_parameter_value('call_monitor_incoming_filter')
-        _log_entry_count = self.get_parameter_value('log_entry_count')
-        _use_tr064_backlist = self.get_parameter_value('tr064_item_blacklist')
-        ssl = self.get_parameter_value('ssl')
-        if ssl and not _verify:
+        :param interfaces: interfaces to be connected; those not reachable are added to _unreachable_interfaces
+        """
+        if self.get_parameter_value('ssl') and not self.get_parameter_value('verify'):
             urllib3.disable_warnings()
 
-        # init FritzDevice
+        connect = {
+            'tr064': self._connect_tr064,
+            'smarthome': self._connect_smarthome,
+            'call_monitor': self._connect_call_monitor,
+        }
+        for interface in interfaces:
+            self._unreachable_interfaces.discard(interface)
+            if not connect[interface]():
+                self._unreachable_interfaces.add(interface)
+
+    def _connect_tr064(self) -> bool:
+        """Init FritzDevice; Return False, if the device is not reachable and another try is useful"""
         try:
-            self.fritz_device = FritzDevice(
-                _host,
-                _port,
-                ssl,
-                _verify,
-                _username,
-                _passwort,
-                _call_monitor_incoming_filter,
-                _use_tr064_backlist,
-                _log_entry_count,
+            fritz_device = FritzDevice(
+                self.get_parameter_value('host'),
+                self.get_parameter_value('port'),
+                self.get_parameter_value('ssl'),
+                self.get_parameter_value('verify'),
+                self.get_parameter_value('username'),
+                self.get_parameter_value('password'),
+                self.get_parameter_value('call_monitor_incoming_filter'),
+                self.get_parameter_value('tr064_item_blacklist'),
+                self.get_parameter_value('log_entry_count'),
                 self,
             )
         except FritzAuthorizationError as e:
             self.logger.warning(
                 f'{e} occurred during establishing connection to FritzDevice via TR064-Interface. Not connected.'
             )
+            return True
+
+        if not fritz_device.connected:
+            self.logger.warning('FritzDevice is not reachable via TR064-Interface. Not connected.')
+            fritz_device.close()
+            return False
+
+        self.fritz_device = fritz_device
+        self.logger.info('Connection to FritzDevice via TR064-Interface established.')
+        return True
+
+    def _connect_smarthome(self) -> bool:
+        """
+        Init FritzBoxConnector and the interface using its session
+
+        Return False, if the device is not reachable and another try is useful. A refused login is not repeated, as the
+        device blocks further logins for a time increasing with each try.
+        """
+        if not self._smarthome_interfaces:
+            return True
+
+        connector = FritzBoxConnector(
+            self.get_parameter_value('host'),
+            self.get_parameter_value('ssl'),
+            self.get_parameter_value('verify'),
+            self.get_parameter_value('username'),
+            self.get_parameter_value('password'),
+            self.logger,
+        )
+        try:
+            connector.login()
+        except (FritzAuthorizationError, FritzHttpTimeoutError, FritzHttpInterfaceError) as e:
+            self.logger.warning(
+                f'{e} occurred during establishing connection to FritzDevice for smarthome devices. Not connected.'
+            )
+            connector.close()
+            return isinstance(e, FritzAuthorizationError)
+
+        self.connector = connector
+        log_entry_count = self.get_parameter_value('log_entry_count')
+        if 'rest' in self._smarthome_interfaces:
+            self.fritz_home = FritzHomeRest(connector, log_entry_count, self, 'aha' in self._smarthome_interfaces)
         else:
-            self.logger.info('Connection to FritzDevice via TR064-Interface established.')
+            self.fritz_home = FritzHome(connector, log_entry_count, self)
+        self.logger.info('Connection to FritzDevice for smarthome devices established.')
+        return True
 
-        # init FritzBoxConnector and the interfaces using its session
-        if self._smarthome_interfaces:
-            connector = FritzBoxConnector(_host, ssl, _verify, _username, _passwort, self.logger)
-            try:
-                connector.login()
-            except (FritzAuthorizationError, FritzHttpTimeoutError, FritzHttpInterfaceError) as e:
-                self.logger.warning(
-                    f'{e} occurred during establishing connection to FritzDevice for smarthome devices. Not connected.'
-                )
-                connector.close()
-            else:
-                self.connector = connector
-                if 'rest' in self._smarthome_interfaces:
-                    aha_enabled = 'aha' in self._smarthome_interfaces
-                    self.fritz_home = FritzHomeRest(connector, _log_entry_count, self, aha_enabled)
-                else:
-                    self.fritz_home = FritzHome(connector, _log_entry_count, self)
-                self.logger.info('Connection to FritzDevice for smarthome devices established.')
+    def _connect_call_monitor(self) -> bool:
+        """Init Callmonitor; Return False, if the device is not reachable and another try is useful"""
+        if not self._call_monitor:
+            return True
 
-        # init Call Monitor
-        if self._call_monitor and self.fritz_device and self.fritz_device.connected:
-            try:
-                self.monitoring_service = Callmonitor(
-                    _host, 1012, self.fritz_device.get_contact_name_by_phone_number, _call_monitor_incoming_filter, self
-                )
-            except FritzAuthorizationError as e:
-                self.logger.warning(
-                    f'{e} occurred during establishing connection to FritzDevice CallMonitor. Not connected.'
-                )
-            else:
-                self.logger.info('Connection to FritzDevice CallMonitor established.')
+        if not self.fritz_device:
+            return 'tr064' not in self._unreachable_interfaces
+
+        try:
+            self.monitoring_service = Callmonitor(
+                self.get_parameter_value('host'),
+                self.CALL_MONITOR_PORT,
+                self.fritz_device.get_contact_name_by_phone_number,
+                self.get_parameter_value('call_monitor_incoming_filter'),
+                self,
+            )
+        except FritzAuthorizationError as e:
+            self.logger.warning(
+                f'{e} occurred during establishing connection to FritzDevice CallMonitor. Not connected.'
+            )
+            return False
+
+        self.logger.info('Connection to FritzDevice CallMonitor established.')
+        return True
+
+    def _is_reachable(self, interface: str) -> bool:
+        """Check, if the device accepts connections for the interface"""
+        host = urlsplit(
+            FritzBoxConnector._get_prefixed_host(self.get_parameter_value('host'), self.get_parameter_value('ssl'))
+        )
+        port = {
+            'tr064': self.get_parameter_value('port'),
+            'smarthome': host.port or (443 if host.scheme == 'https' else 80),
+            'call_monitor': self.CALL_MONITOR_PORT,
+        }[interface]
+        try:
+            socket.create_connection((host.hostname, port), timeout=3).close()
+        except OSError:
+            return False
+        return True
+
+    def _connect_unreachable_interfaces(self):
+        """Connect the interfaces, which were not reachable at start, as soon as they are; called by scheduler"""
+        # do not block stop() while waiting for the device
+        interfaces = [interface for interface in self._unreachable_interfaces.copy() if self._is_reachable(interface)]
+        if not interfaces:
+            self.logger.debug(f'Interfaces {sorted(self._unreachable_interfaces)} are still not reachable.')
+            return
+
+        with self._run_lock:
+            if not self.alive:
+                return
+
+            # keep the order, as the call monitor needs tr064
+            interfaces = tuple(
+                name for name in self.INTERFACES if name in interfaces and name in self._unreachable_interfaces
+            )
+            self._connect(interfaces)
+            self._prepare_items()
+            self._create_cyclic_schedulers()
+            if 'call_monitor' in interfaces and self.monitoring_service:
+                self.monitoring_service.set_callmonitor_item_values_initially()
+            if not self._unreachable_interfaces:
+                self.scheduler_remove('connect')
 
     def _get_smarthome_interfaces(self) -> list:
         """Return the interfaces to be used for smarthome devices: 'aha', 'rest', both or none of them"""
@@ -283,32 +373,6 @@ class AVM(SmartPlugin):
         """
         Run method for the plugin
         """
-
-        def create_cyclic_scheduler(target: str, items: list, fct, offset: int) -> bool:
-            """Create the scheduler to handle cyclic read commands and find the proper time for the cycle."""
-
-            # find the shortest cycle
-            shortestcycle = -1
-            for item in items:
-                item_cycle = self.get_item_config(item)['avm_data_cycle']
-                if item_cycle != 0 and (shortestcycle == -1 or item_cycle < shortestcycle):
-                    shortestcycle = item_cycle
-
-            # start the worker thread
-            if shortestcycle != -1:
-                # balance unnecessary calls and precision
-                workercycle = int(shortestcycle / 2)
-                # just in case it already exists...
-                if self.scheduler_get(f'poll_{target}'):
-                    self.scheduler_remove(f'poll_{target}')
-                self.scheduler_add(f'poll_{target}', fct, cycle=workercycle, prio=5, offset=offset)
-                self.logger.info(
-                    f'{target}: Added cyclic worker thread ({workercycle} sec cycle). Shortest item update cycle found: {shortestcycle} sec'
-                )
-                return True
-            else:
-                return False
-
         self.logger.debug('Run method called')
         with self._run_lock:
             if self.alive:
@@ -319,23 +383,72 @@ class AVM(SmartPlugin):
             self._connect()
             self._prepare_items()
 
-            if self.fritz_device:
-                create_cyclic_scheduler(
-                    target='tr064', items=self.get_tr064_items(), fct=self.fritz_device.cyclic_item_update, offset=2
-                )
-
-            if self.fritz_home and self.fritz_device and self.fritz_device.is_fritzbox():
-                create_cyclic_scheduler(
-                    target='smarthome',
-                    items=self.get_smarthome_items(),
-                    fct=self.fritz_home.cyclic_item_update,
-                    offset=4,
-                )
+            self._create_cyclic_schedulers()
 
             self.alive = True
 
+            if self._unreachable_interfaces:
+                self.logger.warning(
+                    f'Device is not reachable for {sorted(self._unreachable_interfaces)}. Next try in {self.CONNECT_CYCLE} seconds.'
+                )
+                self.scheduler_add(
+                    'connect',
+                    self._connect_unreachable_interfaces,
+                    cycle=self.CONNECT_CYCLE,
+                    prio=5,
+                    offset=self.CONNECT_CYCLE,
+                )
+
             if self.monitoring_service:
                 self.monitoring_service.set_callmonitor_item_values_initially()
+
+    def _create_cyclic_schedulers(self):
+        """Create the schedulers of the connected interfaces, which do not exist yet"""
+        if self.fritz_device and not self.scheduler_get('poll_tr064'):
+            self._create_cyclic_scheduler(
+                target='tr064', items=self.get_tr064_items(), fct=self.fritz_device.cyclic_item_update, offset=2
+            )
+
+        if (
+            self.fritz_home
+            and self.fritz_device
+            and self.fritz_device.is_fritzbox()
+            and not self.scheduler_get('poll_smarthome')
+        ):
+            self._create_cyclic_scheduler(
+                target='smarthome', items=self.get_smarthome_items(), fct=self.fritz_home.cyclic_item_update, offset=4
+            )
+
+    def _create_cyclic_scheduler(self, target: str, items: list, fct, offset: int) -> bool:
+        """Create the scheduler to handle cyclic read commands and find the proper time for the cycle."""
+
+        # find the shortest cycle
+        shortestcycle = -1
+        for item in items:
+            item_cycle = self.get_item_config(item)['avm_data_cycle']
+            if item_cycle != 0 and (shortestcycle == -1 or item_cycle < shortestcycle):
+                shortestcycle = item_cycle
+
+        # start the worker thread
+        if shortestcycle != -1:
+            # balance unnecessary calls and precision
+            workercycle = int(shortestcycle / 2)
+            # just in case it already exists...
+            if self.scheduler_get(f'poll_{target}'):
+                self.scheduler_remove(f'poll_{target}')
+            self.scheduler_add(f'poll_{target}', fct, cycle=workercycle, prio=5, offset=offset)
+            self.logger.info(
+                f'{target}: Added cyclic worker thread ({workercycle} sec cycle). Shortest item update cycle found: {shortestcycle} sec'
+            )
+            return True
+
+        if items:
+            # all items are just read once
+            self.scheduler_add(f'poll_{target}', fct, prio=5, cron=f'init+{offset}')
+            self.logger.info(f'{target}: Items will be read once, as no item has an update cycle.')
+            return True
+
+        return False
 
     def stop(self):
         """
@@ -373,6 +486,10 @@ class AVM(SmartPlugin):
 
     def _disconnect(self):
         """Close the connections to the device"""
+
+        if self._unreachable_interfaces:
+            self.scheduler_remove('connect')
+            self._unreachable_interfaces.clear()
 
         if self.fritz_device:
             self.scheduler_remove('poll_tr064')
@@ -1028,6 +1145,9 @@ class FritzDevice:
                 raise FritzAuthorizationError(
                     f"Error {conn_test_result}-'{self.ERROR_CODES.get(conn_test_result, 'unknown')}'"
                 )
+            # an error of the connection has already been logged
+            if conn_test_result is None:
+                return
 
             self.connected = True
             if self.is_fritzbox():
