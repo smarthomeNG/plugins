@@ -12,18 +12,26 @@ plugin:
 #    documentation: https://github.com/smarthomeNG/smarthome/wiki/CLI-Plugin        # url of documentation (wiki) page
 #    support: https://knx-user-forum.de/forum/supportforen/smarthome-py
 
-    version: 1.0.0                  # Plugin version (must match the version specified in __init__.py)
-    sh_minversion: '1.8'              # minimum shNG version to use this plugin
+    version: 2.0.0                  # Plugin version (must match the version specified in __init__.py)
+    sh_minversion: '2.1.0-dev.3'      # minimum shNG version to use this plugin
 #    sh_maxversion:                 # maximum shNG version to use this plugin (leave empty if latest)
 #    py_minversion: 3.6             # minimum Python version to use for this plugin
 #    py_maxversion:                 # maximum Python version to use for this plugin (leave empty if latest)
     multi_instance: false           # plugin supports multi instance
-    restartable: unknown
+    restartable: true
     classname: RPi_Info             # class containing the plugin
 
 parameters:
+    pause_item:
+        type: str
+        default: ''
+        description:
+            de: 'Item, um die Ausführung des Plugins zu steuern'
+            en: 'item for controlling plugin execution'
+
     poll_cycle:
         type: int
+        valid_min: 1
         default: 120
         description:
             de: 'Zyklus, in dem die Informationen abgefragt werden sollen.'
@@ -220,15 +228,15 @@ plugin_functions:
         type: int
         description:
             de: 'Laufzeit des RPi'
-            en: 'Uptime of PRi'
+            en: 'Uptime of RPi'
 
-    uptime_str:
+    uptime_string:
         type: str
         description:
             de: 'Laufzeit des RPi as String'
-            en: 'Uptime of PRi as string'
+            en: 'Uptime of RPi as string'
 
-    cpu_temp:
+    cpu_temperature:
         type: num
         description:
             de: 'Temperatur der CPU in °C'
@@ -289,10 +297,17 @@ plugin_functions:
             en: 'Has the temperature limit been reached since last reboot'
 
     suspend:
-        type: bool
+        type: void
         description:
-            de: 'Pausiert das Plugins'
-            en: 'Suspends plugin'
+            de: 'Pausiert das Lesen der Werte oder setzt es fort'
+            en: 'Suspends or resumes reading the values'
+        parameters:
+            state:
+                type: bool
+                default: false
+                description:
+                    de: 'True: pausieren, False: fortsetzen'
+                    en: 'True: suspend, False: resume'
 
 logic_parameters: NONE
     # Definition of logic parameters defined by this plugin (enter 'logic_parameters: NONE', if section should be empty)

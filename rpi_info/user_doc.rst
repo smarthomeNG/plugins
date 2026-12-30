@@ -24,6 +24,11 @@ Konfiguration
 Die Pluginparameter und die Informationen zur Item-spezifischen Konfiguration des Plugins sind
 unter :doc:`/plugins_doc/config/rpi_info` beschrieben.
 
+Mit ``pause_item`` kann das Plugin über ein bool-Item angehalten (``True``) und wieder gestartet (``False``)
+werden.
+
+Kann ein Wert nicht gelesen werden, behält das Item seinen bisherigen Wert. Im Log steht dazu eine Warnung.
+
 
 Web Interface
 =============

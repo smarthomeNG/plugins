@@ -56,7 +56,7 @@ class WebInterface(SmartPluginWebIf):
         self.plugin = plugin
         self.items = Items.get_instance()
 
-        self.tplenv = self.init_template_environment()
+        self.tplenv = self.init_template_environment(autoescape_templates=('index.html',))
 
     @cherrypy.expose
     def index(self, reload=None):
@@ -77,7 +77,7 @@ class WebInterface(SmartPluginWebIf):
         return tmpl.render(
             p=self.plugin,
             webif_pagelength=pagelength,
-            items=sorted(self.plugin.item_list, key=lambda k: str.lower(k['_path'])),
+            items=sorted(self.plugin.item_list, key=lambda item: item.property.path.lower()),
             item_count=len(self.plugin.item_list),
             plugin_shortname=self.plugin.get_shortname(),
             plugin_version=self.plugin.get_version(),
@@ -117,12 +117,21 @@ class WebInterface(SmartPluginWebIf):
             except Exception as e:
                 self.logger.error(f'get_data_html exception: {e}')
 
+    @staticmethod
+    def _require_post():
+        """Refuse requests other than those sent by the web interface itself."""
+        request = cherrypy.request
+        if request.method != 'POST' or request.headers.get('X-Requested-With') != 'XMLHttpRequest':
+            raise cherrypy.HTTPError(405, 'POST request of the web interface expected')
+
     @cherrypy.expose
     def activate(self):
-        self.logger.debug('active called')
+        """Resume reading the values."""
+        self._require_post()
         self.plugin.suspend(False)
 
     @cherrypy.expose
     def suspend(self):
-        self.logger.debug('suspend called')
+        """Suspend reading the values."""
+        self._require_post()
         self.plugin.suspend(True)

@@ -25,42 +25,38 @@
 #
 #########################################################################
 
+import subprocess
+import threading
+from datetime import timedelta
+
+import lib.cpuinfo
 from lib.model.smartplugin import SmartPlugin
-from lib.item import Items
 
 from .webif import WebInterface
 
-import subprocess
-from datetime import timedelta
-import lib.cpuinfo
+ATTR_FUNC = 'rpiinfo_func'
+ATTR_SYS = 'rpiinfo_sys'
+COMMAND_TIMEOUT = 10  # seconds
 
 
 class RPi_Info(SmartPlugin):
     """
-    Main class of the Plugin. Does all plugin specific stuff and provides the update functions for the items
+    Reads information about the Raspberry Pi SmartHomeNG is running on.
     """
 
-    PLUGIN_VERSION = '1.0.0'
+    PLUGIN_VERSION = '2.0.0'
+    ALLOW_MULTIINSTANCE = False
 
-    def __init__(self, sh):
-        """
-        Initalizes the plugin.
-
-        If you need the sh object at all, use the method self.get_sh() to get it. There should be almost no need for
-        a reference to the sh object anymore.
-
-        """
-
-        # Call init code of parent class (SmartPlugin)
+    def __init__(self, sh=None, **kwargs):
+        """Read the parameters and check that this is a Raspberry Pi."""
         super().__init__()
 
-        self._item_dict = {}
         self._flags_value = None
         self._cpu_info = None
-        self._cyclic_update_active = False
         self._rpi_model = None
+        self._poll_lock = threading.Lock()
+        self._failed = set()  # functions whose last call failed
         self.suspended = False
-        self.alive = False
 
         # check if shNG is running on Raspberry Pi
         if not self._is_rpi():
@@ -68,126 +64,101 @@ class RPi_Info(SmartPlugin):
             self._init_complete = False
             return
 
-        try:
-            self.webif_pagelength = self.get_parameter_value('webif_pagelength')
-            self.poll_cycle = self.get_parameter_value('poll_cycle')
-        except KeyError as e:
-            self.logger.critical(
-                "Plugin '{}': Inconsistent plugin (invalid metadata definition: {} not defined)".format(
-                    self.get_shortname(), e
-                )
-            )
-            self._init_complete = False
-            return
+        self.webif_pagelength = self.get_parameter_value('webif_pagelength')
+        self.poll_cycle = self.get_parameter_value('poll_cycle')
 
         self.init_webinterface(WebInterface)
-        return
 
     def run(self):
-        """
-        Run method for the plugin
-        """
+        """Start the plugin."""
         self.logger.debug('Run method called')
-        # setup scheduler for device poll loop   (disable the following line, if you don't need to poll the device. Rember to comment the self_cycle statement in __init__ as well)
-        self.scheduler_add('poll_device', self.poll_device, cycle=self.poll_cycle)
+        self._failed.clear()
         self.alive = True
+        self.scheduler_add('poll_device', self.poll_device, cycle=self.poll_cycle)
 
     def stop(self):
-        """
-        Stop method for the plugin
-        """
+        """Stop the plugin."""
         self.logger.debug('Stop method called')
-        self.scheduler_remove('poll_device')
         self.alive = False
+        self.scheduler_remove_all()
 
     def parse_item(self, item):
         """
-        Default plugin parse_item method. Is called when the plugin is initialized.
-        The plugin can, corresponding to its attribute keywords, decide what to do with
-        the item in the future, like adding it to an internal array for future reference
-        :param item:    The item to process.
-        :return:        If the plugin needs to be informed of an items change you should return a call back function
-                        like the function update_item down below. An example when this is needed is the knx plugin
-                        where parse_item returns the update_item function when the attribute knx_send is found.
-                        This means that when the items value is about to be updated, the call back function is called
-                        with the item, caller, source and dest as arguments and in case of the knx plugin the value
-                        can be sent to the knx with a knx write function within the knx plugin.
-        """
-        if self.has_iattr(item.conf, 'rpiinfo_func'):
-            self.logger.debug(f'parse item: {item}')
-            self._item_dict[item] = self.get_iattr_value(item.conf, 'rpiinfo_func')
+        Register the items having ``rpiinfo_func`` or ``rpiinfo_sys``.
 
-        elif self.has_iattr(item.conf, 'rpiinfo_sys'):
+        :param item: The item to process.
+        :return: update_item for the item triggering an update, otherwise None
+        """
+        if self.has_iattr(item.conf, ATTR_FUNC):
+            self.add_item(item, config_data_dict={'func': self.get_iattr_value(item.conf, ATTR_FUNC)})
+        elif self.has_iattr(item.conf, ATTR_SYS):
+            self.add_item(item, updating=True)
             return self.update_item
+        return None
 
     def update_item(self, item, caller=None, source=None, dest=None):
         """
-        Item has been updated
+        Read all values if the item with ``rpiinfo_sys: update`` is set to True.
 
-        This method is called, if the value of an item has been updated by SmartHomeNG.
         :param item: item to be updated towards the plugin
         :param caller: if given it represents the callers name
         :param source: if given it represents the source
         :param dest: if given it represents the dest
         """
-        if self.alive and caller != self.get_shortname():
-            # code to execute if the plugin is not stopped and only, if the item has not been changed by this plugin:
-            self.logger.info(f'Update item: {item.property.path}, item has been changed outside this plugin')
-
-            if self.has_iattr(item.conf, 'rpiinfo_sys'):
-                self.logger.debug(
-                    f'update_item was called with item {item.property.path} from caller {caller}, source {source} and dest {dest}'
-                )
-                if self.get_iattr_value(item.conf, 'rpiinfo_sys') == 'update' and bool(item()):
-                    self.logger.info('Update of all items of RPi_Info Plugin requested. ')
-                    self.poll_device()
-                    item(False)
-            pass
+        if self.alive and caller != self.get_fullname() and item():
+            self.logger.info(f'Update of all items requested by {item.property.path}')
+            self.poll_device()
+            item(False, self.get_fullname())
 
     def poll_device(self):
-        """
-        Polls for updates of the device
-        """
-        # check if another cyclic cmd run is still active
-        if self._cyclic_update_active:
-            self.logger.warning(
-                'Triggered cyclic poll_device, but previous cyclic run is still active. Therefore request will be skipped.'
-            )
+        """Read the values of all items. Called by the scheduler, see run()."""
+        if self.suspended:
+            self.logger.info('Plugin is suspended, no values are read')
             return
-        elif self.suspended:
-            self.logger.warning(
-                'Triggered cyclic poll_device, but Plugin in suspended. Therefore request will be skipped.'
-            )
+        if not self._poll_lock.acquire(blocking=False):
+            self.logger.info('The previous query is still running, skipping this one')
             return
-        else:
-            self.logger.info('Triggering cyclic poll_device')
+        try:
+            self._flags_value = None
+            values = {}
+            for item in self.item_list:
+                func = self.get_item_config(item)['func']
+                if func not in values:
+                    values[func] = self._read(func)
+                if not self.alive:
+                    return
+                if values[func] is not None:
+                    item(values[func], self.get_fullname())
+        finally:
+            self._poll_lock.release()
 
-        # set lock
-        self._cyclic_update_active = True
+    def _read(self, func):
+        """
+        Call one of the functions available for ``rpiinfo_func``; a failure is logged only once.
 
-        for item in self._item_dict:
-            # self.logger.debug(f"poll_device: handle item {item.property.path}")
-            value = eval(f'self.{self.get_iattr_value(item.conf, "rpiinfo_func")}()')
-            # self.logger.info(f"poll_device: {value=} for item {item.property.path} will be set.")
-            item(value, self.get_shortname())
-
-        # release lock
-        self._cyclic_update_active = False
-
-        # Reset flags for next update
-        self._flags_value = None
-        pass
+        :param func: name of the function
+        :return: value, None if it could not be read
+        """
+        try:
+            value = getattr(self, func)()
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            if func not in self._failed:
+                self.logger.warning(f'{func} can not be read, the items keep their values: {e}')
+                self._failed.add(func)
+            return None
+        self._failed.discard(func)
+        return value
 
     @staticmethod
     def _call(cmd, arg):
-        process = subprocess.Popen([cmd, arg], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        stdout, stderr = process.communicate()
-        return stdout.decode('utf-8').strip()
+        """Return the output of a command."""
+        result = subprocess.run([cmd, arg], capture_output=True, text=True, timeout=COMMAND_TIMEOUT, check=True)
+        return result.stdout.strip()
 
     def _flags(self):
+        """Return the flags about voltage, frequency and temperature, read once per query of the items."""
         if self._flags_value is None:
-            __, __, thr = self._call('vcgencmd', 'get_throttled').strip().partition('=')
-            self._flags_value = int(thr, 16)
+            self._flags_value = int(self._call('vcgencmd', 'get_throttled').partition('=')[2], 16)
         return self._flags_value
 
     @staticmethod
@@ -206,8 +177,7 @@ class RPi_Info(SmartPlugin):
         return tmp
 
     def frequency(self):
-        __, __, frq = self._call('vcgencmd', 'measure_clock arm').strip().partition('=')
-        return int(int(frq) / 1000000)
+        return int(self._call('vcgencmd', 'measure_clock arm').partition('=')[2]) // 1000000
 
     def under_voltage(self):
         return bool(self._flags() >> 0 & 1)
@@ -263,7 +233,7 @@ class RPi_Info(SmartPlugin):
     def _get_rpi_sn(self):
         try:
             with open('/sys/firmware/devicetree/base/serial-number', 'r') as m:
-                _rpi_sn = m.read().strip()
+                _rpi_sn = m.read().strip('\0 \n')
         except Exception:
             pass
         else:
@@ -272,7 +242,7 @@ class RPi_Info(SmartPlugin):
     def _get_rpi_model(self):
         try:
             with open('/sys/firmware/devicetree/base/model', 'r') as m:
-                _rpi_model = m.read().strip()
+                _rpi_model = m.read().strip('\0 \n')
         except Exception:
             self._rpi_model = False
             pass
@@ -290,7 +260,8 @@ class RPi_Info(SmartPlugin):
 
     @property
     def item_list(self):
-        return list(self._item_dict.keys())
+        """Items having ``rpiinfo_func``"""
+        return [item for item in self.get_item_list() if 'func' in self.get_item_config(item)]
 
     def suspend(self, state: bool = False):
         """
@@ -300,7 +271,6 @@ class RPi_Info(SmartPlugin):
         if state:
             self.logger.info('Plugins suspended. No information about RPi will be gathered.')
             self.suspended = True
-            self._clear_queue()
         else:
             self.logger.info('Plugin suspension cancelled. Gathering of information about RPi will be resumed.')
             self.suspended = False
