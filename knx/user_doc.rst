@@ -223,7 +223,8 @@ Funktionsweise des Cache-Lesens
   nicht mehr angefragt.
 - Die Wiederholungen laufen über eine eigene, kurzlebige Verbindung zum knxd (Wartezeit auf die Antworten:
   ``KNXD_CACHEREAD_TIMEOUT``). Beobachtet wurde, dass der knxd auf der Verbindung des Gruppenmonitors nach einer
-  Cache-Anfrage alle Gruppentelegramme ablehnt. Das Plugin sendet dort deshalb nur die Cache-Anfragen der Startphase.
+  Cache-Anfrage alle Gruppentelegramme ablehnt. Das Plugin sendet dort Cache-Anfragen deshalb nur direkt nach dem
+  Verbinden, bevor es den Gruppenmonitor öffnet.
 - Gruppenadressen, die danach noch ohne Wert sind, werden mit dem Loglevel aus dem Parameter
   ``loglevel_knxd_cache_problems`` protokolliert und im Webinterface rot markiert.
 - Nach einer Unterbrechung der Verbindung zum knxd und nach jedem Stoppen und Starten des Plugins (z.B. weil ein Item
@@ -233,7 +234,8 @@ Funktionsweise des Cache-Lesens
   die Items behalten ihren Wert bis zum nächsten Telegramm.
 - Werte, die ein Item beim Start initialisieren, tragen im Source den Suffix ``:init``, z.B.
   ``knx:1.1.5:ga=1/1/1:init``. Das betrifft die Antworten des knxd-Caches (``knx_cache``), die verspätete Antwort des
-  Busses auf eine vom knxd gestellte Leseanforderung und die erste Antwort auf ein ``knx_init``. Schreibtelegramme
+  Busses auf eine vom knxd gestellte Leseanforderung und die erste Antwort auf ein ``knx_init``. Auch Werte, die nach
+  einer erneuten Verbindung aus dem Cache gelesen werden, tragen den Suffix. Schreibtelegramme
   (z.B. von einem Taster) sind nie markiert, auch nicht während der Startphase. Der Source beginnt weiterhin mit der
   physikalischen Adresse, bestehende Muster wie ``^KNX:1.1.4:ga`` treffen also weiter zu.
   Mit dem Suffix lassen sich Startwerte filtern, z.B. in der stateengine mit
@@ -256,6 +258,9 @@ Auf diese Weise werden folgende Fragestellungen beantwortet:
 - Welche Art Anforderung wurde gestartet (lesen, schreiben, antworten)
 - Welche Gruppenadresse wurde für welche Anforderung wie oft genutzt?
 - Gibt es unbekannte physikalische Geräte
+
+Die Statistik wird mit dem Parameter ``enable_stats`` eingeschaltet. Zur Laufzeit lässt sie sich, z.B. in einer Logik, mit
+``sh.plugins.knx.enable_stats = True`` ein- und mit ``sh.plugins.knx.disable_stats()`` ausschalten.
 
 
 Web Interface
@@ -291,9 +296,6 @@ Der zweite Tab zeigt Statistiken zu den Gruppenadressen:
    Taucht die Gruppenadresse dort auf, wird der Eintrag rot eingefärbt als Hinweis das die Konfiguration überprüft werden sollte.
    Oftmals haben knx Geräte für eine Gruppenadresse die mit knx_cache ausgelesen werden soll kein Leseflag in der ETS gesetzt bekommen.
    Es ist möglich den Loglevel mit dem diese fehlerhaften Rückmeldungen geloggt werden in der Plugin Konfiguration festzulegen.
-
-Die Statistik wird mit dem Parameter ``enable_stats`` eingeschaltet. Zur Laufzeit lässt sie sich, z.B. in einer Logik, mit
-``sh.plugins.knx.enable_stats = True`` ein- und mit ``sh.plugins.knx.disable_stats()`` ausschalten.
 
 Der dritte Tab zeigt Statistiken zu den physikalischen Adressen:
 
