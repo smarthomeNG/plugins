@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import cherrypy
 import pytest
+from cheroot import wsgi
 from jinja2 import Environment, FileSystemLoader
 
 import lib
@@ -29,13 +30,16 @@ XHR = {'X-Requested-With': 'XMLHttpRequest'}
 
 @pytest.fixture(scope='module')
 def server():
-    """A cherrypy server on a free port, with the web interface mounted by the test."""
-    cherrypy.config.update({'environment': 'test_suite', 'server.socket_host': '127.0.0.1', 'server.socket_port': 0})
-    cherrypy.config.update({'tools.encode.on': True, 'server.shutdown_timeout': 0})
-    cherrypy.engine.start()
-    host, port = cherrypy.server.bound_addr
+    """An HTTP server on a free port, independent of the global cherrypy server that other tests switch off."""
+    http_server = wsgi.Server(('127.0.0.1', 0), cherrypy.tree, shutdown_timeout=0)
+    http_server.prepare()
+    thread = threading.Thread(target=http_server.serve, daemon=True)
+    thread.start()
+    host, port = http_server.bind_addr
     yield f'http://{host}:{port}/plugin/executor/'
-    cherrypy.engine.exit()
+    http_server.stop()
+    thread.join(5)
+    cherrypy.tree.apps.pop('/plugin/executor', None)
 
 
 @pytest.fixture
@@ -64,7 +68,7 @@ def call(server, scripts, monkeypatch):
     webif.tplenv.globals.update(
         _=lambda text, *_args: text, isfile=lambda path: False, len=len, dark_mode_default=False
     )
-    cherrypy.tree.mount(webif, '/plugin/executor')
+    cherrypy.tree.mount(webif, '/plugin/executor', {'/': {'tools.encode.on': True}})
 
     def send(path, /, post=True, headers=XHR, **params):
         data = urllib.parse.urlencode(params)
