@@ -10,7 +10,7 @@ plugin:
     keywords: weather openmeteo
     documentation: ''
     support: ''
-    version: 1.0.1
+    version: 1.1.0
     sh_minversion: '2.0.0'
     multi_instance: true
     restartable: true
@@ -79,13 +79,27 @@ parameters:
         description:
             de: 'Sprache für WMO weather_code Textumsetzung. Leerwert deaktiviert. Items vom Typ num erhalten immer den Code.'
             en: 'Language for WMO weather_code text conversion. Empty disables. Items of type num always get the code.'
+    pv_planes:
+        type: list
+        default: []
+        description:
+            de: 'Modulflächen für die PV-Ertragsprognose, je Eintrag "<Name>, <Neigung>, <Ausrichtung>, <kWp>". Neigung: 0 = waagerecht, 90 = senkrecht. Ausrichtung: 0 = Süden, -90 = Osten, 90 = Westen.'
+            en: 'Module planes for the PV yield forecast, each entry "<name>, <tilt>, <azimuth>, <kWp>". Tilt: 0 = horizontal, 90 = vertical. Azimuth: 0 = south, -90 = east, 90 = west.'
+    pv_loss:
+        type: num
+        default: 14
+        valid_min: 0
+        valid_max: 100
+        description:
+            de: 'Verluste der PV-Anlage in Prozent (Wechselrichter, Leitungen, Verschmutzung). Der Einfluss der Temperatur wird getrennt berechnet.'
+            en: 'Losses of the PV system in percent (inverter, cables, soiling). The influence of the temperature is calculated separately.'
 
 item_attributes:
     om_matchstring:
         type: str
         description:
-            de: 'Pfad im Open-Meteo JSON, z.B. current/temperature_2m, daily/0/temperature_2m_max, hourly/0/weather_code'
-            en: 'Path in the Open-Meteo JSON, e.g. current/temperature_2m, daily/0/temperature_2m_max, hourly/0/weather_code'
+            de: 'Pfad im Open-Meteo JSON, z.B. current/temperature_2m, daily/0/temperature_2m_max, hourly/0/weather_code, oder Wert der PV-Prognose, z.B. pv/total/daily/0'
+            en: 'Path in the Open-Meteo JSON, e.g. current/temperature_2m, daily/0/temperature_2m_max, hourly/0/weather_code, or value of the PV forecast, e.g. pv/total/daily/0'
     om_matchstring_:
         type: str
         default: ''
@@ -700,6 +714,36 @@ item_structs:
                 name: Vor 7 Tagen
                 _day: -7
                 struct: ._dayFieldsCompact
+
+    # PV FORECAST STRUCT, needs the parameter pv_planes. Set _plane to the name of a plane for the yield of this plane only
+    pv_forecast:
+        name: PV yield forecast from Open-Meteo API
+        _plane: total
+
+        today:
+            name: Ertrag heute in kWh
+            type: num
+            om_matchstring_@instance: "pv/{..:_plane}/daily/0"
+
+        tomorrow:
+            name: Ertrag morgen in kWh
+            type: num
+            om_matchstring_@instance: "pv/{..:_plane}/daily/1"
+
+        power:
+            name: Mittlere Leistung der laufenden Stunde in W
+            type: num
+            om_matchstring_@instance: "pv/{..:_plane}/hourly/0"
+
+        hours_today:
+            name: Mittlere Leistung je Stunde heute in W
+            type: dict
+            om_matchstring_@instance: "pv/{..:_plane}/hours/0"
+
+        hours_tomorrow:
+            name: Mittlere Leistung je Stunde morgen in W
+            type: dict
+            om_matchstring_@instance: "pv/{..:_plane}/hours/1"
 
     # WRAPPER STRUCT
     weather:

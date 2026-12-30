@@ -25,6 +25,9 @@ PARAMS = {
 }
 
 
+PLANES = ['roof, 45, 15, 8', 'dormer, 26, -90, 2']
+
+
 class FakeSession:
     """Answers like the API: the value of each hourly or daily field is its own timestamp."""
 
@@ -263,7 +266,6 @@ def test_pause_item_stops_and_runs_plugin(make_plugin):
 
 def test_structs_are_valid_and_defined_before_use(make_plugin):
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'plugin.yaml')
-    plugin = make_plugin()
     defined = set()
 
     def walk(node):
@@ -272,13 +274,14 @@ def test_structs_are_valid_and_defined_before_use(make_plugin):
                 for name in [value] if isinstance(value, str) else value:
                     assert name.lstrip('.') in defined, f'{name} is used before its definition'
             elif key.startswith('om_matchstring'):
-                matchstring = value.replace('{..:_hour}', '0').replace('{..:_day}', '0')
+                matchstring = value.replace('{..:_hour}', '0').replace('{..:_day}', '0').replace('{..:_plane}', 'total')
                 assert plugin._register_field_demand(matchstring), matchstring
             elif isinstance(value, dict):
                 walk(value)
 
     metadata = shyaml.yaml_load(path, ordered=True)
     assert metadata is not None
+    plugin = make_plugin(pv_planes=PLANES)
     for name, struct in metadata['item_structs'].items():
         walk(struct)
         defined.add(name)

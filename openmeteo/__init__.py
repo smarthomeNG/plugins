@@ -25,6 +25,7 @@
 import threading
 import time
 from bisect import bisect_right
+from datetime import datetime, timedelta
 
 import requests
 import requests.adapters
@@ -38,6 +39,12 @@ from .webif import WebInterface
 # limits of the Open-Meteo forecast API
 MAX_FORECAST_DAYS = 16
 MAX_PAST_DAYS = 92
+
+# name of the sum of all planes in the matchstrings of the PV forecast
+PV_TOTAL = 'total'
+# change of the module power per degree above 25 °C, and heating of the modules per W/m² of irradiance
+PV_TEMPERATURE_COEFFICIENT = -0.0035
+PV_HEATING = 0.03
 
 _PRESSURE_LEVELS = (1000, 975, 950, 925, 900, 850, 800, 700, 600, 500, 400, 300, 250, 200, 150, 100, 70, 50, 30)
 _PRESSURE_LEVEL_FIELDS = frozenset(
@@ -65,7 +72,7 @@ class OpenMeteo(SmartPlugin):
     No API key required for non-commercial use.
     """
 
-    PLUGIN_VERSION = '1.0.1'
+    PLUGIN_VERSION = '1.1.0'
     ALLOW_MULTIINSTANCE = True
 
     _base_url = 'https://api.open-meteo.com/v1/forecast'
@@ -367,6 +374,15 @@ class OpenMeteo(SmartPlugin):
         self._need_daily_fields = set()
         self._wmo_code_matchstrings = set()
 
+        self._pv_planes = self._read_pv_planes(self.get_parameter_value('pv_planes'))
+        self._pv_loss = self.get_parameter_value('pv_loss') or 0
+        # start time of the hour -> mean power in W, for each plane and PV_TOTAL
+        self._pv_data = {}
+        self._pv_now = None
+        # today and tomorrow are always requested
+        self._pv_max_day = 1
+        self._pv_max_past_day = 0
+
         self.init_webinterface(WebInterface)
 
     def run(self):
@@ -479,7 +495,11 @@ class OpenMeteo(SmartPlugin):
             data = self._fetch_data()
             if data is None or not self.alive:
                 return
+            pv_data, pv_now = self._fetch_pv_data()
+            if not self.alive:
+                return
             self._data = data
+            self._pv_data, self._pv_now = pv_data, pv_now
             self.last_fetch_ts = int(time.time())
             self._update_items()
 
@@ -516,6 +536,8 @@ class OpenMeteo(SmartPlugin):
         parts = matchstring.split('/')
         section = parts[0]
 
+        if section == 'pv':
+            return self._register_pv_demand(parts)
         if section == 'location':
             return len(parts) == 2 and parts[1] in self._valid_location_fields
         if len(parts) == 1:
@@ -549,8 +571,24 @@ class OpenMeteo(SmartPlugin):
         :param idx: offset to the current hour or day
         :return: False if the index is invalid or exceeds the limits of the API
         """
-        if idx is None:
+        days = self._days_of_index(section, idx)
+        if days is None:
             return False
+        self._max_day = max(self._max_day, days[0])
+        self._max_past_day = max(self._max_past_day, days[1])
+        return True
+
+    @staticmethod
+    def _days_of_index(section: str, idx: Optional[int]) -> Optional[tuple]:
+        """
+        Find the days which have to be requested to cover an index.
+
+        :param section: hourly* for an offset to the current hour, otherwise to the current day
+        :param idx: offset to the current hour or day
+        :return: tuple of days ahead and days ago, None if the index is invalid or exceeds the limits of the API
+        """
+        if idx is None:
+            return None
         if section.startswith('hourly'):
             # relative to the current hour: assume 23:00 for the future and 00:00 for the past
             day = (23 + idx) // 24 if idx > 0 else 0
@@ -559,9 +597,55 @@ class OpenMeteo(SmartPlugin):
             day, past_day = max(idx, 0), max(-idx, 0)
 
         if day >= MAX_FORECAST_DAYS or past_day > MAX_PAST_DAYS:
+            return None
+        return day, past_day
+
+    def _read_pv_planes(self, entries) -> dict:
+        """
+        Read the parameter pv_planes. A total without one of the planes would be wrong,
+        so a single invalid entry disables the PV forecast.
+
+        :param entries: list of '<name>, <tilt>, <azimuth>, <kwp>'
+        :return: dict of name -> (tilt, azimuth, kwp)
+        """
+        planes = {}
+        for entry in entries or []:
+            try:
+                name, *numbers = (part.strip() for part in str(entry).split(','))
+                tilt, azimuth, kwp = (float(number) for number in numbers)
+            except ValueError:
+                name, tilt, azimuth, kwp = '', 0.0, 0.0, 0.0
+            if (
+                not name
+                or '/' in name
+                or name == PV_TOTAL
+                or name in planes
+                or not (0 <= tilt <= 90 and -180 <= azimuth <= 180 and 0 < kwp < float('inf'))
+            ):
+                self.logger.error(
+                    f"pv_planes: '{entry}' is not a valid and unique '<name>, <tilt>, <azimuth>, <kwp>', "
+                    'PV forecast is disabled'
+                )
+                return {}
+            planes[name] = (tilt, azimuth, kwp)
+        return planes
+
+    def _register_pv_demand(self, parts: list) -> bool:
+        """
+        Checks a matchstring of the PV forecast and registers the days which have to be requested for it.
+
+        :param parts: parts of the matchstring
+        :return: True if the matchstring is valid
+        """
+        if len(parts) != 4 or parts[2] not in ('daily', 'hourly', 'hours'):
             return False
-        self._max_day = max(self._max_day, day)
-        self._max_past_day = max(self._max_past_day, past_day)
+        if not self._pv_planes or (parts[1] != PV_TOTAL and parts[1] not in self._pv_planes):
+            return False
+        days = self._days_of_index(parts[2], self._safe_int(parts[3]))
+        if days is None:
+            return False
+        self._pv_max_day = max(self._pv_max_day, days[0])
+        self._pv_max_past_day = max(self._pv_max_past_day, days[1])
         return True
 
     def _build_params(self) -> dict:
@@ -628,7 +712,15 @@ class OpenMeteo(SmartPlugin):
 
         :return: the API response, or None if the request failed
         """
-        params = self._build_params()
+        return self._request(self._build_params())
+
+    def _request(self, params: dict) -> Optional[dict]:
+        """
+        Sends one request to the API.
+
+        :param params: parameters of the request
+        :return: the API response, or None if the request failed
+        """
         self.logger.debug(f'Requesting with params: {params}')
 
         try:
@@ -647,6 +739,106 @@ class OpenMeteo(SmartPlugin):
 
         self.logger.debug(f'Received data for {self.get_instance_name()}')
         return data
+
+    def _fetch_pv_data(self) -> tuple:
+        """
+        Requests the irradiance on each plane and calculates the power of the modules.
+
+        :return: tuple of the power (see self._pv_data) and the current time,
+                 ({}, None) if there are no planes or one of the requests failed
+        """
+        result = {}
+        total = {}
+        now = None
+        for name, (tilt, azimuth, kwp) in self._pv_planes.items():
+            params = {
+                'latitude': self._lat,
+                'longitude': self._lon,
+                'timezone': self._timezone,
+                'tilt': tilt,
+                'azimuth': azimuth,
+                'current': 'temperature_2m',
+                'hourly': 'global_tilted_irradiance,temperature_2m',
+                # the value of the last hour of a day has the timestamp 00:00 of the next day
+                'forecast_days': min(self._pv_max_day + 2, MAX_FORECAST_DAYS),
+            }
+            if self._pv_max_past_day:
+                params['past_days'] = self._pv_max_past_day
+            data = self._request(params) if self.alive else None
+            if data is None:
+                return {}, None
+            try:
+                now = datetime.fromisoformat(data['current']['time'])
+                result[name] = self._calculate_pv_power(data['hourly'], kwp)
+            except (KeyError, TypeError, ValueError) as e:
+                self.logger.warning(f'PV forecast: unexpected response for {name}: {e!r}')
+                return {}, None
+
+        if result:
+            # an hour without a value for one of the planes has no total
+            for hour in set.intersection(*(set(power) for power in result.values())):
+                total[hour] = sum(power[hour] for power in result.values())
+            result[PV_TOTAL] = total
+        return result, now
+
+    def _calculate_pv_power(self, hourly: dict, kwp: float) -> dict:
+        """
+        Calculates the power of a plane from the irradiance.
+
+        :param hourly: hourly data of the API response
+        :param kwp: peak power of the plane in kW
+        :return: dict of start time of the hour -> mean power in W
+        """
+        power = {}
+        for timestamp, irradiance, temperature in zip(
+            hourly['time'], hourly['global_tilted_irradiance'], hourly['temperature_2m']
+        ):
+            if irradiance is None or temperature is None:
+                continue
+            # the irradiance is the mean of the hour before the timestamp
+            start = datetime.fromisoformat(timestamp) - timedelta(hours=1)
+            module_temperature = temperature + PV_HEATING * irradiance
+            efficiency = (1 + PV_TEMPERATURE_COEFFICIENT * (module_temperature - 25)) * (1 - self._pv_loss / 100)
+            power[start] = max(0.0, kwp * irradiance * efficiency)
+        return power
+
+    def _get_pv_value(self, plane: str, kind: str, offset: Optional[int]):
+        """
+        Returns a value of the PV forecast relative to the current hour or day.
+
+        :param plane: name of the plane or PV_TOTAL
+        :param kind: 'daily' (energy in kWh), 'hourly' (mean power in W) or 'hours' (dict of hour -> mean power in W)
+        :param offset: offset to the current hour or day, negative for the past
+        :return: value or _MISSING if not available
+        """
+        power = self._pv_data.get(plane)
+        if power is None or self._pv_now is None or offset is None:
+            return _MISSING
+        if kind == 'hourly':
+            hour = self._pv_now.replace(minute=0) + timedelta(hours=offset)
+            return round(power[hour]) if hour in power else _MISSING
+
+        day = self._pv_now.replace(hour=0, minute=0) + timedelta(days=offset)
+        hours = {h: power[day + timedelta(hours=h)] for h in range(24) if day + timedelta(hours=h) in power}
+        # only the last hour may be missing, on the last day the API offers
+        if not set(range(23)) <= set(hours):
+            return _MISSING
+        if kind == 'hours':
+            return {hour: round(value) for hour, value in hours.items()}
+        return round(sum(hours.values()) / 1000, 2)
+
+    def get_pv_overview(self) -> list:
+        """
+        Returns the energy of each requested day for the web interface.
+
+        :return: list of tuples of date and dict of plane -> energy in kWh, without days that are not available
+        """
+        overview = []
+        for offset in range(-self._pv_max_past_day, self._pv_max_day + 1):
+            energy = {plane: self._get_pv_value(plane, 'daily', offset) for plane in self._pv_data}
+            if energy and _MISSING not in energy.values():
+                overview.append(((self._pv_now + timedelta(days=offset)).strftime('%Y-%m-%d'), energy))
+        return overview
 
     def _get_by_offset(self, section: str, field: str, offset: Optional[int]):
         """
@@ -685,6 +877,9 @@ class OpenMeteo(SmartPlugin):
             daily/<index>/<field>       # 0: today, positive: days ahead, negative: days ago
             daily_time/<index>
             location/<field>            # or just <field>
+            pv/<plane>/daily/<index>    # energy of the day in kWh, plane 'total' for the sum
+            pv/<plane>/hourly/<index>   # mean power of the hour in W
+            pv/<plane>/hours/<index>    # dict of hour -> mean power in W, index as for daily
 
         :return: value (None for a null value) or _MISSING if not available
         """
@@ -697,6 +892,8 @@ class OpenMeteo(SmartPlugin):
             return self._data.get('current', {}).get(parts[1], _MISSING)
         if section == 'location':
             return self._data.get(parts[1], _MISSING)
+        if section == 'pv':
+            return self._get_pv_value(parts[1], parts[2], self._safe_int(parts[3]))
         if section in ('hourly', 'daily') and len(parts) == 3:
             return self._get_by_offset(section, parts[2], self._safe_int(parts[1]))
         if section in ('hourly_time', 'daily_time'):

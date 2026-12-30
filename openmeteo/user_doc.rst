@@ -65,6 +65,11 @@ Plugin Parameter
    * - ``lang`` (``str``, default: ``de``)
      - Sprache (``de`` oder ``en``), in der ``weather_code`` als Text ausgegeben wird.
        Bei leerem Wert und bei Items vom Typ ``num`` wird der Code geliefert.
+   * - ``pv_planes`` (``list``, default: leer)
+     - Modulflächen für die `PV-Ertragsprognose`_, je Eintrag
+       ``<Name>, <Neigung>, <Ausrichtung>, <kWp>``.
+   * - ``pv_loss`` (``num``, default: ``14``)
+     - Verluste der PV-Anlage in Prozent (Wechselrichter, Leitungen, Verschmutzung).
    * - ``pause_item`` (``str``, default: ``''``)
      - Pfad eines ``bool`` Items: ``True`` hält das Plugin an, ``False`` startet es.
 
@@ -126,6 +131,62 @@ Individuelle Items mit manuellem matchstring::
         bodentemperatur:
             type: num
             om_matchstring: hourly/0/soil_temperature_0cm
+
+
+PV-Ertragsprognose
+------------------
+
+Das Plugin berechnet aus der Strahlung auf die geneigten Modulflächen den erwarteten Ertrag
+einer PV-Anlage. Dazu wird jede Fläche mit ``pv_planes`` angegeben::
+
+    openmeteo:
+        plugin_name: openmeteo
+        pv_loss: 14
+        pv_planes:
+          - ost, 35, -90, 4.0
+          - sued, 35, 0, 6.0
+
+* **Name**: frei wählbar, ohne ``/`` und Komma, nicht ``total``
+* **Neigung**: 0 = waagerecht bis 90 = senkrecht
+* **Ausrichtung**: 0 = Süden, -90 = Osten, 90 = Westen, 180 = Norden
+* **kWp**: Leistung aller Module dieser Fläche. Strings mit gleicher Neigung und Ausrichtung
+  werden zu einer Fläche zusammengefasst.
+
+Ist ein Eintrag ungültig, steht ein Fehler im Log und die PV-Prognose ist abgeschaltet.
+Die Wetterdaten sind davon nicht betroffen.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 50
+
+   * - matchstring
+     - Beschreibung
+   * - ``pv/<Name>/daily/N``
+     - Ertrag des Tages in kWh (0 = heute, 1 = morgen, -1 = gestern)
+   * - ``pv/<Name>/hourly/H``
+     - Mittlere Leistung der Stunde in W (0 = laufende Stunde, 1 = nächste Stunde)
+   * - ``pv/<Name>/hours/N``
+     - Mittlere Leistung aller Stunden eines Tages in W als ``dict``, z.B.
+       ``{..., 11: 3200, 12: 3500, ...}``. Der Wert für 11 gilt von 11 bis 12 Uhr.
+       ``N`` zählt Tage wie bei ``daily``.
+
+Mit ``total`` als Name wird die Summe aller Flächen geliefert. Das Struct
+``openmeteo.pv_forecast`` enthält heute, morgen, die laufende Stunde und die Stundenwerte::
+
+    pv_prognose:
+        struct: openmeteo.pv_forecast
+
+        sued:
+            _plane: sued
+            struct: openmeteo.pv_forecast
+
+Der Ertrag ergibt sich aus Strahlung x kWp, vermindert um ``pv_loss`` und um 0,35 % je Grad,
+das die Module wärmer als 25 °C sind (im Kalten entsprechend erhöht). Verschattung, Schnee
+auf den Modulen und eine Abregelung des Wechselrichters sind nicht berücksichtigt.
+Werte für vergangene Tage sind berechnete, keine gemessenen Erträge.
+
+Je Fläche wird bei jedem Abruf eine zusätzliche Abfrage an die API gesendet. Schlägt eine
+davon fehl, behalten alle Items der PV-Prognose ihren Wert.
 
 
 Funktionen
@@ -823,6 +884,7 @@ Das Plugin stellt folgende ready-to-use Struct-Templates bereit:
   (``hourly.hour0`` bis ``hourly.hour23``)
 * ``openmeteo.forecast_daily`` -- Tagesvorhersage ab heute
   (``daily.day0`` bis ``daily.day6``)
+* ``openmeteo.pv_forecast`` -- `PV-Ertragsprognose`_, benötigt den Parameter ``pv_planes``
 * ``openmeteo.review_daily`` -- Rückblick ab gestern
   (``daily.day0`` = gestern bis ``daily.day6`` = vor 7 Tagen). Nicht unter demselben Item
   wie ``forecast_daily`` oder ``weather`` verwenden, da die Item-Namen gleich sind.
@@ -932,6 +994,13 @@ WMO Weather Codes
 
 Version History
 ===============
+
+1.1.0
+-----
+
+PV-Ertragsprognose für eine oder mehrere Modulflächen (``pv_planes``, ``pv_loss``,
+Struct ``openmeteo.pv_forecast``).
+
 
 1.0.0
 -----
