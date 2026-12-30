@@ -350,7 +350,6 @@ class OpenMeteo(SmartPlugin):
             self._lat = getattr(self.get_sh(), 'lat')
             self._lon = getattr(self.get_sh(), 'lon')
 
-        self._pause_item_path = self.get_parameter_value('pause_item') or ''
         self._cycle = self.get_parameter_value('cycle')
         self._timezone = self.get_parameter_value('timezone')
         self._temp_unit = self.get_parameter_value('temperature_unit')
@@ -395,9 +394,6 @@ class OpenMeteo(SmartPlugin):
 
         self.alive = True
 
-        if self._pause_item:
-            self._pause_item(False, self.get_fullname())
-
     def stop(self):
         """
         Stop method for the plugin
@@ -408,9 +404,6 @@ class OpenMeteo(SmartPlugin):
         self.scheduler_remove_all()
         self._session.close()
 
-        if self._pause_item:
-            self._pause_item(True, self.get_fullname())
-
     def parse_item(self, item) -> Optional[Callable]:
         """
         Default plugin parse_item method. Is called when the plugin is initialized.
@@ -420,13 +413,6 @@ class OpenMeteo(SmartPlugin):
         :param item: The item to process.
         """
         path = item.property.path
-
-        # Special handling for pause item
-        if path == self._pause_item_path:
-            self.logger.debug('pause item %s registered', path)
-            self._pause_item = item
-            self.add_item(item, updating=True)
-            return self.update_item
 
         # Retrieve matchstring attribute (tries 'om_matchstring', falls back to 'om_matchstring_')
         conf = item.conf
@@ -467,9 +453,6 @@ class OpenMeteo(SmartPlugin):
         :param source: if given it represents the source
         :param dest: if given it represents the dest
         """
-        if self._handle_pause_item(item, caller):
-            return
-
         if self.alive and caller != self.get_fullname():
             self.logger.info(
                 f"update_item: '{item.property.path}' has been changed outside this plugin "
