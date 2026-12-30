@@ -26,58 +26,60 @@ class ZeroValuedItem:
 
 
 class TestCallMonitorDurationCounter(unittest.TestCase):
-    def test_counters_update_zero_valued_items(self):
-        for direction, method_name, item_type in (
-            ('incoming', '_count_duration_incoming', 'duration_in'),
-            ('outgoing', '_count_duration_outgoing', 'duration_out'),
-        ):
+    def create_monitor(self, direction):
+        """Create a call monitor without connection, which knows call '1' and has an item for its duration"""
+        self.duration_item = ZeroValuedItem()
+        monitor = Callmonitor.__new__(Callmonitor)
+        monitor._plugin_instance = SimpleNamespace(
+            get_item_list=lambda filter_key, filter_value: (
+                [self.duration_item] if filter_value == f'call_duration_{direction}' else []
+            ),
+            get_fullname=lambda: 'test',
+            get_instance_name=lambda: 'test',
+        )
+        monitor.logger = logging.getLogger(__name__)
+        monitor.debug_log = False
+        monitor._calls = {'2': 'incoming', '3': 'outgoing', '1': direction}
+        monitor._connected = {}
+        monitor._ignored_calls = set()
+        monitor._counters = {}
+        monitor._counter_lock = threading.RLock()
+        monitor._stop_listening = threading.Event()
+        self.addCleanup(monitor._stop_counter, direction)
+        return monitor
+
+    @staticmethod
+    def get_counter_threads():
+        return [thread for thread in threading.enumerate() if thread.name.startswith('MonitoringService_Duration')]
+
+    def test_counter_ends_with_the_call(self):
+        for direction in ('incoming', 'outgoing'):
             with self.subTest(direction=direction):
-                duration_item = ZeroValuedItem()
-                plugin = SimpleNamespace(
-                    get_item_list=lambda filter_key, filter_value: [duration_item] if filter_value == item_type else [],
-                    get_fullname=lambda: 'test',
-                )
-                monitor = Callmonitor.__new__(Callmonitor)
-                monitor._plugin_instance = plugin
-                monitor.logger = logging.getLogger(__name__)
-                monitor.debug_log = False
-                monitor._call_active = {'incoming': False, 'outgoing': False}
-                monitor._call_active[direction] = True
-                monitor._call_connect_timestamp = {'incoming': time.monotonic() - 1, 'outgoing': time.monotonic() - 1}
+                monitor = self.create_monitor(direction)
+                monitor._parse_line('28.12.26 10:00:00;CONNECT;1;0;123;')
+                self.assertTrue(self.duration_item.updated.wait(timeout=2))
+                # a parallel call replaces the counter
+                monitor._parse_line('28.12.26 10:00:00;CONNECT;1;0;123;')
+                threads = self.get_counter_threads()
+                self.assertTrue(threads)
 
-                counter_thread = threading.Thread(target=getattr(monitor, method_name))
-                counter_thread.start()
-                try:
-                    self.assertTrue(duration_item.updated.wait(timeout=2))
-                    self.assertGreaterEqual(duration_item.value, 1)
-                finally:
-                    monitor._call_active[direction] = False
-                    counter_thread.join(timeout=2)
+                start = time.monotonic()
+                monitor._parse_line('28.12.26 10:00:05;DISCONNECT;1;5;')
+                self.assertLess(time.monotonic() - start, 0.5, 'must not wait for the counter')
+                for thread in threads:
+                    thread.join(timeout=2)
+                self.assertEqual(self.get_counter_threads(), [])
 
-                self.assertFalse(counter_thread.is_alive())
+    def test_no_counter_without_item(self):
+        monitor = self.create_monitor('incoming')
+        monitor._start_counter('outgoing', time.monotonic())
+        self.assertEqual(monitor._counters, {})
 
     def test_connect_duration_is_independent_of_fritzbox_clock(self):
-        for direction, item_type in (('incoming', 'duration_in'), ('outgoing', 'duration_out')):
+        for direction in ('incoming', 'outgoing'):
             for offset in (-3600, 3600):
                 with self.subTest(direction=direction, clock_offset=offset):
-                    duration_item = ZeroValuedItem()
-                    plugin = SimpleNamespace(
-                        get_item_list=lambda filter_key, filter_value: (
-                            [duration_item] if filter_value == item_type else []
-                        ),
-                        get_fullname=lambda: 'test',
-                        get_instance_name=lambda: 'test',
-                    )
-                    monitor = Callmonitor.__new__(Callmonitor)
-                    monitor._plugin_instance = plugin
-                    monitor.logger = logging.getLogger(__name__)
-                    monitor.debug_log = False
-                    monitor._call_active = {'incoming': False, 'outgoing': False}
-                    monitor._call_connect_timestamp = {'incoming': 0.0, 'outgoing': 0.0}
-                    monitor._duration_counter_thread_incoming = None
-                    monitor._duration_counter_thread_outgoing = None
-                    monitor._call_incoming_cid = '1' if direction == 'incoming' else 'other'
-                    monitor._call_outgoing_cid = '1' if direction == 'outgoing' else 'other'
+                    monitor = self.create_monitor(direction)
                     timestamp = (datetime.datetime.now() + datetime.timedelta(seconds=offset)).strftime(
                         '%d.%m.%y %H:%M:%S'
                     )
@@ -87,11 +89,11 @@ class TestCallMonitorDurationCounter(unittest.TestCase):
                     with mock.patch('plugins.avm.time', clock):
                         try:
                             monitor._parse_line(f'{timestamp};CONNECT;1;0;123;')
-                            self.assertTrue(duration_item.updated.wait(timeout=2))
-                            self.assertEqual(duration_item.value, 0)
-                            duration_item.updated.clear()
-                            self.assertTrue(duration_item.updated.wait(timeout=2))
-                            self.assertEqual(duration_item.value, 5)
+                            self.assertTrue(self.duration_item.updated.wait(timeout=2))
+                            self.assertEqual(self.duration_item.value, 0)
+                            self.duration_item.updated.clear()
+                            self.assertTrue(self.duration_item.updated.wait(timeout=2))
+                            self.assertEqual(self.duration_item.value, 5)
                         finally:
                             monitor._stop_counter(direction)
 

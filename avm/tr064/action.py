@@ -8,6 +8,7 @@ from .config import TR064_SERVICE_NAMESPACE
 from .config import TR064_CONTROL_NAMESPACE
 from .config import IGD_SERVICE_NAMESPACE
 from .config import IGD_CONTROL_NAMESPACE
+from .config import REQUEST_TIMEOUT
 from .exceptions import TR064MissingArgumentException, TR064UnknownArgumentException
 from .attribute_dict import AttributeDict
 
@@ -103,6 +104,7 @@ class Action:
             auth=self.auth,
             data=data,
             verify=self.verify,
+            timeout=REQUEST_TIMEOUT,
         )
         if request.status_code != 200:
             try:

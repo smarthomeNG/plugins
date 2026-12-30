@@ -12,13 +12,13 @@ plugin:
     documentation: http://smarthomeng.de/user/plugins/avm/user_doc.html
     support: https://knx-user-forum.de/forum/supportforen/smarthome-py/934835-avm-plugin
 
-    version: 2.3.1                  # Plugin version (must match the version specified in __init__.py)
-    sh_minversion: '1.8'            # minimum shNG version to use this plugin
+    version: 2.4.0                  # Plugin version (must match the version specified in __init__.py)
+    sh_minversion: 2.1.0-dev.3      # minimum shNG version to use this plugin
 #    sh_maxversion:                 # maximum shNG version to use this plugin (leave empty if latest)
 #    py_minversion: 3.6             # minimum Python version to use for this plugin
 #    py_maxversion:                 # maximum Python version to use for this plugin (leave empty if latest)
     multi_instance: true            # plugin supports multi instance
-    restartable: unknown
+    restartable: true
     classname: AVM                  # class containing the plugin
 
 parameters:
@@ -31,6 +31,7 @@ parameters:
                 und Kennwort` notwendig
             en: (optional) Login information (user). Can be needed to use some features of the AVM device. (Specially for Fritz!OS 7 the Fritz!Box should be configured for login with username and 
                 password
+
     password:
         type: str
         default: ''
@@ -38,36 +39,42 @@ parameters:
         description:
             de: (optional) Passwort für den Login. Wird in der Regel immer benötigt und aus Sicherheitsgründen empfohlen.
             en: (optional) Password for login. Is normally always needed and recommended due to security reasons
+
     host:
         type: str
         mandatory: true
         description:
             de: Hostname oder IP-Adresse des FritzDevice.
             en: Hostname or ip address of the FritzDevice.
+
     port:
         type: int
         default: 49443
         description:
             de: (optional) Port des FritzDevice, normalerweise 49443 für https oder 49000 für http
             en: (optional) Port of the FritzDevice, typically 49443 for https or 49000 for http
+
     cycle:
         type: int
         default: 300
         description:
             de: (optional) Zeit zwischen zwei Runs. Default ist 300 Sekunden.
             en: (optional) Time period between two update cycles. Default is 300 seconds.
+
     ssl:
         type: bool
         default: true
         description:
             de: (optional) Mit True wird das FritzDevice via https, mit False via http angesprochen.
             en: (optional) True will add "https", False "http" to the URLs in the plugin.
+
     verify:
         type: bool
         default: false
         description:
             de: (optional) Schaltet die Zertifikate-Prüfung an oder aus. Normalerweise False.
             en: (optional) Turns certificate verification on or off. Typically False
+
     call_monitor:
         type: bool
         default: false
@@ -76,25 +83,52 @@ parameters:
                 aktiviert sein.
             en: (optional) Activates or deactivates the MonitoringService, which connects to the FritzDevice`s call monitor. The call monitor has to be activated before by a connected telephone via 
                 calling ''#96*5*'
+
     call_monitor_incoming_filter:
         type: str
         default: ''
         description:
-            de: (optional) Filter, auf welche eigenen Rufnummern (oder Teile davon) der Callmonitor reagieren soll. Ist der Filter leer, werden alle eigenen Rufnummern überwacht. Wird ein Filterstring
-                bspw. "12234" angegeben, werden nur die eigenen Anschlussnummern, die "12234" enthalten, vom CallMonitor verarbeitet.
-            en: (optional) Filter, for which numbers (or part of the number) of own telephone connection the Callmonitor should react.
+            de: (optional) Filter, auf welche eigenen Rufnummern (oder Teile davon) der Callmonitor bei eingehenden Anrufen reagieren soll. Ist der Filter leer, werden alle eigenen Rufnummern überwacht.
+                Wird ein Filterstring bspw. "12234" angegeben, werden nur eingehende Anrufe auf eigene Anschlussnummern, die "12234" enthalten, vom CallMonitor verarbeitet. Ausgehende Anrufe werden nicht gefiltert.
+            en: (optional) Filter, for which own numbers (or part of them) the Callmonitor should react to incoming calls. Outgoing calls are not filtered.
+
+    avm_smarthome:
+        type: str
+        default: none
+        valid_list_ci:
+            - none
+            - AHA
+            - REST
+            - REST+AHA
+        valid_list_description:
+            de:
+                - kein Zugriff auf Smarthome Geräte
+                - nur AHA-HTTP-Interface
+                - nur Smart Home REST API (ab FRITZ!OS 8.20)
+                - Smart Home REST API und ergänzend das AHA-HTTP-Interface für Werte, die die REST API nicht liefert, oder falls sie nicht verfügbar ist
+            en:
+                - no access to smarthome devices
+                - just AHA-HTTP-Interface
+                - just Smart Home REST API (FRITZ!OS 8.20 or later)
+                - Smart Home REST API and in addition the AHA-HTTP-Interface for values not provided by the REST API or if it is not available
+        description:
+            de: (optional) Schnittstelle für den Zugriff auf Smarthome Geräte
+            en: (optional) Interface for the access to smarthome devices
+
     avm_home_automation:
         type: bool
         default: false
         description:
-            de: (optional) Aktiviert oder deaktiviert den Zugriff auf AVM Smarthome Geräte mit dem AHA HTTP Interface.
-            en: (optional) Activates or deactivates access to AVM smarthome devices via AHA HTTP interface
+            de: (veraltet, bitte "avm_smarthome" verwenden) "true" entspricht "avm_smarthome=AHA" und wird nur ausgewertet, wenn "avm_smarthome" nicht gesetzt ist
+            en: (deprecated, please use "avm_smarthome") "true" is the same as "avm_smarthome=AHA" and is just used, if "avm_smarthome" is not set
+
     log_entry_count:
         type: int
         default: 200
         description:
             de: (optional) Anzahl der Log-Messages, die verarbeitet/bereitgestellt werden. 0 = alle
             en: (optional) Amount of Log-Messages, witch will be displayed. 0 = all
+
     tr064_item_blacklist:
         type: bool
         default: false
@@ -102,387 +136,459 @@ parameters:
             de: (optional) Wenn aktiv, werden TR064 Items, deren Abfrageergebnis 2x zu einen Fehler geführt hat, blacklisted und anschließend nicht mehr abgefragt.
             en: (optional) If active, TR064 Items for which data polling resulted in errors, will be blacklisted and excluded from update cycle
 
+    pause_item:
+        type: str
+        default: ''
+        description:
+            de: (optional) Item, um die Ausführung des Plugins zu steuern
+            en: (optional) Item for controlling plugin execution
+
 item_attributes:
     # Definition of item attributes defined by this plugin
     avm_data_type:
         type: str
         mandatory: true
         description:
-            de: AVM Datentyp des jeweiligen Items.
-            en: AVM Data Type of the respective item.
+            de: 'AVM Datentyp des jeweiligen Items. In eckigen Klammern stehen Zugriff (ro = nur lesen, wo = nur schreiben, rw = lesen und schreiben), Item-Typ und bei Smarthome Geräten die Schnittstellen, über die der Wert verfügbar ist.'
+            en: 'AVM Data Type of the respective item. The square brackets contain access (ro = read only, wo = write only, rw = read and write), item type and for smarthome devices the interfaces providing the value.'
+        # BEGIN generated by update_plugin_yaml.py out of item_attributes_master.py, do not edit
         valid_list:
-        # NOTE: valid_list is automatically created by using item_attributes_master.py
-            # tr064 Attributes
-              # tr064-fritz_device Attributes
-            - uptime                                    # ro   num  
-            - serial_number                             # ro   str  
-            - software_version                          # ro   str  
-            - hardware_version                          # ro   str  
-            - manufacturer                              # ro   str  
-            - product_class                             # ro   str  
-            - manufacturer_oui                          # ro   str  
-            - model_name                                # ro   str  
-            - description                               # ro   str  
-            - device_log                                # ro   str  
-            - security_port                             # ro   str  
-            - reboot                                    # wo   bool 
-              # tr064-myfritz Attributes
-            - myfritz_status                            # ro   bool 
-              # tr064-call_monitor Attributes
-            - call_direction                            # ro   str  
-            - call_event                                # ro   str  
-            - monitor_trigger                           # ro   bool 
-            - is_call_incoming                          # ro   bool 
-            - last_caller_incoming                      # ro   str  
-            - last_call_date_incoming                   # ro   str  
-            - call_event_incoming                       # ro   str  
-            - last_number_incoming                      # ro   str  
-            - last_called_number_incoming               # ro   str  
-            - is_call_outgoing                          # ro   bool 
-            - last_caller_outgoing                      # ro   str  
-            - last_call_date_outgoing                   # ro   str  
-            - call_event_outgoing                       # ro   str  
-            - last_number_outgoing                      # ro   str  
-            - last_called_number_outgoing               # ro   str  
-            - call_duration_incoming                    # ro   num  
-            - call_duration_outgoing                    # ro   num  
-              # tr064-tam Attributes
-            - tam                                       # rw   bool 
-            - tam_name                                  # ro   str  
-            - tam_new_message_number                    # ro   num  
-            - tam_old_message_number                    # ro   num  
-            - tam_total_message_number                  # ro   num  
-              # tr064-wan Attributes
-            - wan_connection_status                     # ro   str  
-            - wan_connection_error                      # ro   str  
-            - wan_is_connected                          # ro   bool 
-            - wan_uptime                                # ro   num  
-            - wan_ip                                    # ro   str  
-            - wan_ip_v6                                 # ro   str  
-            - wan_upstream                              # ro   num  
-            - wan_downstream                            # ro   num  
-            - wan_total_packets_sent                    # ro   num  
-            - wan_total_packets_received                # ro   num  
-            - wan_current_packets_sent                  # ro   num  
-            - wan_current_packets_received              # ro   num  
-            - wan_total_bytes_sent                      # ro   num  
-            - wan_total_bytes_received                  # ro   num  
-            - wan_current_bytes_sent                    # ro   num  
-            - wan_current_bytes_received                # ro   num  
-            - wan_link                                  # ro   bool 
-              # tr064-wlan_config Attributes
-            - wlanconfig                                # rw   bool 
-            - wlanconfig_ssid                           # ro   str  
-            - wlan_guest_time_remaining                 # ro   num  
-            - wlan_associates                           # ro   num  
-            - wps_active                                # rw   bool 
-            - wps_status                                # ro   str  
-            - wps_mode                                  # ro   str  
-              # tr064-wlan Attributes
-            - wlan_total_associates                     # ro   num  
-              # tr064-host Attributes
-            - hosts_count                               # ro   num  
-            - hosts_info                                # ro   dict 
-            - mesh_topology                             # ro   dict 
-            - number_of_hosts                           # ro   num  
-            - hosts_url                                 # ro   str  
-            - mesh_url                                  # ro   str  
-            - network_device                            # ro   bool 
-            - device_ip                                 # ro   str  
-            - device_connection_type                    # ro   str  
-            - device_hostname                           # ro   str  
-            - device_vpn                                # ro   bool 
-            - device_connection_location                # ro   str  
-            - connection_status                         # ro   bool 
-            - is_host_active                            # ro   bool 
-            - host_info                                 # ro   str  
-              # tr064-deflection Attributes
-            - number_of_deflections                     # ro   num  
-            - deflections_details                       # ro   dict 
-            - deflection_details                        # ro   dict 
-            - deflection_enable                         # rw   bool 
-            - deflection_type                           # ro   str  
-            - deflection_number                         # ro   str  
-            - deflection_to_number                      # ro   str  
-            - deflection_mode                           # ro   str  
-            - deflection_outgoing                       # ro   str  
-            - deflection_phonebook_id                   # ro   num  
-              # tr064-homeauto Attributes
-            - aha_device                                # rw   bool 
-            - hkr_device                                # ro   str  
-            - set_temperature                           # ro   num  
-            - temperature                               # ro   num  
-            - set_temperature_reduced                   # ro   num  
-            - set_temperature_comfort                   # ro   num  
-            - firmware_version                          # ro   str  
-            # aha Attributes
-              # aha-device Attributes
-            - device_id                                 # ro   str  
-            - manufacturer                              # ro   str  
-            - product_name                              # ro   str  
-            - fw_version                                # ro   str  
-            - connected                                 # ro   bool 
-            - device_name                               # ro   str  
-            - tx_busy                                   # ro   bool 
-            - device_functions                          # ro   list 
-              # aha-hkr Attributes
-            - set_target_temperature                    # wo   num  
-            - target_temperature                        # rw   num  
-            - current_temperature                       # ro   num  
-            - temperature_reduced                       # ro   num  
-            - temperature_comfort                       # ro   num  
-            - temperature_offset                        # ro   num  
-            - set_window_open                           # wo   bool 
-            - window_open                               # rw   bool 
-            - windowopenactiveendtime                   # ro   num  
-            - set_hkr_boost                             # wo   bool 
-            - hkr_boost                                 # rw   bool 
-            - boost_active                              # ro   bool 
-            - boostactiveendtime                        # ro   num  
-            - summer_active                             # ro   bool 
-            - holiday_active                            # ro   bool 
-            - battery_low                               # ro   bool 
-            - battery_level                             # ro   num  
-            - lock                                      # ro   bool 
-            - device_lock                               # ro   bool 
-            - errorcode                                 # ro   num  
-              # aha-simpleonoff Attributes
-            - set_simpleonoff                           # wo   bool 
-            - simpleonoff                               # rw   bool 
-              # aha-level Attributes
-            - set_level                                 # wo   num  
-            - level                                     # rw   num  
-            - set_levelpercentage                       # wo   num  
-            - levelpercentage                           # rw   num  
-              # aha-color Attributes
-            - set_hue                                   # wo   num  
-            - hue                                       # rw   num  
-            - set_saturation                            # wo   num  
-            - saturation                                # rw   num  
-            - set_colortemperature                      # wo   num  
-            - colortemperature                          # rw   num  
-            - unmapped_hue                              # rw   num  
-            - unmapped_saturation                       # rw   num  
-            - color                                     # rw   list 
-            - hsv                                       # rw   list 
-            - color_mode                                # ro   num  
-            - supported_color_mode                      # ro   num  
-            - fullcolorsupport                          # ro   bool 
-            - mapped                                    # ro   bool 
-              # aha-switch Attributes
-            - switch_state                              # rw   bool 
-            - switch_mode                               # ro   str  
-            - switch_toggle                             # wo   bool 
-              # aha-powermeter Attributes
-            - power                                     # ro   num  
-            - energy                                    # ro   num  
-            - voltage                                   # ro   num  
-              # aha-humidity Attributes
-            - humidity                                  # ro   num  
-              # aha-alarm Attributes
-            - alert_state                               # ro   bool 
-              # aha-blind Attributes
-            - blind_mode                                # ro   str  
-            - endpositionsset                           # ro   bool 
-              # aha-device Attributes
-            - statistics_temp                           # ro   list 
-            - statistics_hum                            # ro   list 
-            - statistics_voltage                        # ro   list 
-            - statistics_power                          # ro   list 
-            - statistics_energy                         # ro   list 
+            # tr064: fritz_device
+            - uptime
+            - serial_number
+            - software_version
+            - hardware_version
+            - product_class
+            - manufacturer_oui
+            - model_name
+            - description
+            - device_log
+            - security_port
+            - reboot
+            # tr064: myfritz
+            - myfritz_status
+            # tr064: call_monitor
+            - call_direction
+            - call_event
+            - monitor_trigger
+            - is_call_incoming
+            - last_caller_incoming
+            - last_call_date_incoming
+            - call_event_incoming
+            - last_number_incoming
+            - last_called_number_incoming
+            - is_call_outgoing
+            - last_caller_outgoing
+            - last_call_date_outgoing
+            - call_event_outgoing
+            - last_number_outgoing
+            - last_called_number_outgoing
+            - call_duration_incoming
+            - call_duration_outgoing
+            # tr064: tam
+            - tam
+            - tam_name
+            - tam_new_message_number
+            - tam_old_message_number
+            - tam_total_message_number
+            # tr064: wan
+            - wan_connection_status
+            - wan_connection_error
+            - wan_is_connected
+            - wan_uptime
+            - wan_ip
+            - wan_ip_v6  # since 2.2.4
+            - wan_upstream
+            - wan_downstream
+            - wan_total_packets_sent
+            - wan_total_packets_received
+            - wan_current_packets_sent
+            - wan_current_packets_received
+            - wan_total_bytes_sent
+            - wan_total_bytes_received
+            - wan_current_bytes_sent
+            - wan_current_bytes_received
+            - wan_link
+            # tr064: wlan_config
+            - wlanconfig
+            - wlanconfig_ssid
+            - wlan_guest_time_remaining
+            - wlan_associates
+            - wps_active
+            - wps_status
+            - wps_mode
+            # tr064: wlan
+            - wlan_total_associates
+            # tr064: host
+            - hosts_count
+            - hosts_info
+            - mesh_topology
+            - number_of_hosts
+            - hosts_url
+            - mesh_url
+            - network_device
+            - device_ip
+            - device_connection_type
+            - device_hostname
+            - device_vpn  # since 2.2.5
+            - device_connection_location  # since 2.2.5
+            - connection_status
+            - is_host_active
+            - host_info
+            # tr064: deflection
+            - number_of_deflections
+            - deflections_details
+            - deflection_details
+            - deflection_enable
+            - deflection_type
+            - deflection_number
+            - deflection_to_number
+            - deflection_mode
+            - deflection_outgoing
+            - deflection_phonebook_id
+            # tr064: homeauto
+            - aha_device
+            - hkr_device
+            - set_temperature
+            - temperature
+            - set_temperature_reduced
+            - set_temperature_comfort
+            - firmware_version
+            # smarthome: device
+            - device_id
+            - manufacturer
+            - product_name
+            - fw_version
+            - connected
+            - device_name
+            - tx_busy
+            - device_functions
+            # smarthome: hkr
+            - set_target_temperature
+            - target_temperature
+            - current_temperature
+            - temperature_reduced
+            - temperature_comfort
+            - temperature_offset
+            - set_window_open
+            - window_open
+            - windowopenactiveendtime
+            - set_hkr_boost
+            - hkr_boost
+            - boost_active
+            - boostactiveendtime
+            - summer_active
+            - holiday_active
+            - battery_low
+            - battery_level
+            - lock
+            - device_lock
+            - errorcode
+            # smarthome: simpleonoff
+            - set_simpleonoff
+            - simpleonoff
+            # smarthome: level
+            - set_level
+            - level
+            - set_levelpercentage
+            - levelpercentage
+            # smarthome: color
+            - set_hue
+            - hue
+            - set_saturation
+            - saturation
+            - set_colortemperature
+            - colortemperature
+            - unmapped_hue
+            - unmapped_saturation
+            - color
+            - hsv
+            - color_mode
+            - supported_color_mode
+            - fullcolorsupport
+            - mapped
+            # smarthome: switch
+            - switch_state
+            - switch_mode
+            - switch_toggle
+            # smarthome: powermeter
+            - power
+            - energy
+            - voltage
+            # smarthome: humidity
+            - humidity
+            # smarthome: alarm
+            - alert_state
+            # smarthome: blind
+            - blind_mode
+            - endpositionsset
+            # smarthome: device
+            - statistics_temp
+            - statistics_hum
+            - statistics_voltage
+            - statistics_power
+            - statistics_energy
+            - statistics_energy_daily  # since 2.4.0
+            - statistics_energy_24h  # since 2.4.0
+            - statistics_energy_week  # since 2.4.0
+            - unit_type  # since 2.4.0
+            - update_available  # since 2.4.0
+            - product_category  # since 2.4.0
+            # smarthome: hkr
+            - thermostat_state  # since 2.4.0
+            - temperature_lock  # since 2.4.0
+            - temperature_lock_min  # since 2.4.0
+            - temperature_lock_max  # since 2.4.0
+            - adaptive_heating_active  # since 2.4.0
+            - next_change_time  # since 2.4.0
+            - next_change_temperature  # since 2.4.0
+            # smarthome: powermeter
+            - current  # since 2.4.0
+            # smarthome: switch
+            - outlet_state  # since 2.4.0
+            # smarthome: powermeter
+            - smartmeter_state  # since 2.4.0
+            - electricity_rate  # since 2.4.0
+            - co2_emission  # since 2.4.0
+            # smarthome: illuminance
+            - illuminance  # since 2.4.0
+            # smarthome: alarm
+            - alert_type  # since 2.4.0
+            - last_alert_time  # since 2.4.0
+            # smarthome: button
+            - last_button_time  # since 2.4.0
+            # smarthome: blind
+            - blind_action  # since 2.4.0
+            # smarthome: template
+            - template_apply  # since 2.4.0
+            # smarthome: trigger
+            - trigger_enabled  # since 2.4.0
         valid_list_description:
-        # NOTE: valid_list_description is automatically created by using item_attributes_master.py
-            # tr064 Attributes
-              # tr064-fritz_device Attributes
-            - Laufzeit des Fritzdevice in Sekunden
-            - Serialnummer des Fritzdevice
-            - Software Version
-            - Hardware Version
-            - Hersteller; als Item nicht nutzbar, da "manufacturer" immer als AHA-Attribut ausgewertet wird
-            - Produktklasse
-            - Hersteller OUI
-            - Modellname
-            - Modellbeschreibung
-            - Geräte Log
-            - Security Port
-            - 'Startet das Gerät neu, wenn das Item auf True gesetzt wird. Für wiederholtes Auslösen "enforce_updates: true" setzen oder das Item zurücksetzen'
-              # tr064-myfritz Attributes
-            - MyFritz Status (an/aus)
-              # tr064-call_monitor Attributes
-            - Richtung des letzten Anrufes
-            - Status des letzten Anrufes
-            - Monitortrigger
-            - Eingehender Anruf erkannt
-            - Letzter Anrufer
-            - Zeitpunkt des letzten eingehenden Anrufs
-            - Status des letzten eingehenden Anrufs
-            - Nummer des letzten eingehenden Anrufes
-            - Angerufene Nummer des letzten eingehenden Anrufs
-            - Ausgehender Anruf erkannt
-            - Letzter angerufener Kontakt
-            - Zeitpunkt des letzten ausgehenden Anrufs
-            - Status des letzten ausgehenden Anrufs
-            - Nummer des letzten ausgehenden Anrufes
-            - Letzte verwendete Telefonnummer für ausgehenden Anruf
-            - Dauer des eingehenden Anrufs
-            - Dauer des ausgehenden Anrufs
-              # tr064-tam Attributes
-            - TAM an/aus
-            - Name des TAM
-            - Anzahl der neuen Nachrichten
-            - Anzahl der alten Nachrichten
-            - Gesamtanzahl der Nachrichten
-              # tr064-wan Attributes
-            - WAN Verbindungsstatus
-            - WAN Verbindungsfehler
-            - WAN Verbindung aktiv
-            - WAN Verbindungszeit
-            - WAN IP Adresse
-            - WAN IPv6 Adresse
-            - WAN Upstream Datenmenge
-            - WAN Downstream Datenmenge
-            - WAN Verbindung-Anzahl insgesamt versendeter Pakete
-            - WAN Verbindung-Anzahl insgesamt empfangener Pakete
-            - WAN Verbindung-Anzahl aktuell versendeter Pakete
-            - WAN Verbindung-Anzahl aktuell empfangener Pakete
-            - WAN Verbindung-Anzahl insgesamt versendeter Bytes
-            - WAN Verbindung-Anzahl insgesamt empfangener Bytes
-            - WAN Verbindung-Anzahl aktuelle Bitrate Senden
-            - WAN Verbindung-Anzahl aktuelle Bitrate Empfangen
-            - WAN Link
-              # tr064-wlan_config Attributes
-            - WLAN An/Aus
-            - WLAN SSID
-            - Verbleibende Zeit, bis zum automatischen Abschalten des Gäste-WLAN
-            - Anzahl der verbundenen Geräte im jeweiligen WLAN
-            - Schaltet WPS für das entsprechende WlAN an / aus
-            - WPS Status des entsprechenden WlAN
-            - WPS Modus des entsprechenden WlAN
-              # tr064-wlan Attributes
-            - Anzahl der verbundenen Geräte im WLAN
-              # tr064-host Attributes
-            - Anzahl der Hosts
-            - Informationen über die Hosts
-            - Topologie des Mesh
-            - Anzahl der verbundenen Hosts (Muss Child von "network_device" sein)
-            - URL zu Hosts (Muss Child von "network_device" sein)
-            - URL zum Mesh (Muss Child von "network_device" sein)
-            - Verbindungsstatus des Gerätes // Defines Network device via MAC-Adresse
-            - Geräte-IP (Muss Child von "network_device" sein)
-            - Verbindungstyp (Muss Child von "network_device" sein)
-            - Gerätename (Muss Child von "network_device" sein
-            - VPN-Verbindung des Gerätes (Muss Child von "network_device" sein)
-            - 'Erreichbarkeit des Gerätes: local, remote oder offline (Muss Child von "network_device" sein)'
-            - Verbindungsstatus (Muss Child von "network_device" sein)
-            - Host aktiv? (Muss Child von "network_device" sein)
-            - Informationen zum Host (Muss Child von "network_device" sein)
-              # tr064-deflection Attributes
-            - Anzahl der eingestellten Rufumleitungen
-            - Details zu allen Rufumleitung (als dict)
-            - Details zur Rufumleitung (als dict); Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item
-            - Rufumleitung Status an/aus; Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item
-            - Type der Rufumleitung; Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item
-            - Telefonnummer, die umgeleitet wird; Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item
-            - Zielrufnummer der Umleitung; Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item
-            - Modus der Rufumleitung; Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item
-            - Outgoing der Rufumleitung; Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item
-            - Phonebook_ID der Zielrufnummer (Only valid if Type==fromPB); Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item
-              # tr064-homeauto Attributes
-            - Steckdose schalten; siehe "switch_state"; benötigt "avm_ain" im Item oder bis zu 5 Ebenen darüber
-            - Status des HKR (OPEN; CLOSED; TEMP)
-            - siehe "target_temperature"
-            - siehe "current_temperature"
-            - siehe "temperature_reduced"
-            - siehe "temperature_comfort"
-            - siehe "fw_version"
-            # aha Attributes
-              # aha-device Attributes
-            - Geräte -ID
-            - Hersteller
-            - Produktname
-            - Firmware Version
-            - Verbindungsstatus
-            - Gerätename
-            - Verbindung aktiv
-            - Im Gerät vorhandene Funktionen
-              # aha-hkr Attributes
-            - Soll-Temperatur Setzen
-            - Soll-Temperatur (Status und Setzen)
-            - Ist-Temperatur
-            - Eingestellte reduzierte Temperatur
-            - Eingestellte Komfort-Temperatur
-            - Eingestellter Temperatur-Offset
-            - Window-Open-Funktion (Setzen)
-            - Window-Open-Funktion (Status und Setzen)
-            - Zeitliches Ende der "Window Open" Funktion
-            - Boost-Funktion (Setzen)
-            - Boost-Funktion (Status und Setzen)
-            - Status der "Boost" Funktion
-            - Zeitliches Ende der Boost Funktion
-            - Status der "Sommer" Funktion
-            - Status der "Holiday" Funktion
-            - Battery-low Status
-            - Batterie-Status in %
-            - Tastensperre über UI/API aktiv
-            - Tastensperre direkt am Gerät ein
-            - Fehlercodes die der HKR liefert
-              # aha-simpleonoff Attributes
-            - Gerät/Aktor/Lampe an-/ausschalten
-            - Gerät/Aktor/Lampe (Status und Setzen)
-              # aha-level Attributes
-            - Level/Niveau von 0 bis 255 (Setzen)
-            - Level/Niveau von 0 bis 255 (Setzen & Status)
-            - Level/Niveau in Prozent von 0% bis 100% (Setzen)
-            - Level/Niveau in Prozent von 0% bis 100% (Setzen & Status)
-              # aha-color Attributes
-            - Hue mit Wertebereich von 0° bis 359° (Setzen)
-            - Hue mit Wertebereich von 0° bis 359° (Status und Setzen)
-            - Saturation mit Wertebereich von 0 bis 255 (Setzen)
-            - Saturation mit Wertebereich von 0 bis 255 (Status und Setzen)
-            - Farbtemperatur mit Wertebereich von 2700K bis 6500K (Setzen)
-            - Farbtemperatur mit Wertebereich von 2700K bis 6500K (Status und Setzen)
-            - Hue mit Wertebereich von 0° bis 359° (Status und Setzen)
-            - Saturation mit Wertebereich von 0 bis 255 (Status und Setzen)
-            - Farbwerte als Liste [Hue, Saturation] (Status und Setzen)
-            - Farbwerte und Helligkeit als Liste [Hue (0-359), Saturation (0-255), Level (0-255)] (Status und Setzen)
-            - Aktueller Farbmodus (1-HueSaturation-Mode; 4-Farbtemperatur-Mode)
-            - Unterstützer Farbmodus (1-HueSaturation-Mode; 4-Farbtemperatur-Mode)
-            - Lampe unterstützt setunmappedcolor
-            - von den Colordefaults abweichend zugeordneter HueSaturation-Wert gesetzt
-              # aha-switch Attributes
-            - Schaltzustand Steckdose (Status und Setzen)
-            - Zeitschaltung oder manuell schalten
-            - Schaltzustand umschalten (toggle)
-              # aha-powermeter Attributes
-            - Leistung in W (Aktualisierung alle 2 min)
-            - absoluter Verbrauch seit Inbetriebnahme in Wh
-            - Spannung in V (Aktualisierung alle 2 min)
-              # aha-humidity Attributes
-            - Relative Luftfeuchtigkeit in % (FD440)
-              # aha-alarm Attributes
-            - letzter übermittelter Alarmzustand
-              # aha-blind Attributes
-            - automatische Zeitschaltung oder manuell fahren
-            - ist die Endlage für das Rollo konfiguriert
-              # aha-device Attributes
-            - Wertestatistik für Temperatur
-            - Wertestatistik für Feuchtigkeit
-            - Wertestatistik für Spannung
-            - Wertestatistik für Leistung
-            - Wertestatistik für Energie
+            # tr064: fritz_device
+            - 'Laufzeit des Fritzdevice in Sekunden [ro, num]'
+            - 'Serialnummer des Fritzdevice [ro, str]'
+            - 'Software Version [ro, str]'
+            - 'Hardware Version [ro, str]'
+            - 'Produktklasse [ro, str]'
+            - 'Hersteller OUI [ro, str]'
+            - 'Modellname [ro, str]'
+            - 'Modellbeschreibung [ro, str]'
+            - 'Geräte Log [ro, str]'
+            - 'Security Port [ro, str]'
+            - 'Startet das Gerät neu, wenn das Item auf True gesetzt wird. Für wiederholtes Auslösen "enforce_updates: true" setzen oder das Item zurücksetzen [wo, bool]'
+            # tr064: myfritz
+            - 'MyFritz Status (an/aus) [ro, bool]'
+            # tr064: call_monitor
+            - 'Richtung des letzten Anrufes [ro, str]'
+            - 'Status des letzten Anrufes [ro, str]'
+            - 'Monitortrigger [ro, bool]'
+            - 'Eingehender Anruf erkannt [ro, bool]'
+            - 'Letzter Anrufer [ro, str]'
+            - 'Zeitpunkt des letzten eingehenden Anrufs [ro, str]'
+            - 'Status des letzten eingehenden Anrufs [ro, str]'
+            - 'Nummer des letzten eingehenden Anrufes [ro, str]'
+            - 'Angerufene Nummer des letzten eingehenden Anrufs [ro, str]'
+            - 'Ausgehender Anruf erkannt [ro, bool]'
+            - 'Letzter angerufener Kontakt [ro, str]'
+            - 'Zeitpunkt des letzten ausgehenden Anrufs [ro, str]'
+            - 'Status des letzten ausgehenden Anrufs [ro, str]'
+            - 'Eigene Nummer des letzten ausgehenden Anrufs [ro, str]'
+            - 'Angerufene Nummer des letzten ausgehenden Anrufs [ro, str]'
+            - 'Dauer des eingehenden Anrufs [ro, num]'
+            - 'Dauer des ausgehenden Anrufs [ro, num]'
+            # tr064: tam
+            - 'TAM an/aus [rw, bool]'
+            - 'Name des TAM [ro, str]'
+            - 'Anzahl der neuen Nachrichten [ro, num]'
+            - 'Anzahl der alten Nachrichten [ro, num]'
+            - 'Gesamtanzahl der Nachrichten [ro, num]'
+            # tr064: wan
+            - 'WAN Verbindungsstatus [ro, str]'
+            - 'WAN Verbindungsfehler [ro, str]'
+            - 'WAN Verbindung aktiv [ro, bool]'
+            - 'WAN Verbindungszeit [ro, num]'
+            - 'WAN IP Adresse [ro, str]'
+            - 'WAN IPv6 Adresse [ro, str]'
+            - 'WAN aktuelle DSL-Datenrate Upstream in kbit/s [ro, num]'
+            - 'WAN aktuelle DSL-Datenrate Downstream in kbit/s [ro, num]'
+            - 'WAN Verbindung-Anzahl insgesamt versendeter Pakete [ro, num]'
+            - 'WAN Verbindung-Anzahl insgesamt empfangener Pakete [ro, num]'
+            - 'WAN Verbindung-Anzahl aktuell versendeter Pakete [ro, num]'
+            - 'WAN Verbindung-Anzahl aktuell empfangener Pakete [ro, num]'
+            - 'WAN Verbindung-Anzahl insgesamt versendeter Bytes [ro, num]'
+            - 'WAN Verbindung-Anzahl insgesamt empfangener Bytes [ro, num]'
+            - 'WAN aktuelle Senderate in Byte/s [ro, num]'
+            - 'WAN aktuelle Empfangsrate in Byte/s [ro, num]'
+            - 'WAN Link [ro, bool]'
+            # tr064: wlan_config
+            - 'WLAN An/Aus [rw, bool]'
+            - 'WLAN SSID [ro, str]'
+            - 'Verbleibende Zeit, bis zum automatischen Abschalten des Gäste-WLAN [ro, num]'
+            - 'Anzahl der verbundenen Geräte im jeweiligen WLAN [ro, num]'
+            - 'Schaltet WPS für das entsprechende WlAN an / aus [rw, bool]'
+            - 'WPS Status des entsprechenden WlAN [ro, str]'
+            - 'WPS Modus des entsprechenden WlAN [ro, str]'
+            # tr064: wlan
+            - 'Anzahl der verbundenen Geräte im WLAN [ro, num]'
+            # tr064: host
+            - 'Anzahl der Hosts [ro, num]'
+            - 'Informationen über die Hosts [ro, dict]'
+            - 'Topologie des Mesh [ro, dict]'
+            - 'Anzahl der verbundenen Hosts (Muss Child von "network_device" sein) [ro, num]'
+            - 'URL zu Hosts (Muss Child von "network_device" sein) [ro, str]'
+            - 'URL zum Mesh (Muss Child von "network_device" sein) [ro, str]'
+            - 'Verbindungsstatus des Gerätes // Defines Network device via MAC-Adresse [ro, bool]'
+            - 'Geräte-IP (Muss Child von "network_device" sein) [ro, str]'
+            - 'Verbindungstyp (Muss Child von "network_device" sein) [ro, str]'
+            - 'Gerätename (Muss Child von "network_device" sein [ro, str]'
+            - 'VPN-Verbindung des Gerätes (Muss Child von "network_device" sein) [ro, bool]'
+            - 'Erreichbarkeit des Gerätes: local, remote oder offline (Muss Child von "network_device" sein) [ro, str]'
+            - 'Verbindungsstatus (Muss Child von "network_device" sein) [ro, bool]'
+            - 'Host aktiv? (Muss Child von "network_device" sein) [ro, bool]'
+            - 'Informationen zum Host (Muss Child von "network_device" sein) [ro, dict]'
+            # tr064: deflection
+            - 'Anzahl der eingestellten Rufumleitungen [ro, num]'
+            - 'Details zu allen Rufumleitung (als dict) [ro, dict]'
+            - 'Details zur Rufumleitung (als dict); Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item [ro, dict]'
+            - 'Rufumleitung Status an/aus; Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item [rw, bool]'
+            - 'Type der Rufumleitung; Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item [ro, str]'
+            - 'Telefonnummer, die umgeleitet wird; Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item [ro, str]'
+            - 'Zielrufnummer der Umleitung; Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item [ro, str]'
+            - 'Modus der Rufumleitung; Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item [ro, str]'
+            - 'Outgoing der Rufumleitung; Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item [ro, str]'
+            - 'Phonebook_ID der Zielrufnummer (Only valid if Type==fromPB); Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item [ro, num]'
+            # tr064: homeauto
+            - 'Steckdose schalten; siehe "switch_state"; benötigt "avm_ain" im Item oder bis zu 5 Ebenen darüber [rw, bool, veraltet]'
+            - 'Status des HKR (OPEN; CLOSED; TEMP) [ro, str, veraltet]'
+            - 'siehe "target_temperature" [ro, num, veraltet]'
+            - 'siehe "current_temperature" [ro, num, veraltet]'
+            - 'siehe "temperature_reduced" [ro, num, veraltet]'
+            - 'siehe "temperature_comfort" [ro, num, veraltet]'
+            - 'siehe "fw_version" [ro, str, veraltet]'
+            # smarthome: device
+            - 'Geräte-ID [ro, str, AHA]'
+            - 'Hersteller [ro, str, AHA/REST]'
+            - 'Produktname [ro, str, AHA/REST]'
+            - 'Firmware Version [ro, str, AHA/REST]'
+            - 'Verbindungsstatus [ro, bool, AHA/REST]'
+            - 'Gerätename [ro, str, AHA/REST]'
+            - 'Verbindung aktiv [ro, bool, AHA]'
+            - 'Im Gerät vorhandene Funktionen [ro, list, AHA]'
+            # smarthome: hkr
+            - 'Soll-Temperatur Setzen [wo, num, AHA/REST]'
+            - 'Soll-Temperatur (Status und Setzen) [rw, num, AHA/REST]'
+            - 'Ist-Temperatur [ro, num, AHA/REST]'
+            - 'Eingestellte reduzierte Temperatur [ro, num, AHA/REST]'
+            - 'Eingestellte Komfort-Temperatur [ro, num, AHA/REST]'
+            - 'Eingestellter Temperatur-Offset [ro, num, AHA]'
+            - 'Window-Open-Funktion (Setzen) [wo, bool, AHA/REST]'
+            - 'Window-Open-Funktion (Status und Setzen) [rw, bool, AHA/REST]'
+            - 'Zeitliches Ende der "Window Open" Funktion [ro, num, AHA/REST]'
+            - 'Boost-Funktion (Setzen) [wo, bool, AHA/REST]'
+            - 'Boost-Funktion (Status und Setzen) [rw, bool, AHA/REST]'
+            - 'Status der "Boost" Funktion [ro, bool, AHA/REST, veraltet]'
+            - 'Zeitliches Ende der Boost Funktion [ro, num, AHA/REST]'
+            - 'Status der "Sommer" Funktion [ro, bool, AHA/REST]'
+            - 'Status der "Holiday" Funktion [ro, bool, AHA/REST]'
+            - 'Battery-low Status [ro, bool, AHA/REST]'
+            - 'Batterie-Status in % [ro, num, AHA/REST]'
+            - 'Tastensperre über UI/API aktiv [ro, bool, AHA/REST]'
+            - 'Tastensperre direkt am Gerät ein [ro, bool, AHA/REST]'
+            - 'Fehlercodes die der HKR liefert [ro, num, AHA/REST]'
+            # smarthome: simpleonoff
+            - 'Gerät/Aktor/Lampe an-/ausschalten [wo, bool, AHA/REST]'
+            - 'Gerät/Aktor/Lampe (Status und Setzen) [rw, bool, AHA/REST]'
+            # smarthome: level
+            - 'Level/Niveau von 0 bis 255 (Setzen) [wo, num, AHA/REST]'
+            - 'Level/Niveau von 0 bis 255 (Setzen & Status) [rw, num, AHA/REST]'
+            - 'Level/Niveau in Prozent von 0% bis 100% (Setzen) [wo, num, AHA/REST]'
+            - 'Level/Niveau in Prozent von 0% bis 100% (Setzen & Status) [rw, num, AHA/REST]'
+            # smarthome: color
+            - 'Hue mit Wertebereich von 0° bis 359° (Setzen) [wo, num, AHA/REST]'
+            - 'Hue mit Wertebereich von 0° bis 359° (Status und Setzen) [rw, num, AHA/REST]'
+            - 'Saturation mit Wertebereich von 0 bis 255 (Setzen) [wo, num, AHA/REST]'
+            - 'Saturation mit Wertebereich von 0 bis 255 (Status und Setzen) [rw, num, AHA/REST]'
+            - 'Farbtemperatur mit Wertebereich von 2700K bis 6500K (Setzen) [wo, num, AHA/REST]'
+            - 'Farbtemperatur mit Wertebereich von 2700K bis 6500K (Status und Setzen) [rw, num, AHA/REST]'
+            - 'Hue mit Wertebereich von 0° bis 359° (Status und Setzen) [rw, num, AHA/REST]'
+            - 'Saturation mit Wertebereich von 0 bis 255 (Status und Setzen) [rw, num, AHA/REST]'
+            - 'Farbwerte als Liste [Hue, Saturation] (Status und Setzen) [rw, list, AHA/REST]'
+            - 'Farbwerte und Helligkeit als Liste [Hue (0-359), Saturation (0-255), Level (0-255)] (Status und Setzen) [rw, list, AHA/REST]'
+            - 'Aktueller Farbmodus (1-HueSaturation-Mode; 4-Farbtemperatur-Mode) [ro, num, AHA/REST]'
+            - 'Unterstützer Farbmodus (1-HueSaturation-Mode; 4-Farbtemperatur-Mode) [ro, num, AHA/REST]'
+            - 'Lampe unterstützt setunmappedcolor [ro, bool, AHA]'
+            - 'von den Colordefaults abweichend zugeordneter HueSaturation-Wert gesetzt [ro, bool, AHA/REST]'
+            # smarthome: switch
+            - 'Schaltzustand Steckdose (Status und Setzen) [rw, bool, AHA/REST]'
+            - 'Zeitschaltung oder manuell schalten [ro, str, AHA]'
+            - 'Schaltzustand umschalten (toggle) [wo, bool, AHA/REST]'
+            # smarthome: powermeter
+            - 'Leistung in W (Aktualisierung alle 2 min) [ro, num, AHA/REST]'
+            - 'absoluter Verbrauch seit Inbetriebnahme in Wh [ro, num, AHA/REST]'
+            - 'Spannung in V (Aktualisierung alle 2 min) [ro, num, AHA/REST]'
+            # smarthome: humidity
+            - 'Relative Luftfeuchtigkeit in % (FD440) [ro, num, AHA/REST]'
+            # smarthome: alarm
+            - 'letzter übermittelter Alarmzustand [ro, bool, AHA/REST]'
+            # smarthome: blind
+            - 'automatische Zeitschaltung oder manuell fahren [ro, str, AHA]'
+            - 'ist die Endlage für das Rollo konfiguriert [ro, bool, AHA/REST]'
+            # smarthome: device
+            - 'Wertestatistik für Temperatur [ro, list, AHA/REST]'
+            - 'Wertestatistik für Feuchtigkeit [ro, list, AHA/REST]'
+            - 'Wertestatistik für Spannung [ro, list, AHA/REST]'
+            - 'Wertestatistik für Leistung [ro, list, AHA/REST]'
+            - 'Wertestatistik für Energie in Wh (Monatswerte; AHA 12, REST API 24 Monate) [ro, list, AHA/REST]'
+            - 'Wertestatistik für Energie in Wh (Tageswerte) [ro, list, AHA/REST]'
+            - 'Wertestatistik für Energie in Wh (letzte 24 Stunden in 15 Minuten Werten) [ro, list, REST]'
+            - 'Wertestatistik für Energie in Wh (letzte 7 Tage in 6 Stunden Werten) [ro, list, REST]'
+            - 'Art der Einheit, z.B. avmPlugSocket, avmThermostat oder windowOpenCloseDetector [ro, str, REST]'
+            - 'Update der Firmware des Gerätes verfügbar [ro, bool, REST]'
+            - 'Kategorie: blind, control, lamp, other, sensor, socket, switchable oder thermostat [ro, str, REST]'
+            # smarthome: hkr
+            - 'Zustand des Heizkörperreglers, z.B. noError, noAdapt oder valveInstall; siehe auch "errorcode" [ro, str, REST]'
+            - 'Sperre des Temperaturbereichs aktiv [ro, bool, REST]'
+            - 'Untergrenze des gesperrten Temperaturbereichs [ro, num, REST]'
+            - 'Obergrenze des gesperrten Temperaturbereichs [ro, num, REST]'
+            - 'adaptive Heizregelung heizt aktuell vor einem Schaltpunkt auf [ro, bool, AHA/REST]'
+            - 'Zeitpunkt der nächsten Temperaturänderung als Unix-Timestamp, 0 bei unbekannt [ro, num, AHA/REST]'
+            - 'Soll-Temperatur nach der nächsten Temperaturänderung; 126.5 = aus, 127 = an [ro, num, AHA/REST]'
+            # smarthome: powermeter
+            - 'Stromstärke in A; mit AHA aus Leistung und Spannung berechnet [ro, num, AHA/REST]'
+            # smarthome: switch
+            - 'Zustand der Steckdose: valid, overcurrent oder relayStuck [ro, str, REST]'
+            # smarthome: powermeter
+            - 'Meldungen des Stromzähler-Sensors mit Komma getrennt, z.B. noData oder scatteredLight; leer, wenn keine vorliegt [ro, str, REST]'
+            - 'in der FRITZ!Box hinterlegter Strompreis in Cent je kWh [ro, num, REST]'
+            - 'in der FRITZ!Box hinterlegter CO2-Ausstoß in g je kWh [ro, num, REST]'
+            # smarthome: illuminance
+            - 'Beleuchtungsstärke in Lux [ro, num, REST]'
+            # smarthome: alarm
+            - 'Art des Alarms, mehrere mit Komma getrennt, z.B. open, closed, smoke, motion oder none [ro, str, REST]'
+            - 'Zeitpunkt des letzten Alarms als Unix-Timestamp, 0 bei unbekannt; mit AHA die letzte Änderung des Alarmzustands [ro, num, AHA/REST]'
+            # smarthome: button
+            - 'Zeitpunkt des letzten Tastendrucks als Unix-Timestamp; mit der AIN des Gerätes mit mehreren Tastern gilt der zuletzt gedrückte (nur AHA) [ro, num, AHA/REST]'
+            # smarthome: blind
+            - 'Rollladen fahren: open, close oder stop; nur die REST API liefert die zuletzt gemeldete Aktion [rw, str, AHA/REST]'
+            # smarthome: template
+            - 'Vorlage oder Szenario mit True anwenden; "avm_ain" ist die Kennung der Vorlage (tmp...) [wo, bool, AHA/REST]'
+            # smarthome: trigger
+            - 'Routine aktivieren oder deaktivieren; "avm_ain" ist die Kennung der Routine (trg...) [rw, bool, AHA/REST]'
+        # END generated by update_plugin_yaml.py
+
     avm_incoming_allowed:
         type: str
         mandatory: false
         description:
-            de: (optional) Definition der erlaubten eingehenden Rufnummer in Items vom avm_data_type `monitor_trigger`.
-            en: (optional) Definition of the allowed incoming number. Only in items of avm_data_type `monitor_trigger`.
+            de: (optional) Definition der erlaubten eingehenden Rufnummer in Items vom avm_data_type `monitor_trigger`. Die Nummer in Anführungszeichen setzen, sonst geht die führende 0 bzw. das + verloren.
+            en: (optional) Definition of the allowed incoming number. Only in items of avm_data_type `monitor_trigger`. Quote the number, otherwise a leading 0 or + is lost.
 
     avm_target_number:
         type: str
         mandatory: false
         description:
-            de: (optional) Definition der erlaubten angerufenen Rufnummer in Items vom avm_data_type `monitor_trigger`.
-            en: (optional) Definition of the allowed called number. Only in items of avm_data_type `monitor_trigger`.
+            de: (optional) Definition der erlaubten angerufenen Rufnummer in Items vom avm_data_type `monitor_trigger`. Die Nummer in Anführungszeichen setzen, sonst geht die führende 0 bzw. das + verloren.
+            en: (optional) Definition of the allowed called number. Only in items of avm_data_type `monitor_trigger`. Quote the number, otherwise a leading 0 or + is lost.
 
     avm_wlan_index:
         type: int
@@ -512,10 +618,10 @@ item_attributes:
         type: str
         mandatory: false
         description:
-            de: (optional) Definition der AktorIdentifikationsNummer (AIN) Items vom avm_data_types für `AHA-Interface`. Nur für diese Items mandatory! Kann am Item selbst oder an einem bis zu 5 
+            de: (optional) Definition der AktorIdentifikationsNummer (AIN) Items vom avm_data_types für `Smarthome-Interface`. Nur für diese Items mandatory! Kann am Item selbst oder an einem bis zu 5
                 Ebenen darüber liegenden Item definiert werden; die nächstgelegene Definition gilt.
-            en: (optional) Definition of the ActorIdentificationNumber (AIN) for items of avm_data_types `AHA-Interface`. Only mandatory for these items! Can be defined at the item itself or at a 
-                parent item up to 5 levels above; the closest definition is used.
+            en: (optional) Definition of the ActorIdentificationNumber (AIN) for items of avm_data_types `Smarthome-Interface`. Only mandatory for these items! Can be defined at the item itself or at 
+                a parent item up to 5 levels above; the closest definition is used.
 
     avm_tam_index:
         type: int
@@ -821,7 +927,8 @@ item_structs:
             avm_data_type@instance: device_hostname
             visu_acl: ro
 
-    aha_general:
+    # smarthome devices (AHA-HTTP-Interface or REST API)
+    smarthome_general:
         name:
             type: str
             avm_data_type@instance: device_name
@@ -851,7 +958,7 @@ item_structs:
             avm_data_type@instance: device_functions
             avm_data_cycle@instance: 0
 
-    aha_thermostat:
+    smarthome_thermostat:
         target_temperature:
             avm_data_type@instance: target_temperature
             avm_read_after_write@instance: 5
@@ -896,7 +1003,7 @@ item_structs:
             avm_data_type@instance: device_lock
             type: bool
 
-    aha_temperature_sensor:
+    smarthome_temperature_sensor:
         current_temperature:
             avm_data_type@instance: current_temperature
             type: num
@@ -904,17 +1011,17 @@ item_structs:
             avm_data_type@instance: temperature_offset
             type: num
 
-    aha_humidity_sensor:
+    smarthome_humidity_sensor:
         humidity:
             avm_data_type@instance: humidity
             type: num
 
-    aha_alert:
+    smarthome_alert:
         state:
             avm_data_type@instance: alert_state
             type: bool
 
-    aha_switch:
+    smarthome_switch:
         switch_state:
             avm_data_type@instance: switch_state
             type: bool
@@ -926,7 +1033,7 @@ item_structs:
             type: bool
             enforce_updates: yes
 
-    aha_powermeter:
+    smarthome_powermeter:
         power:
             avm_data_type@instance: power
             type: num
@@ -937,7 +1044,7 @@ item_structs:
             avm_data_type@instance: voltage
             type: num
 
-    aha_level:
+    smarthome_level:
         level:
             avm_data_type@instance: level
             type: num
@@ -945,7 +1052,7 @@ item_structs:
             avm_data_type@instance: levelpercentage
             type: num
 
-    aha_blind:
+    smarthome_blind:
         blind_mode:
             avm_data_type@instance: blind_mode
             type: str
@@ -953,12 +1060,12 @@ item_structs:
             avm_data_type@instance: endpositionsset
             type: bool
 
-    aha_on_off:
+    smarthome_on_off:
         on_off:
             avm_data_type@instance: simpleonoff
             type: bool
 
-    aha_button:
+    smarthome_button:
         battery_low:
             avm_data_type@instance: battery_low
             type: bool
@@ -966,7 +1073,7 @@ item_structs:
             avm_data_type@instance: battery_level
             type: num
 
-    aha_color:
+    smarthome_color:
         color_mode:
             avm_data_type@instance: color_mode
             type: num
@@ -994,6 +1101,43 @@ item_structs:
         colortemperature:
             avm_data_type@instance: colortemperature
             type: num
+
+    # deprecated names of the structs smarthome_*, kept for existing items
+    aha_general:
+        struct: avm.smarthome_general
+
+    aha_thermostat:
+        struct: avm.smarthome_thermostat
+
+    aha_temperature_sensor:
+        struct: avm.smarthome_temperature_sensor
+
+    aha_humidity_sensor:
+        struct: avm.smarthome_humidity_sensor
+
+    aha_alert:
+        struct: avm.smarthome_alert
+
+    aha_switch:
+        struct: avm.smarthome_switch
+
+    aha_powermeter:
+        struct: avm.smarthome_powermeter
+
+    aha_level:
+        struct: avm.smarthome_level
+
+    aha_blind:
+        struct: avm.smarthome_blind
+
+    aha_on_off:
+        struct: avm.smarthome_on_off
+
+    aha_button:
+        struct: avm.smarthome_button
+
+    aha_color:
+        struct: avm.smarthome_color
 
 #item_attribute_prefixes:
     # Definition of item attributes that only have a common prefix (enter 'item_attribute_prefixes: NONE' or ommit this section, if section should be empty)
@@ -1207,7 +1351,7 @@ plugin_functions:
                     en: Identifier of deflection.
 
     get_deflections:
-        type: bool
+        type: dict
         description:
             de: Liefert die Details aller Rufumleitungen zurück.
             en: Returns details of all deflections.

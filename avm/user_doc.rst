@@ -16,40 +16,342 @@ avm
 Allgemeine Informationen
 ========================
 
-Im Plugin wird das TR-064 Protokoll und das AHA Protokoll verwendet.
+Das Plugin liest und steuert FRITZ!Box und FRITZ!Repeater sowie die an einer FRITZ!Box angemeldeten Smarthome Geräte.
+Es verwendet dafür folgende Schnittstellen:
 
-Links zur Definition des TR-064 Protokolls:
-    https://avm.de/fileadmin/user_upload/Global/Service/Schnittstellen/X_contactSCPD.pdf
-    http://avm.de/fileadmin/user_upload/Global/Service/Schnittstellen/hostsSCPD.pdf
-    http://avm.de/fileadmin/user_upload/Global/Service/Schnittstellen/wanipconnSCPD.pdf
-    http://avm.de/fileadmin/user_upload/Global/Service/Schnittstellen/x_voipSCPD.pdf
+- **TR-064**: Informationen und Funktionen von FRITZ!Box und FRITZ!Repeater
+- **Call Monitor**: eingehende und ausgehende Anrufe (nur FRITZ!Box)
+- **AHA-HTTP-Interface**: Smarthome Geräte (nur FRITZ!Box)
+- **Smart Home REST API**: Smarthome Geräte, ab FRITZ!OS 8.20 (nur FRITZ!Box)
 
+Beschreibung der Schnittstellen durch FRITZ!:
 
-Links zur Definition des AHA Protokolls:
-    https://avm.de/fileadmin/user_upload/Global/Service/Schnittstellen/AHA-HTTP-Interface.pdf
+- Übersicht: https://fritz.com/pages/schnittstellen
+- TR-064: https://fritz.support/resources/TR-064_Overview.pdf
+- TR-064, Telefonbuch und Anrufliste: https://fritz.support/resources/TR-064_Contact_SCPD.pdf
+- TR-064, Netzwerkgeräte: https://fritz.support/resources/TR-064_Hosts.pdf
+- TR-064, WAN-Verbindung: https://fritz.support/resources/TR-064_WAN_IP_Connection.pdf
+- TR-064, Telefonie: https://fritz.support/resources/TR-064_VoIP.pdf
+- AHA-HTTP-Interface: https://fritz.support/resources/AHA-HTTP-Interface.pdf
+- Smart Home REST API: https://fritz.support/resources/SmarthomeRestApiFRITZOS85.yaml
+
+Die Smarthome Funktionen wurden anhand folgender Stände der Beschreibungen umgesetzt:
+
+- AHA-HTTP-Interface: Version 1.63, Dokument vom 05.08.2025
+- Smart Home REST API: Version 1.0.1 für FRITZ!OS 8.50, vom 18.09.2026
+
+Nicht alle Möglichkeiten dieser Beschreibungen sind umgesetzt. Es fehlen:
+
+- bei beiden Schnittstellen: Geräte, Gruppen und Vorlagen umbenennen, die Anmeldung neuer Geräte sowie die Auswahl von
+  Farben aus der Farbpalette der FRITZ!Box über Items
+- AHA-HTTP-Interface: Farbvorlagen anlegen und die Metadaten von Vorlagen ändern
+- Smart Home REST API: Gruppen, Vorlagen und Routinen anlegen, Geräte, Gruppen, Vorlagen und Routinen ändern oder löschen,
+  Zeitschaltungen und Geofencing
 
 
 Unterstützung erhält man im Forum unter: https://knx-user-forum.de/forum/supportforen/smarthome-py/934835-avm-plugin
+
+
+Umstellung auf Version 2.4.0
+============================
+
+Voraussetzung
+-------------
+
+Version 2.4.0 benötigt SmartHomeNG ab 2.1.0-dev.3 (bisher 1.8).
+
+Bitte prüfen
+------------
+
+Items und ``etc/plugin.yaml`` können meist unverändert bleiben. Anpassungen sind nötig, wenn einer dieser Punkte zutrifft:
+
+- **Trigger des Anrufmonitors:** Die Nummern in ``avm_incoming_allowed`` und ``avm_target_number`` gehören in
+  Anführungszeichen, sonst gehen führende ``0`` und ``+`` verloren.
+- **Rufnummernfilter:** ``call_monitor_incoming_filter`` gilt jetzt auch für ``call_event``, ``call_direction`` und
+  ``monitor_trigger``. Ein Trigger, dessen ``avm_target_number`` nicht zum Filter passt, löst nicht mehr aus.
+- **Rufumleitungen:** ``deflections_details`` und ``get_deflections()`` liefern ein dict mit der Nummer der Umleitung als
+  Schlüssel statt des XML-Textes. Das Item benötigt ``type: dict``.
+- **Nicht verfügbare Werte:** Items behalten ihren Wert, statt ``False`` zu erhalten, bspw. wenn das Gerät nicht erreichbar
+  ist. ``get_deflection()`` liefert dann ``None``. Für Smarthome Geräte ohne Batterie werden ``battery_level`` und
+  ``battery_low`` nicht mehr gesetzt.
+- **Temperaturen über TR-064:** Die veralteten Werte ``temperature``, ``set_temperature_reduced`` und
+  ``set_temperature_comfort`` werden in °C geliefert statt in 0,1 °C, eine Umrechnung im Item entfällt.
+  ``set_temperature`` liefert jetzt die Solltemperatur statt der Firmwareversion.
+- **Datenzähler:** ``wan_total_bytes_sent`` und ``wan_total_bytes_received`` werden mit 64 Bit gelesen, wenn das Gerät
+  diese Zähler anbietet, und beginnen dann nicht mehr alle 4 GiB bei 0. Bei der Umstellung kann der Wert einmalig springen,
+  was Auswertungen von Differenzen betrifft.
+- **Telefonbuch:** ``get_contact_name_by_phone_number()`` vergleicht vollständige Nummern, Teile einer Nummer finden keinen
+  Kontakt mehr. Nummern ab fünf Ziffern werden auch ohne Vorwahl gefunden.
+- **Logiken:** Die Funktion ``get_aha_items()`` heißt jetzt ``get_smarthome_items()``.
+
+Veraltete Schreibweisen
+-----------------------
+
+Beide funktionieren weiterhin, sollten aber bei Gelegenheit ersetzt werden:
+
+- Plugin Parameter ``avm_home_automation: true`` durch ``avm_smarthome: AHA``, siehe `Smarthome Geräte`_
+- structs ``avm.aha_*`` durch ``avm.smarthome_*``, bspw. ``avm.aha_switch`` durch ``avm.smarthome_switch``
+
+Neu in 2.4.0
+------------
+
+- Smarthome Geräte können zusätzlich oder ausschließlich über die Smart Home REST API angesprochen werden, siehe
+  `Smart Home REST API`_.
+- Neue Werte, die es nur über die REST API gibt: ``illuminance``, ``alert_type``, ``thermostat_state``, ``outlet_state``,
+  ``smartmeter_state``, ``update_available``, ``unit_type``, ``product_category``, ``temperature_lock``,
+  ``temperature_lock_min``, ``temperature_lock_max``, ``electricity_rate``, ``co2_emission``, ``statistics_energy_24h`` und
+  ``statistics_energy_week``.
+- Neue Werte und Befehle für beide Schnittstellen: ``blind_action``, ``template_apply``, ``trigger_enabled``, ``current``,
+  ``adaptive_heating_active``, ``last_alert_time``, ``last_button_time``, ``next_change_time``, ``next_change_temperature``
+  und ``statistics_energy_daily``.
+- Gruppen von Smarthome Geräten werden auch über das AHA-HTTP-Interface gelesen.
+- Das Plugin kann gestoppt, neu gestartet und über ``pause_item`` angehalten werden, siehe `Plugin pausieren`_.
+- Ist ein Gerät beim Start nicht erreichbar, wird die Verbindung nachgeholt, sobald es wieder antwortet.
+
+Korrigiertes Verhalten
+----------------------
+
+Diese Fehler sind behoben, das Ergebnis weicht daher von früheren Versionen ab:
+
+- Die Zeitachse der Statistiken war umgekehrt, und Monatswerte konnten dem falschen Monat zugeordnet werden. Die
+  Statistiken für Feuchtigkeit, Spannung, Leistung und Energie werden jetzt gefüllt.
+- 28 °C über AHA schaltet den Thermostaten nicht mehr auf "an", das Schreiben von 126.5 über REST schaltet ihn aus.
+- ``wol()`` weckt das Gerät auf, und ``wps_active`` zeigt den tatsächlichen Zustand von WPS.
+- ``call_direction`` bleibt während eines eingehenden Anrufs ``incoming``. Zum Verhalten bei einem zweiten Anruf siehe
+  `Anrufmonitor`_.
+- Items werden erst nach mehreren Fehlern in Folge ignoriert, nicht mehr nach zwei Fehlern insgesamt.
 
 
 Konfiguration der Fritz!Box
 ===========================
 
 Für die Nutzung der Informationen über Telefonereignisse muss der CallMonitor aktiviert werden. Dazu muss auf
-einem direkt an die Fritz!Box angeschlossenen Telefon (Analog, ISDN S0 oder DECT) \*96#5# eingegeben werden.
+einem direkt an die Fritz!Box angeschlossenen Telefon (Analog, ISDN S0 oder DECT) #96*5* eingegeben werden.
 
-Bei neueren Firmware Versionen (ab Fritz!OS v7) Muss die Anmeldung an der Box von "nur mit Kennwort" auf "Benutzername
-und Kennwort umgestellt werden" und es sollte ein eigener User für das AVM Plugin auf der Fritz!Box eingerichtet werden.
+Bei neueren Firmware Versionen (ab FRITZ!OS 7) muss die Anmeldung an der Box von "nur mit Kennwort" auf "Benutzername
+und Kennwort" umgestellt werden. Es sollte ein eigener Benutzer für das Plugin auf der FRITZ!Box eingerichtet werden. Für
+den Zugriff auf Smarthome Geräte benötigt dieser die Berechtigung "Smart Home".
 
 
 Konfiguration des Plugins
 =========================
 
-Diese Plugin Parameter und die Informationen zur Item-spezifischen Konfiguration des Plugins sind
+Alle Plugin Parameter und die Informationen zur Item-spezifischen Konfiguration des Plugins sind
 unter :doc:`/plugins_doc/config/avm` beschrieben.
 
+.. code-block:: yaml
+
+    # etc/plugin.yaml
+    fritzbox:
+        plugin_name: avm
+        host: 192.168.178.1
+        username: smarthome
+        password: geheim
+        call_monitor: true          # Anrufe überwachen
+        avm_smarthome: REST+AHA     # Zugriff auf Smarthome Geräte
+
+
+Mehrere Geräte (Plugin-Instanzen)
+---------------------------------
+
+Für jede FRITZ!Box und jeden FRITZ!Repeater wird ein eigener Abschnitt angelegt. Der Name des Abschnitts ist der Name der
+Plugin-Instanz:
+
+.. code-block:: yaml
+
+    # etc/plugin.yaml
+    fritzbox_1:
+        plugin_name: avm
+        host: 192.168.178.1
+        username: smarthome
+        password: geheim
+
+    repeater_1:
+        plugin_name: avm
+        host: 192.168.178.2
+        username: smarthome
+        password: geheim
+
+Das Item-Attribut ``instance`` legt fest, zu welcher Instanz ein Item gehört. Es gilt für das Item und
+alle Items darunter, solange diese kein eigenes ``instance`` setzen. Die Attribute des Plugins werden dann ohne Zusatz
+angegeben:
+
+.. code-block:: yaml
+
+    # items/avm.yaml
+    avm:
+        fritzbox:
+            instance: fritzbox_1
+            uptime:
+                type: num
+                avm_data_type: uptime
+            wan_ip:
+                type: str
+                avm_data_type: wan_ip
+        repeater:
+            instance: repeater_1
+            uptime:
+                type: num
+                avm_data_type: uptime
+
+- Die Schreibweise mit Zusatz am Attribut, bspw. ``avm_data_type@fritzbox_1: uptime``, ist weiterhin möglich und hat Vorrang
+  vor ``instance``.
+- Nutzen Items unterhalb auch andere Plugins mit mehreren Instanzen, wird eine Liste angegeben, bspw.
+  ``instance: [fritzbox_1, broker1]``.
+- Items ohne Angabe einer Instanz gehören zur Standard-Instanz. Bei mehreren Abschnitten wird sie mit
+  ``default_instance: true`` in der ``etc/plugin.yaml`` festgelegt; darunter liegende Items wählen sie mit ``instance: default``.
+- Mit ``legacy_instances: true`` in der ``etc/smarthome.yaml`` wird der Name der Instanz stattdessen
+  mit dem Parameter ``instance`` in der ``etc/plugin.yaml`` festgelegt. Im Item wirkt ``instance`` dann nur auf structs; alle
+  anderen Attribute benötigen den Zusatz.
+
+Wird nur ein Gerät eingebunden, ist keine Angabe der Instanz nötig. Items aus älteren Versionen können mit
+``tools/upgrade_check.py`` (Prüfung ``item-instance``) geprüft und angepasst werden. Weitere Informationen stehen unter
+:doc:`Plugins </konfiguration/plugins>` und :doc:`instance </referenz/items/standard_attribute/instance>`.
+
+
+Plugin pausieren
+----------------
+
+Mit dem Plugin Parameter ``pause_item`` wird ein Item angegeben, das die Ausführung des Plugins steuert:
+
+.. code-block:: yaml
+
+    # etc/plugin.yaml
+    fritzbox:
+        plugin_name: avm
+        host: 192.168.178.1
+        username: smarthome
+        password: geheim
+        pause_item: avm.pause
+
+    # items/avm.yaml
+    avm:
+        pause:
+            type: bool
+
+Bei ``True`` beendet das Plugin alle Verbindungen zum Gerät, die Items behalten ihren Wert. Werte, die in dieser Zeit auf Items
+geschrieben werden, werden nicht an das Gerät gesendet. Bei ``False`` werden die Verbindungen neu aufgebaut und die Items wieder
+aktualisiert. Ist das Item bereits beim Start von SmartHomeNG ``True``, bspw. durch ``cache: true``, wird keine Verbindung
+aufgebaut.
+
+
+Anrufmonitor
+------------
+
+- ``call_monitor_incoming_filter`` beschränkt die eingehenden Anrufe auf eigene Rufnummern, die den Filter enthalten.
+  Andere eingehende Anrufe ändern keine Items. Ausgehende Anrufe werden nicht gefiltert.
+- Kommt während eines Gesprächs ein weiterer Anruf (Anklopfen), bleibt ``is_call_incoming`` bzw. ``is_call_outgoing``
+  wahr, bis auch der letzte Anruf dieser Richtung beendet ist. Die Gesprächsdauer gehört zum zuletzt angenommenen Gespräch,
+  die ``last_...``-Items gehören zum zuletzt begonnenen Anruf.
+- Ein Item vom ``avm_data_type`` ``monitor_trigger`` wird gesetzt, wenn ein Anruf der Nummer ``avm_incoming_allowed``
+  auf der eigenen Nummer ``avm_target_number`` eingeht. Beide Nummern werden so angegeben, wie die FRITZ!Box sie meldet,
+  und **in Anführungszeichen**. Ohne diese liest SmartHomeNG eine Zahl, führende ``0`` und ``+`` gehen verloren.
+
+.. code-block:: yaml
+
+    tuerklingel:
+        type: bool
+        avm_data_type: monitor_trigger
+        avm_incoming_allowed: '0891234567'
+        avm_target_number: '987654'
+
+
+Smarthome Geräte
+----------------
+
+Mit dem Plugin Parameter ``avm_smarthome`` wird festgelegt, über welche Schnittstelle das Plugin auf Smarthome Geräte zugreift:
+
+- ``none``: kein Zugriff auf Smarthome Geräte (Standard)
+- ``AHA``: nur AHA-HTTP-Interface
+- ``REST``: nur Smart Home REST API, ab FRITZ!OS 8.20
+- ``REST+AHA``: Smart Home REST API und ergänzend das AHA-HTTP-Interface
+
+Bestehende Items müssen für die REST API nicht geändert werden, da für beide Schnittstellen dieselben Werte von
+``avm_data_type`` verwendet werden. Bei einem ungültigen Wert, bspw. durch einen Tippfehler, wird ``none`` verwendet.
+
+Der Parameter ``avm_home_automation`` ist veraltet. ``avm_home_automation: true`` entspricht ``avm_smarthome: AHA`` und wird nur
+ausgewertet, wenn ``avm_smarthome`` nicht gesetzt ist.
+
+
+Rollläden, Vorlagen und Routinen
+--------------------------------
+
+Vorlagen und Szenarien werden mit ``template_apply``, Routinen mit ``trigger_enabled`` gesteuert. Als ``avm_ain`` wird die
+Kennung (UID) angegeben, die im WebIF im Reiter "AVM Smarthome Devices" steht. Damit eine Vorlage mehrmals nacheinander
+angewendet werden kann, benötigt das Item ``enforce_updates: true`` oder ``autotimer``.
+
+Rollläden werden mit ``blind_action`` gefahren. Nur die REST API liefert dabei die zuletzt gemeldete Aktion zurück, über
+das AHA-HTTP-Interface kann der Wert nur gesetzt werden.
+
+Beispiel:
+
+.. code-block:: yaml
+
+    smarthome:
+        rollo:
+            type: str
+            avm_data_type: blind_action
+            avm_ain: 11934 0368330-1
+            enforce_updates: true
+        nach_hause_kommen:
+            type: bool
+            avm_data_type: template_apply
+            avm_ain: tmp9D4BAB-3F42B5C29
+            enforce_updates: true
+        routine_heizung:
+            type: bool
+            avm_data_type: trigger_enabled
+            avm_ain: trg9D4BAB-3FC9C824E
+
+
+Taster
+------
+
+``last_button_time`` liefert den Zeitpunkt des letzten Tastendrucks. Ein Taster eines Gerätes mit mehreren Tastern hat eine
+eigene AIN. Mit dem AHA-HTTP-Interface liefert die AIN des Gerätes den zuletzt gedrückten seiner Taster.
+
+
+Statistiken
+-----------
+
+Die Items mit den ``statistics_*`` Attributen erhalten eine Liste von ``[Zeitstempel, Wert]`` Paaren in aufsteigender
+Reihenfolge, die bspw. in smartVISU als Serie dargestellt werden kann.
+
+- Mit ``AHA`` und ``REST+AHA`` kommen die Statistiken vom AHA-HTTP-Interface. Nur ``statistics_energy_24h`` (letzte
+  24 Stunden) und ``statistics_energy_week`` (letzte 7 Tage) gibt es ausschließlich über die REST API.
+- Mit ``REST`` kommen alle Statistiken von der REST API. Die Monatswerte von ``statistics_energy`` reichen dort 24 statt
+  12 Monate zurück.
+- Die REST API liefert die Statistiken nicht mit der Übersicht, sondern nur mit einer eigenen Abfrage je Gerät. Abgefragt
+  werden nur Geräte, für die es ein solches Item gibt, erneut im Raster der feinsten genutzten Statistik, spätestens nach
+  einer Stunde. Bei manchen Geräten (bspw. Steckdosen) löst die Abfrage eine Funkabfrage durch die FRITZ!Box aus.
+- Die REST API liefert keinen Zeitpunkt der Werte. Als Zeitpunkt des neuesten Wertes wird der Zeitpunkt der Abfrage
+  verwendet, die älteren folgen im Abstand des Rasters. Jeder Zeitstempel liegt damit in dem Zeitraum, für den der Wert
+  gilt, nennt aber nicht dessen Beginn (bspw. nicht Mitternacht bei Tageswerten).
+
+
+Smart Home REST API
+-------------------
+
+- Welche Attribute die REST API unterstützt, steht unter :doc:`/plugins_doc/config/avm`. Einige gibt es nur dort, bspw.
+  ``illuminance``, ``alert_type`` oder ``thermostat_state``.
+- ``electricity_rate`` und ``co2_emission`` sind die in der FRITZ!Box hinterlegten Werte je kWh, keine berechneten Kosten.
+  Sie werden für die AIN eines Gerätes mit Energiemessung geliefert.
+- Mit ``REST+AHA`` wird zusätzlich das AHA-HTTP-Interface abgefragt, wenn ein Item ein Attribut nutzt, das es nur dort gibt,
+  oder die REST API für ein Gerät keinen Wert liefert. Ist die REST API nicht verfügbar (bspw. älteres FRITZ!OS), wird
+  stattdessen das AHA-HTTP-Interface genutzt. Items mit Attributen, die es nur über die REST API gibt, behalten in dieser Zeit
+  ihren Wert.
+- Mit ``REST`` werden Items mit Attributen, die es nur über AHA gibt, ignoriert und im Log gemeldet. Das betrifft auch einzelne
+  Items aus den structs, bspw. ``device_id`` in ``smarthome_general``. Ist die REST API nicht verfügbar, behalten alle Items
+  ihren Wert.
+- Lehnt die FRITZ!Box die Abfrage ab, erfolgt der nächste Versuch nach 10 Minuten.
+- Die REST API kennt Helligkeit und Höhe nur in Prozent. ``level`` (0-255) wird umgerechnet und kann daher nach dem Setzen
+  geringfügig vom gesetzten Wert abweichen.
+
+Im WebIF wird angezeigt, ob die REST API aktiv ist und über welche Schnittstelle der Wert eines Items kommt.
+
+
 VPN-Status von Geräten
----------------------
+----------------------
 
 Für Geräte, die als VPN-Peer mit der FRITZ!Box verbunden werden, kann bei den Items der Datentypen
 `network_device`, `device_vpn`, `device_connection_type` und `device_connection_location` das optionale
@@ -70,330 +372,15 @@ liefert `VPN`, wenn das Gerät nicht lokal, sondern über den zugeordneten VPN-P
     werden. Dort werden entsprechende Fehlermeldungen hinterlegt.
 
 
-Attribute und Beschreibung
-==========================
-
-Dieses Kapitel wurde automatisch durch Ausführen des Skripts 'item_attributes_master.py' erstellt.
-
-Nachfolgend eine Auflistung der möglichen Attribute für das Plugin:
-
-
-TR064-Interface
----------------
-
-- uptime: Laufzeit des Fritzdevice in Sekunden | Zugriff: ro | Item-Type: num
-
-- serial_number: Serialnummer des Fritzdevice | Zugriff: ro | Item-Type: str
-
-- software_version: Software Version | Zugriff: ro | Item-Type: str
-
-- hardware_version: Hardware Version | Zugriff: ro | Item-Type: str
-
-- manufacturer: Hersteller; als Item nicht nutzbar, da "manufacturer" immer als AHA-Attribut ausgewertet wird | Zugriff: ro | Item-Type: str
-
-- product_class: Produktklasse | Zugriff: ro | Item-Type: str
-
-- manufacturer_oui: Hersteller OUI | Zugriff: ro | Item-Type: str
-
-- model_name: Modellname | Zugriff: ro | Item-Type: str
-
-- description: Modellbeschreibung | Zugriff: ro | Item-Type: str
-
-- device_log: Geräte Log | Zugriff: ro | Item-Type: str
-
-- security_port: Security Port | Zugriff: ro | Item-Type: str
-
-- reboot: Startet das Gerät neu, wenn das Item auf True gesetzt wird. Für wiederholtes Auslösen "enforce_updates: true" setzen oder das Item zurücksetzen | Zugriff: wo | Item-Type: bool
-
-- myfritz_status: MyFritz Status (an/aus) | Zugriff: ro | Item-Type: bool
-
-- call_direction: Richtung des letzten Anrufes | Zugriff: ro | Item-Type: str
-
-- call_event: Status des letzten Anrufes | Zugriff: ro | Item-Type: str
-
-- monitor_trigger: Monitortrigger | Zugriff: ro | Item-Type: bool
-
-- is_call_incoming: Eingehender Anruf erkannt | Zugriff: ro | Item-Type: bool
-
-- last_caller_incoming: Letzter Anrufer | Zugriff: ro | Item-Type: str
-
-- last_call_date_incoming: Zeitpunkt des letzten eingehenden Anrufs | Zugriff: ro | Item-Type: str
-
-- call_event_incoming: Status des letzten eingehenden Anrufs | Zugriff: ro | Item-Type: str
-
-- last_number_incoming: Nummer des letzten eingehenden Anrufes | Zugriff: ro | Item-Type: str
-
-- last_called_number_incoming: Angerufene Nummer des letzten eingehenden Anrufs | Zugriff: ro | Item-Type: str
-
-- is_call_outgoing: Ausgehender Anruf erkannt | Zugriff: ro | Item-Type: bool
-
-- last_caller_outgoing: Letzter angerufener Kontakt | Zugriff: ro | Item-Type: str
-
-- last_call_date_outgoing: Zeitpunkt des letzten ausgehenden Anrufs | Zugriff: ro | Item-Type: str
-
-- call_event_outgoing: Status des letzten ausgehenden Anrufs | Zugriff: ro | Item-Type: str
-
-- last_number_outgoing: Nummer des letzten ausgehenden Anrufes | Zugriff: ro | Item-Type: str
-
-- last_called_number_outgoing: Letzte verwendete Telefonnummer für ausgehenden Anruf | Zugriff: ro | Item-Type: str
-
-- call_duration_incoming: Dauer des eingehenden Anrufs | Zugriff: ro | Item-Type: num
-
-- call_duration_outgoing: Dauer des ausgehenden Anrufs | Zugriff: ro | Item-Type: num
-
-- tam: TAM an/aus | Zugriff: rw | Item-Type: bool
-
-- tam_name: Name des TAM | Zugriff: ro | Item-Type: str
-
-- tam_new_message_number: Anzahl der neuen Nachrichten | Zugriff: ro | Item-Type: num
-
-- tam_old_message_number: Anzahl der alten Nachrichten | Zugriff: ro | Item-Type: num
-
-- tam_total_message_number: Gesamtanzahl der Nachrichten | Zugriff: ro | Item-Type: num
-
-- wan_connection_status: WAN Verbindungsstatus | Zugriff: ro | Item-Type: str
-
-- wan_connection_error: WAN Verbindungsfehler | Zugriff: ro | Item-Type: str
-
-- wan_is_connected: WAN Verbindung aktiv | Zugriff: ro | Item-Type: bool
-
-- wan_uptime: WAN Verbindungszeit | Zugriff: ro | Item-Type: num
-
-- wan_ip: WAN IP Adresse | Zugriff: ro | Item-Type: str
-
-- wan_ip_v6: WAN IPv6 Adresse | Zugriff: ro | Item-Type: str
-
-- wan_upstream: WAN Upstream Datenmenge | Zugriff: ro | Item-Type: num
-
-- wan_downstream: WAN Downstream Datenmenge | Zugriff: ro | Item-Type: num
-
-- wan_total_packets_sent: WAN Verbindung-Anzahl insgesamt versendeter Pakete | Zugriff: ro | Item-Type: num
-
-- wan_total_packets_received: WAN Verbindung-Anzahl insgesamt empfangener Pakete | Zugriff: ro | Item-Type: num
-
-- wan_current_packets_sent: WAN Verbindung-Anzahl aktuell versendeter Pakete | Zugriff: ro | Item-Type: num
-
-- wan_current_packets_received: WAN Verbindung-Anzahl aktuell empfangener Pakete | Zugriff: ro | Item-Type: num
-
-- wan_total_bytes_sent: WAN Verbindung-Anzahl insgesamt versendeter Bytes | Zugriff: ro | Item-Type: num
-
-- wan_total_bytes_received: WAN Verbindung-Anzahl insgesamt empfangener Bytes | Zugriff: ro | Item-Type: num
-
-- wan_current_bytes_sent: WAN Verbindung-Anzahl aktuelle Bitrate Senden | Zugriff: ro | Item-Type: num
-
-- wan_current_bytes_received: WAN Verbindung-Anzahl aktuelle Bitrate Empfangen | Zugriff: ro | Item-Type: num
-
-- wan_link: WAN Link | Zugriff: ro | Item-Type: bool
-
-- wlanconfig: WLAN An/Aus | Zugriff: rw | Item-Type: bool
-
-- wlanconfig_ssid: WLAN SSID | Zugriff: ro | Item-Type: str
-
-- wlan_guest_time_remaining: Verbleibende Zeit, bis zum automatischen Abschalten des Gäste-WLAN | Zugriff: ro | Item-Type: num
-
-- wlan_associates: Anzahl der verbundenen Geräte im jeweiligen WLAN | Zugriff: ro | Item-Type: num
-
-- wps_active: Schaltet WPS für das entsprechende WlAN an / aus | Zugriff: rw | Item-Type: bool
-
-- wps_status: WPS Status des entsprechenden WlAN | Zugriff: ro | Item-Type: str
-
-- wps_mode: WPS Modus des entsprechenden WlAN | Zugriff: ro | Item-Type: str
-
-- wlan_total_associates: Anzahl der verbundenen Geräte im WLAN | Zugriff: ro | Item-Type: num
-
-- hosts_count: Anzahl der Hosts | Zugriff: ro | Item-Type: num
-
-- hosts_info: Informationen über die Hosts | Zugriff: ro | Item-Type: dict
-
-- mesh_topology: Topologie des Mesh | Zugriff: ro | Item-Type: dict
-
-- number_of_hosts: Anzahl der verbundenen Hosts (Muss Child von "network_device" sein) | Zugriff: ro | Item-Type: num
-
-- hosts_url: URL zu Hosts (Muss Child von "network_device" sein) | Zugriff: ro | Item-Type: str
-
-- mesh_url: URL zum Mesh (Muss Child von "network_device" sein) | Zugriff: ro | Item-Type: str
-
-- network_device: Verbindungsstatus des Gerätes // Defines Network device via MAC-Adresse | Zugriff: ro | Item-Type: bool
-
-- device_ip: Geräte-IP (Muss Child von "network_device" sein) | Zugriff: ro | Item-Type: str
-
-- device_connection_type: Verbindungstyp (Muss Child von "network_device" sein) | Zugriff: ro | Item-Type: str
-
-- device_hostname: Gerätename (Muss Child von "network_device" sein | Zugriff: ro | Item-Type: str
-
-- device_vpn: VPN-Verbindung des Gerätes (Muss Child von "network_device" sein) | Zugriff: ro | Item-Type: bool
-
-- device_connection_location: Erreichbarkeit des Gerätes: local, remote oder offline (Muss Child von "network_device" sein) | Zugriff: ro | Item-Type: str
-
-- connection_status: Verbindungsstatus (Muss Child von "network_device" sein) | Zugriff: ro | Item-Type: bool
-
-- is_host_active: Host aktiv? (Muss Child von "network_device" sein) | Zugriff: ro | Item-Type: bool
-
-- host_info: Informationen zum Host (Muss Child von "network_device" sein) | Zugriff: ro | Item-Type: str
-
-- number_of_deflections: Anzahl der eingestellten Rufumleitungen | Zugriff: ro | Item-Type: num
-
-- deflections_details: Details zu allen Rufumleitung (als dict) | Zugriff: ro | Item-Type: dict
-
-- deflection_details: Details zur Rufumleitung (als dict); Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item | Zugriff: ro | Item-Type: dict
-
-- deflection_enable: Rufumleitung Status an/aus; Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item | Zugriff: rw | Item-Type: bool
-
-- deflection_type: Type der Rufumleitung; Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item | Zugriff: ro | Item-Type: str
-
-- deflection_number: Telefonnummer, die umgeleitet wird; Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item | Zugriff: ro | Item-Type: str
-
-- deflection_to_number: Zielrufnummer der Umleitung; Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item | Zugriff: ro | Item-Type: str
-
-- deflection_mode: Modus der Rufumleitung; Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item | Zugriff: ro | Item-Type: str
-
-- deflection_outgoing: Outgoing der Rufumleitung; Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item | Zugriff: ro | Item-Type: str
-
-- deflection_phonebook_id: Phonebook_ID der Zielrufnummer (Only valid if Type==fromPB); Angabe der Rufumleitung mit Parameter "avm_deflection_index" im Item bzw Parent-Item | Zugriff: ro | Item-Type: num
-
-- aha_device: Steckdose schalten; siehe "switch_state"; benötigt "avm_ain" im Item oder bis zu 5 Ebenen darüber | Zugriff: rw | Item-Type: bool
-
-- hkr_device: Status des HKR (OPEN; CLOSED; TEMP) | Zugriff: ro | Item-Type: str
-
-- set_temperature: siehe "target_temperature" | Zugriff: ro | Item-Type: num
-
-- temperature: siehe "current_temperature" | Zugriff: ro | Item-Type: num
-
-- set_temperature_reduced: siehe "temperature_reduced" | Zugriff: ro | Item-Type: num
-
-- set_temperature_comfort: siehe "temperature_comfort" | Zugriff: ro | Item-Type: num
-
-- firmware_version: siehe "fw_version" | Zugriff: ro | Item-Type: str
-
-
-AHA-Interface
--------------
-
-- device_id: Geräte -ID | Zugriff: ro | Item-Type: str
-
-- manufacturer: Hersteller | Zugriff: ro | Item-Type: str
-
-- product_name: Produktname | Zugriff: ro | Item-Type: str
-
-- fw_version: Firmware Version | Zugriff: ro | Item-Type: str
-
-- connected: Verbindungsstatus | Zugriff: ro | Item-Type: bool
-
-- device_name: Gerätename | Zugriff: ro | Item-Type: str
-
-- tx_busy: Verbindung aktiv | Zugriff: ro | Item-Type: bool
-
-- device_functions: Im Gerät vorhandene Funktionen | Zugriff: ro | Item-Type: list
-
-- set_target_temperature: Soll-Temperatur Setzen | Zugriff: wo | Item-Type: num
-
-- target_temperature: Soll-Temperatur (Status und Setzen) | Zugriff: rw | Item-Type: num
-
-- current_temperature: Ist-Temperatur | Zugriff: ro | Item-Type: num
-
-- temperature_reduced: Eingestellte reduzierte Temperatur | Zugriff: ro | Item-Type: num
-
-- temperature_comfort: Eingestellte Komfort-Temperatur | Zugriff: ro | Item-Type: num
-
-- temperature_offset: Eingestellter Temperatur-Offset | Zugriff: ro | Item-Type: num
-
-- set_window_open: Window-Open-Funktion (Setzen) | Zugriff: wo | Item-Type: bool
-
-- window_open: Window-Open-Funktion (Status und Setzen) | Zugriff: rw | Item-Type: bool
-
-- windowopenactiveendtime: Zeitliches Ende der "Window Open" Funktion | Zugriff: ro | Item-Type: num
-
-- set_hkr_boost: Boost-Funktion (Setzen) | Zugriff: wo | Item-Type: bool
-
-- hkr_boost: Boost-Funktion (Status und Setzen) | Zugriff: rw | Item-Type: bool
-
-- boost_active: Status der "Boost" Funktion | Zugriff: ro | Item-Type: bool
-
-- boostactiveendtime: Zeitliches Ende der Boost Funktion | Zugriff: ro | Item-Type: num
-
-- summer_active: Status der "Sommer" Funktion | Zugriff: ro | Item-Type: bool
-
-- holiday_active: Status der "Holiday" Funktion | Zugriff: ro | Item-Type: bool
-
-- battery_low: Battery-low Status | Zugriff: ro | Item-Type: bool
-
-- battery_level: Batterie-Status in % | Zugriff: ro | Item-Type: num
-
-- lock: Tastensperre über UI/API aktiv | Zugriff: ro | Item-Type: bool
-
-- device_lock: Tastensperre direkt am Gerät ein | Zugriff: ro | Item-Type: bool
-
-- errorcode: Fehlercodes die der HKR liefert | Zugriff: ro | Item-Type: num
-
-- set_simpleonoff: Gerät/Aktor/Lampe an-/ausschalten | Zugriff: wo | Item-Type: bool
-
-- simpleonoff: Gerät/Aktor/Lampe (Status und Setzen) | Zugriff: rw | Item-Type: bool
-
-- set_level: Level/Niveau von 0 bis 255 (Setzen) | Zugriff: wo | Item-Type: num
-
-- level: Level/Niveau von 0 bis 255 (Setzen & Status) | Zugriff: rw | Item-Type: num
-
-- set_levelpercentage: Level/Niveau in Prozent von 0% bis 100% (Setzen) | Zugriff: wo | Item-Type: num
-
-- levelpercentage: Level/Niveau in Prozent von 0% bis 100% (Setzen & Status) | Zugriff: rw | Item-Type: num
-
-- set_hue: Hue mit Wertebereich von 0° bis 359° (Setzen) | Zugriff: wo | Item-Type: num
-
-- hue: Hue mit Wertebereich von 0° bis 359° (Status und Setzen) | Zugriff: rw | Item-Type: num
-
-- set_saturation: Saturation mit Wertebereich von 0 bis 255 (Setzen) | Zugriff: wo | Item-Type: num
-
-- saturation: Saturation mit Wertebereich von 0 bis 255 (Status und Setzen) | Zugriff: rw | Item-Type: num
-
-- set_colortemperature: Farbtemperatur mit Wertebereich von 2700K bis 6500K (Setzen) | Zugriff: wo | Item-Type: num
-
-- colortemperature: Farbtemperatur mit Wertebereich von 2700K bis 6500K (Status und Setzen) | Zugriff: rw | Item-Type: num
-
-- unmapped_hue: Hue mit Wertebereich von 0° bis 359° (Status und Setzen) | Zugriff: rw | Item-Type: num
-
-- unmapped_saturation: Saturation mit Wertebereich von 0 bis 255 (Status und Setzen) | Zugriff: rw | Item-Type: num
-
-- color: Farbwerte als Liste [Hue, Saturation] (Status und Setzen) | Zugriff: rw | Item-Type: list
-
-- hsv: Farbwerte und Helligkeit als Liste [Hue (0-359), Saturation (0-255), Level (0-255)] (Status und Setzen) | Zugriff: rw | Item-Type: list
-
-- color_mode: Aktueller Farbmodus (1-HueSaturation-Mode; 4-Farbtemperatur-Mode) | Zugriff: ro | Item-Type: num
-
-- supported_color_mode: Unterstützer Farbmodus (1-HueSaturation-Mode; 4-Farbtemperatur-Mode) | Zugriff: ro | Item-Type: num
-
-- fullcolorsupport: Lampe unterstützt setunmappedcolor | Zugriff: ro | Item-Type: bool
-
-- mapped: von den Colordefaults abweichend zugeordneter HueSaturation-Wert gesetzt | Zugriff: ro | Item-Type: bool
-
-- switch_state: Schaltzustand Steckdose (Status und Setzen) | Zugriff: rw | Item-Type: bool
-
-- switch_mode: Zeitschaltung oder manuell schalten | Zugriff: ro | Item-Type: str
-
-- switch_toggle: Schaltzustand umschalten (toggle) | Zugriff: wo | Item-Type: bool
-
-- power: Leistung in W (Aktualisierung alle 2 min) | Zugriff: ro | Item-Type: num
-
-- energy: absoluter Verbrauch seit Inbetriebnahme in Wh | Zugriff: ro | Item-Type: num
-
-- voltage: Spannung in V (Aktualisierung alle 2 min) | Zugriff: ro | Item-Type: num
-
-- humidity: Relative Luftfeuchtigkeit in % (FD440) | Zugriff: ro | Item-Type: num
-
-- alert_state: letzter übermittelter Alarmzustand | Zugriff: ro | Item-Type: bool
-
-- blind_mode: automatische Zeitschaltung oder manuell fahren | Zugriff: ro | Item-Type: str
-
-- endpositionsset: ist die Endlage für das Rollo konfiguriert | Zugriff: ro | Item-Type: bool
-
-- statistics_temp: Wertestatistik für Temperatur | Zugriff: ro | Item-Type: list
-
-- statistics_hum: Wertestatistik für Feuchtigkeit | Zugriff: ro | Item-Type: list
-
-- statistics_voltage: Wertestatistik für Spannung | Zugriff: ro | Item-Type: list
-
-- statistics_power: Wertestatistik für Leistung | Zugriff: ro | Item-Type: list
-
-- statistics_energy: Wertestatistik für Energie | Zugriff: ro | Item-Type: list
+Attribute
+=========
+
+Welche Information ein Item erhält oder welche Funktion es steuert, wird mit dem Attribut ``avm_data_type`` festgelegt. Alle
+möglichen Werte sind mit Beschreibung, Zugriff, Item-Typ und Schnittstelle unter :doc:`/plugins_doc/config/avm` aufgelistet.
+
+Bei Smarthome Geräten bedeutet ``AHA``, dass der Wert über das AHA-HTTP-Interface verfügbar ist, ``REST`` steht für die Smart
+Home REST API. Mit dem Plugin Parameter ``avm_smarthome`` wird festgelegt, welche davon genutzt wird. Bei ``REST+AHA`` sind alle
+Werte verfügbar; ist ein Wert über beide verfügbar, wird REST genutzt.
 
 
 item_structs
@@ -406,25 +393,31 @@ Fritz!Box // Fritz!Repeater mit TR-064
     - ``tam``  -  Anrufbeantworter (nur Fritz!Box)
     - ``deflection``  -  Rufumleitung (nur Fritz!Box)
     - ``wan``  -  WAN Verbindung (nur Fritz!Box)
-    - ``wlan``  -  WLAN Verbimdungen (Fritz!Box und Fritz!Repeater)
+    - ``wlan``  -  WLAN Verbindungen (Fritz!Box und Fritz!Repeater)
     - ``device``  -  Information zu einem bestimmten mit der Fritz!Box oder dem Fritz!Repeater verbundenen Netzwerkgerät (Fritz!Box und Fritz!Repeater)
 
 
-Fritz!DECT mit AHA (FRITZ!DECT 100, FRITZ!DECT 200, FRITZ!DECT 210, FRITZ!DECT 300, FRITZ!DECT 440, FRITZ!DECT 500, Comet DECT)
-    - ``aha_general``  -  Allgemeine Informationen eines AVM HomeAutomation Devices (alle)
-    - ``aha_thermostat``  -  spezifische Informationen eines AVM HomeAutomation Thermostat Devices (thermostat)
-    - ``aha_temperature_sensor``  -  spezifische Informationen eines AVM HomeAutomation Devices mit Temperatursensor (temperature_sensor)
-    - ``aha_humidity_sensor``  -  spezifische Informationen eines AVM HomeAutomation Devices mit Feuchtigkeitssensor (bspw. FRITZ!DECT 440) (humidity_sensor)
-    - ``aha_alert``  -  spezifische Informationen eines AVM HomeAutomation Devices mit Alarmfunktion (alarm)
-    - ``aha_switch``  -  spezifische Informationen eines AVM HomeAutomation Devices mit Schalter (switch)
-    - ``aha_powermeter``  -  spezifische Informationen eines AVM HomeAutomation Devices mit Strommessung (powermeter)
-    - ``aha_level``  -  spezifische Informationen eines AVM HomeAutomation Devices mit Dimmfunktion oder Höhenverstellung (dimmable_device)
-    - ``aha_blind``  -  spezifische Informationen eines AVM HomeAutomation Devices mit Blind / Rollo (blind)
-    - ``aha_on_off``  -  spezifische Informationen eines AVM HomeAutomation Devices mit An/Aus (on_off_device)
-    - ``aha_button``  -  spezifische Informationen eines AVM HomeAutomation Devices mit Button (bspw. FRITZ!DECT 440) (button)
-    - ``aha_color``  -  spezifische Informationen eines AVM HomeAutomation Devices mit Color (bspw. FRITZ!DECT 500) (color_device)
+Smarthome Geräte (bspw. FRITZ!DECT 100, FRITZ!DECT 200, FRITZ!DECT 210, FRITZ!DECT 300, FRITZ!DECT 440, FRITZ!DECT 500, Comet DECT)
+    - ``smarthome_general``  -  Allgemeine Informationen eines AVM HomeAutomation Devices (alle)
+    - ``smarthome_thermostat``  -  spezifische Informationen eines AVM HomeAutomation Thermostat Devices (thermostat)
+    - ``smarthome_temperature_sensor``  -  spezifische Informationen eines AVM HomeAutomation Devices mit Temperatursensor (temperature_sensor)
+    - ``smarthome_humidity_sensor``  -  spezifische Informationen eines AVM HomeAutomation Devices mit Feuchtigkeitssensor (bspw. FRITZ!DECT 440) (humidity_sensor)
+    - ``smarthome_alert``  -  spezifische Informationen eines AVM HomeAutomation Devices mit Alarmfunktion (alarm)
+    - ``smarthome_switch``  -  spezifische Informationen eines AVM HomeAutomation Devices mit Schalter (switch)
+    - ``smarthome_powermeter``  -  spezifische Informationen eines AVM HomeAutomation Devices mit Strommessung (powermeter)
+    - ``smarthome_level``  -  spezifische Informationen eines AVM HomeAutomation Devices mit Dimmfunktion oder Höhenverstellung (dimmable_device)
+    - ``smarthome_blind``  -  spezifische Informationen eines AVM HomeAutomation Devices mit Blind / Rollo (blind)
+    - ``smarthome_on_off``  -  spezifische Informationen eines AVM HomeAutomation Devices mit An/Aus (on_off_device)
+    - ``smarthome_button``  -  spezifische Informationen eines AVM HomeAutomation Devices mit Button (bspw. FRITZ!DECT 440) (button)
+    - ``smarthome_color``  -  spezifische Informationen eines AVM HomeAutomation Devices mit Color (bspw. FRITZ!DECT 500) (color_device)
 
-Welche Funktionen Euer spezifisches Gerät unterstützt, könnt ihr im WebIF im Reiter "AVM AHA Devices" im "Device Details (dict)" unter "device_functions" sehen.
+Diese structs können mit dem AHA-HTTP-Interface und der Smart Home REST API verwendet werden. Attribute, die es nur über die
+REST API gibt, sind darin nicht enthalten.
+
+Bis Version 2.3 begannen die Namen mit ``aha_``, bspw. ``aha_switch`` statt ``smarthome_switch``. Die alten Namen sind veraltet,
+funktionieren aber weiterhin und liefern dieselben Items.
+
+Welche Funktionen Euer spezifisches Gerät unterstützt, könnt ihr im WebIF im Reiter "AVM Smarthome Devices" im "Device Details (dict)" unter "device_functions" sehen.
 
 
 Item Beispiel mit Verwendung der structs ohne Instanz
@@ -440,6 +433,7 @@ Item Beispiel mit Verwendung der structs ohne Instanz
             reboot:
                 type: bool
                 visu_acl: rw
+                avm_data_type: reboot
                 enforce_updates: yes
             monitor:
                 struct:
@@ -475,37 +469,49 @@ Item Beispiel mit Verwendung der structs ohne Instanz
                 type: foo
                 avm_ain: 'xxxxx xxxxxxx'
                 struct:
-                  - avm.aha_general
-                  - avm.aha_thermostat
-                  - avm.aha_temperature_sensor
+                  - avm.smarthome_general
+                  - avm.smarthome_thermostat
+                  - avm.smarthome_temperature_sensor
 
 
 Item Beispiel mit Verwendung der structs mit Instanz
 ----------------------------------------------------
 
+Das Attribut ``instance`` wird an einem übergeordneten Item angegeben und gilt für alle structs darunter:
+
 .. code-block:: yaml
 
     smarthome:
+        instance: fritzbox_1
         socket_3D_Drucker:
             type: foo
-            ain@fritzbox_1: 'xxxxx xxxxxxx'
-            instance: fritzbox_1
+            avm_ain: 'xxxxx xxxxxxx'
             struct:
-              - avm.aha_general
-              - avm.aha_switch
-              - avm.aha_powermeter
-              - avm.aha_temperature_sensor
+              - avm.smarthome_general
+              - avm.smarthome_switch
+              - avm.smarthome_powermeter
+              - avm.smarthome_temperature_sensor
             temperature:
                 database: 'yes'
             power:
                 database: 'yes'
 
 Hier wird zusätzlich das Item "smarthome.socket_3D_Drucker.temperature", welches durch das struct erstellt wird, um das
-Attribut "database" ergänzt, um den Wert in die Datenbank zuschreiben.
+Attribut "database" ergänzt, um den Wert in die Datenbank zu schreiben.
+
+.. note::
+
+    Steht ``instance`` direkt an dem Item mit dem struct, erhalten die Attribute aus dem struct den Zusatz ``@fritzbox_1`` und
+    haben damit Vorrang vor Attributen ohne Zusatz. Soll dann ein im struct gesetzter Wert geändert werden, wird der Zusatz
+    benötigt, bspw. ``avm_deflection_index@fritzbox_1: 2``. Steht ``instance`` an einem übergeordneten Item, genügt
+    ``avm_deflection_index: 2``.
 
 
 Plugin Funktionen
 =================
+
+Die Funktionen werden mit ``sh.plugins.<Name des Abschnitts in der etc/plugin.yaml>`` aufgerufen. In den folgenden Beispielen
+heißt der Abschnitt ``fritzbox_7490``.
 
 cancel_call
 -----------
@@ -558,9 +564,10 @@ dict keys: name, interface_type, ip_address, mac_address, is_active, lease_time_
 
 get_hosts
 ---------
-Ermittelt ein Array mit den Details aller verbundenen Hosts. Verwendet wird die Funktion "get_host_details"
+Ermittelt ein Array mit den Details aller verbundenen Hosts. Verwendet wird die Funktion "get_host_details".
+Mit dem Parameter "only_active" werden nur aktive Hosts geliefert.
 
-Beispiel einer Logik, die die Host von 3 verbundenen Geräten in eine Liste zusammenführt und in ein Item schreibt.
+Beispiel einer Logik, die die Hosts von 3 verbundenen Geräten in eine Liste zusammenführt und in ein Item schreibt.
 'avm.devices.device_list'
 
 .. code-block:: python
@@ -593,13 +600,28 @@ Beispiel einer Logik, die die Host von 3 verbundenen Geräten in eine Liste zusa
     sh.avm.devices.device_list(string)
 
 
+get_host_vpn
+------------
+Prüft, ob ein Host über VPN verbunden ist. Der Host wird mit dem Parameter "mac_address" oder "vpn_identifier" (Hostname,
+Anzeigename oder IP-Adresse) angegeben.
+
+.. code-block:: python
+
+    vpn_active = sh.plugins.fritzbox_7490.get_host_vpn(vpn_identifier='mein-handy')
+
+
+get_hosts_dict
+--------------
+Liefert die Informationen aller Hosts als Dictionary. Mit dem Parameter "only_active" werden nur aktive Hosts geliefert.
+
+
 get_hosts_list
 --------------
 
-Ermittelt ein Array mit (gefilterten) Informationen der verbundenen Hosts. Dabei wird die die Abfrage der "Host List Contents" verwendet.
+Ermittelt ein Array mit (gefilterten) Informationen der verbundenen Hosts. Dabei wird die Abfrage der "Host List Contents" verwendet.
 Der Vorteil gegenüber "get_hosts" liegt in der deutlich schnelleren Abfrage.
 
-In Abfrage der Hosts liefert folgenden Werte:
+Die Abfrage der Hosts liefert folgende Werte:
 
   - 'Index'
   - 'IPAddress'
@@ -635,7 +657,7 @@ Das folgende Beispiel liefert alle Informationen zu den aktiven Hosts zurück:
     hosts = sh.plugins.fritzbox_7490.get_hosts_list(filter_dict={'Active': True})
 
 
-Das folgende Beispiel liefer alle Informationen zu den aktiven Hosts zurück, bei den ein Update vorliegt:
+Das folgende Beispiel liefert alle Informationen zu den aktiven Hosts zurück, bei den ein Update vorliegt:
 
 .. code-block:: python
 
@@ -645,11 +667,16 @@ Das folgende Beispiel liefer alle Informationen zu den aktiven Hosts zurück, be
 Des Weiteren können über den Parameter "identifier_list" die Identifier des Hosts festgelegt werden, die zurückgegeben werden sollen.
 Möglich sind: 'index', 'ipaddress', 'macaddress', 'hostname', 'friendlyname'
 
-Das folgende Beispiel liefer 'IPAddress' und 'MACAddress' zu den aktiven Hosts zurück, bei den ein Update vorliegt:
+Das folgende Beispiel liefert 'IPAddress' und 'MACAddress' zu den aktiven Hosts zurück, bei den ein Update vorliegt:
 
 .. code-block:: python
 
     hosts = sh.plugins.fritzbox_7490.get_hosts_list(identifier_list=['ipaddress', 'macaddress'], filter_dict={'Active': True, 'UpdateAvailable': True})
+
+
+get_mesh_topology
+-----------------
+Liefert die Mesh-Topologie als Dictionary.
 
 
 get_phone_name
@@ -658,12 +685,12 @@ Gibt den Namen eines Telefons an einem Index zurück. Der zurückgegebene Wert k
 
 .. code-block:: python
 
-    phone_name = sh.plugins.fb1.get_phone_name(1)
+    phone_name = sh.plugins.fritzbox_7490.get_phone_name(1)
 
 
 get_phone_numbers_by_name(name)
 -------------------------------
-Durchsucht das Telefonbuch mit einem Namen nach nach Kontakten und liefert die zugehörigen Telefonnummern.
+Durchsucht das Telefonbuch mit einem Namen nach Kontakten und liefert die zugehörigen Telefonnummern.
 
 .. code-block:: python
 
@@ -708,12 +735,12 @@ Verbindet das Gerät neu mit dem WAN (Wide Area Network).
 set_call_origin
 ---------------
 Setzt den 'call origin', bspw. vor dem Aufruf von 'start_call'. Typischerweise genutzt vor der Verwendung von "start_call".
-Der Origin kann auch mit direkt am Fritzdevice eingerichtet werden: "Telefonie -> Anrufe -> Wählhilfe verwenden ->
+Der Origin kann auch direkt am Fritzdevice eingerichtet werden: "Telefonie -> Anrufe -> Wählhilfe verwenden ->
 Verbindung mit dem Telefon".
 
 .. code-block:: python
 
-    sh.plugins.fb1.set_call_origin("<phone_name>")
+    sh.plugins.fritzbox_7490.set_call_origin("<phone_name>")
 
 
 start_call
@@ -722,8 +749,8 @@ Startet einen Anruf an eine übergebene Telefonnummer (intern oder extern).
 
 .. code-block:: python
 
-    sh.plugins.fb1.start_call('0891234567')
-    sh.plugins.fb1.start_call('**9')
+    sh.plugins.fritzbox_7490.start_call('0891234567')
+    sh.plugins.fritzbox_7490.start_call('**9')
 
 
 wol(mac_address)
@@ -750,12 +777,25 @@ set_deflection_enable
 ---------------------
 Schaltet die Rufumleitung mit angegebener ID an oder aus.
 
+.. code-block:: python
+
+    sh.plugins.fritzbox_7490.set_deflection_enable(deflection_id=0, new_enable=True)
 
 
-Farb- und Helligkeitseinstellungen bspw. an DECT!500
-====================================================
+set_tam
+-------
+Schaltet den Anrufbeantworter mit angegebenem Index an oder aus.
 
-Zur Einstellung von Farbe und Helligkeit bspw. an einem DECT500 stehen divese Attributwerte zur Verfügung.
+.. code-block:: python
+
+    sh.plugins.fritzbox_7490.set_tam(tam_index=0, new_enable=True)
+
+
+
+Farb- und Helligkeitseinstellungen bspw. an FRITZ!DECT 500
+==========================================================
+
+Zur Einstellung von Farbe und Helligkeit bspw. an einem DECT500 stehen diverse Attributwerte zur Verfügung.
 Diese sind:
 
 - level: Level/Niveau von 0 bis 255 (Setzen & Status) | Zugriff: rw | Item-Type: num 
@@ -770,7 +810,7 @@ Diese sind:
 
 - color: Farbwerte als Liste [hue, saturation] (Status und Setzen) | Zugriff: rw | Item-Type: list 
 
-- hsv: Farbwerte und Helligkeit als Liste [hue, saturation ,levelpercentage] (Status und Setzen) | Zugriff: rw | Item-Type: list 
+- hsv: Farbwerte und Helligkeit als Liste [hue, saturation, level] (Status und Setzen) | Zugriff: rw | Item-Type: list 
 
 
 Farbeinstellung
@@ -784,19 +824,20 @@ Es sind Attributwerte verfügbar, mit denen **hue** und **saturation** jeweils g
 Helligkeitseinstellungen
 ------------------------
 
-Die kombinierte Einstellung der Farbe und Helligkeit kann über die Attributwerte **level** im Bereich 0 bis 255 oder über **levelpercentage** im Wertebereich 0% bis 100% vorgenommen werden. 
+Die Einstellung der Helligkeit kann über die Attributwerte **level** im Bereich 0 bis 255 oder über **levelpercentage** im Wertebereich 0% bis 100% vorgenommen werden.
+Bei Verwendung der Smart Home REST API wird **level** auf ganze Prozent gerundet.
 
 
 Kombinierte Einstellung von Farbe und Helligkeit
 ------------------------------------------------
 
-Die Einstellung der Helligkeit kann über den Attributwert **hsv** vorgenommen werden. Dabei muss der Wert eine Liste aus **hue**, **saturation** und **levelpercentage**, also[hue,saturation,levelpercentage] sein.
+Die kombinierte Einstellung von Farbe und Helligkeit kann über den Attributwert **hsv** vorgenommen werden. Dabei muss der Wert eine Liste aus **hue**, **saturation** und **level** (0 bis 255), also [hue, saturation, level] sein.
 
 
 Einstellung der Farbtemperatur im "Weiß-Modus"
 ----------------------------------------------
 
-Um eine spezifische Farbtemperatur im "Weiß-Modus" darstellen, wird der Attributwert **colortemperature** verwendet. Geschieht dies, wird in der Leuchte der Modus von "Full Color" auf "White" geändert.
+Um eine spezifische Farbtemperatur im "Weiß-Modus" darzustellen, wird der Attributwert **colortemperature** verwendet. Geschieht dies, wird in der Leuchte der Modus von "Full Color" auf "White" geändert.
 Als Itemwerte sind Farbtemperaturen in Kelvin im Bereich 2700K bis 6500K zulässig.
 Die Umstellung auf den "Full Color" Mode erfolgt automatisch, wenn Hue oder Saturation Werte gesendet werden.
 
@@ -808,13 +849,6 @@ Web Interface
 Das avm Plugin verfügt über ein Webinterface, mit dessen Hilfe die Items die das Plugin nutzen
 übersichtlich dargestellt werden.
 
-.. important::
-
-   Das Webinterface des Plugins kann mit SmartHomeNG v1.4.2 und davor **nicht** genutzt werden.
-   Es wird dann nicht geladen. Diese Einschränkung gilt nur für das Webinterface. Ansonsten gilt
-   für das Plugin die in den Metadaten angegebene minimale SmartHomeNG Version.
-
-
 Aufruf des Webinterfaces
 ------------------------
 
@@ -823,33 +857,29 @@ Zeile das Icon in der Spalte **Web Interface** anklicken.
 
 Es werden nur die Tabs angezeigt, deren Funktionen im Plugin aktiviert sind bzw. die von Fritzdevice unterstützt werden.
 
+Im Kopf der Seite wird angezeigt, ob die Verbindungen zum Gerät bestehen und welche Schnittstellen für Smarthome Geräte
+aktiv sind (REST-API und AHA). Kann die REST API nicht genutzt werden, steht dort der Grund.
+
 Im WebIF stehen folgende Reiter zur Verfügung:
 
 
-AVM AVM TR-064 Items
---------------------
+AVM TR-064 Items
+----------------
 
 Tabellarische Auflistung aller Items, die mit dem TR-064 Protokoll ausgelesen werden
 
-.. image:: user_doc/assets/webif_tab1.jpg
-   :class: screenshot
+
+AVM Smarthome Items
+-------------------
+Tabellarische Auflistung aller Items, die mit dem AHA Protokoll oder der Smart Home REST API ausgelesen werden (Items der AVM HomeAutomation Geräte).
+Die Spalte "Quelle" zeigt, über welche Schnittstelle der Wert kommt.
 
 
-AVM AHA Items
--------------
-Tabellarische Auflistung aller Items, die mit dem AHA Protokoll ausgelesen werden (Items der AVM HomeAutomation Geräte)
+AVM Smarthome Devices
+---------------------
 
-.. image:: user_doc/assets/webif_tab2.jpg
-   :class: screenshot
-
-
-AVM AHA Devices
----------------
-
-Auflistung der mit der Fritzbox verbundenen AVM HomeAutomation Geräte
-
-.. image:: user_doc/assets/webif_tab3.jpg
-   :class: screenshot
+Auflistung der mit der Fritzbox verbundenen AVM HomeAutomation Geräte und Gruppen. Darunter stehen Vorlagen, Szenarien und
+Routinen mit ihrer Kennung, die als ``avm_ain`` angegeben wird.
 
 
 AVM Call Monitor Items
@@ -857,39 +887,40 @@ AVM Call Monitor Items
 
 Tabellarische Auflistung des Anrufmonitors (nur wenn dieser konfiguriert ist)
 
-.. image:: user_doc/assets/webif_tab4.jpg
-   :class: screenshot
-
 
 AVM Log-Einträge
 ----------------
 
 Listung der Logeinträge der Fritzbox
 
-.. image:: user_doc/assets/webif_tab5.jpg
-   :class: screenshot
-
 
 AVM Plugin-API
 --------------
 
-Beschreibung der Plugin-API
-
-.. image:: user_doc/assets/webif_tab6.jpg
-   :class: screenshot
+Beschreibung der Plugin-API. Ist für das Plugin das Log-Level INFO oder DEBUG eingestellt, wird stattdessen der Reiter "AVM Maintenance"
+mit Informationen zur Fehlersuche angezeigt, u.a. mit der letzten Antwort von AHA-HTTP-Interface und REST API.
 
 
 Vorgehen bei Funktionserweiterung des Plugins bzw. Ergänzung weiterer Werte für Itemattribut `avm_data_type`
 ============================================================================================================
 
-Augrund der Vielzahl der möglichen Werte des Itemattribut `avm_data_type` wurde die Erstellung/Update des entsprechenden Teils der
-`plugin.yam` sowie die Erstellung der Datei `item_attributes.py`, die vom Plugin verwendet wird, automatisiert.
+Alle möglichen Werte des Itemattributs `avm_data_type` werden in der Datei `item_attributes_master.py` im Dict
+`AVM_DATA_TYPES` gepflegt, mit einer Zeile pro Wert. Für einen neuen Wert wird dort eine bestehende Zeile kopiert und
+angepasst:
 
-Die Masterinformationen Itemattribut `avm_data_type` sowie die Skipte zum Erstellen/Update der beiden Dateien sind in der
-Datei `item_attributes_master.py` enthalten.
+.. code-block:: python
+
+    'switch_state': {'interface': 'smarthome', 'group': 'switch', 'sub_group': None, 'access': 'rw', 'type': 'bool', 'deprecated': False, 'supported_by_repeater': False, 'api': ['AHA', 'REST'], 'description': 'Schaltzustand Steckdose (Status und Setzen)'},
+
+- ``access`` legt den Zugriff fest: ``ro`` (nur lesen), ``wo`` (nur schreiben) oder ``rw`` (lesen und schreiben).
+- ``type`` ist der Typ des Items.
+- ``api`` wird nur bei Smarthome Geräten angegeben und nennt die Schnittstellen, über die der Wert verfügbar ist:
+  ``['AHA']``, ``['REST']`` oder ``['AHA', 'REST']``.
+
+Das Plugin liest dieses Dict direkt und bildet daraus selbst die Gruppen, mit denen es arbeitet.
 
 .. important::
 
-    Korrekturen, Erweiterungen etc. des Itemattributs `avm_data_type` sollten nur in der Datei `item_attributes_master.py`
-    in Dict der Variable `AVM_DATA_TYPES` vorgenommen werden. Das Ausführen der Datei `item_attributes_master.py` (main) erstellt die `item_attributes.py` und aktualisiert
-    `valid_list` und `valid_list_description` von `avm_data_type` in `plugin.yaml`.
+    Nach jeder Änderung muss `update_plugin_yaml.py` ausgeführt werden. Das Skript überträgt Werte und Beschreibungen in die
+    `plugin.yaml`; der Bereich zwischen den Kommentaren `BEGIN generated` und `END generated` darf dort nicht von Hand geändert
+    werden. Die Tests des Plugins prüfen, ob beide Dateien zusammenpassen und die structs nur gültige Werte verwenden.

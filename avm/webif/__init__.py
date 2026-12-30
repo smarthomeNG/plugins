@@ -28,7 +28,6 @@ import json
 import cherrypy
 from lib.item import Items
 from lib.model.smartplugin import SmartPluginWebIf
-from jinja2 import Environment, FileSystemLoader
 
 
 class WebInterface(SmartPluginWebIf):
@@ -46,7 +45,7 @@ class WebInterface(SmartPluginWebIf):
         self.webif_dir = webif_dir
         self.plugin = plugin
         self.items = Items.get_instance()
-        self.tplenv = self.init_template_environment()
+        self.tplenv = self.init_template_environment(autoescape_templates=('index.html',))
 
         self.logger.debug(f'Init WebIF of {self.plugin.get_shortname()}')
 
@@ -64,15 +63,15 @@ class WebInterface(SmartPluginWebIf):
             tr064_item_count = len(tr064_items)
         else:
             tr064_items = None
-            tr064_item_count = None
+            tr064_item_count = 0
 
         if self.plugin.fritz_home is not None:
-            aha_items = self.plugin.get_aha_items()
-            aha_item_count = len(aha_items)
+            smarthome_items = self.plugin.get_smarthome_items()
+            smarthome_item_count = len(smarthome_items)
             logentries = self.plugin.fritz_home.get_device_log_from_lua_separated()
         else:
-            aha_items = None
-            aha_item_count = None
+            smarthome_items = None
+            smarthome_item_count = 0
             if self.plugin.fritz_device:
                 logentries = self.plugin.fritz_device.get_device_log_from_tr064_separated()
             else:
@@ -83,7 +82,7 @@ class WebInterface(SmartPluginWebIf):
             call_monitor_item_count = len(call_monitor_items)
         else:
             call_monitor_items = None
-            call_monitor_item_count = None
+            call_monitor_item_count = 0
 
         pagelength = self.plugin.get_parameter_value('webif_pagelength')
         tmpl = self.tplenv.get_template('index.html')
@@ -96,8 +95,8 @@ class WebInterface(SmartPluginWebIf):
             tr064_item_count=tr064_item_count,
             call_monitor_items=call_monitor_items,
             call_monitor_item_count=call_monitor_item_count,
-            aha_items=aha_items,
-            aha_item_count=aha_item_count,
+            smarthome_items=smarthome_items,
+            smarthome_item_count=smarthome_item_count,
             logentries=logentries,
             p=self.plugin,
             webif_pagelength=pagelength,
@@ -143,17 +142,19 @@ class WebInterface(SmartPluginWebIf):
                 data['tr064_items_blacklistet'] = self.plugin.get_tr064_items_blacklisted()
 
             if self.plugin.fritz_home:
-                data['aha_items'] = {}
-                for item in self.plugin.get_aha_items():
-                    data['aha_items'][item.property.path] = {}
-                    data['aha_items'][item.property.path]['value'] = item()
-                    data['aha_items'][item.property.path]['last_update'] = item.property.last_update.strftime(
+                data['smarthome_items'] = {}
+                for item in self.plugin.get_smarthome_items():
+                    data['smarthome_items'][item.property.path] = {}
+                    data['smarthome_items'][item.property.path]['value'] = item()
+                    data['smarthome_items'][item.property.path]['last_update'] = item.property.last_update.strftime(
                         '%d.%m.%Y %H:%M:%S'
                     )
-                    data['aha_items'][item.property.path]['last_change'] = item.property.last_change.strftime(
+                    data['smarthome_items'][item.property.path]['last_change'] = item.property.last_change.strftime(
                         '%d.%m.%Y %H:%M:%S'
                     )
+                    data['smarthome_items'][item.property.path]['source'] = self.plugin.fritz_home.get_item_source(item)
                 data['aha_last_request'] = self.plugin.fritz_home.last_request
+                data['rest_last_request'] = self.plugin.fritz_home.last_rest_request
 
             data['maintenance'] = True if self.plugin.log_level <= 20 else False
 

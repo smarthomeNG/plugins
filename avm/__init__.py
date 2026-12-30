@@ -22,6 +22,7 @@
 #
 #########################################################################
 
+import calendar
 import datetime
 import hashlib
 import logging
@@ -33,7 +34,8 @@ import functools
 from abc import ABC
 from enum import IntFlag
 from typing import Dict
-from typing import Literal, Tuple, Union, overload
+from typing import Tuple, Union
+from urllib.parse import quote, urlsplit
 from xml.etree import ElementTree
 import lxml.etree as ET
 import requests
@@ -41,29 +43,47 @@ import urllib3
 
 from lib.model.smartplugin import SmartPlugin
 from .webif import WebInterface
-from .item_attributes import (
-    AHA_ATTRIBUTES,
-    AHA_RW_ATTRIBUTES,
-    AHA_STATS_ATTRIBUTES,
-    AHA_WO_ATTRIBUTES,
-    ALL_ATTRIBUTES_WRITEABLE,
-    ALL_ATTRIBUTES_WRITEONLY,
-    CALL_MONITOR_ATTRIBUTES,
-    CALL_MONITOR_ATTRIBUTES_DURATION,
-    CALL_MONITOR_ATTRIBUTES_GEN,
-    CALL_MONITOR_ATTRIBUTES_IN,
-    CALL_MONITOR_ATTRIBUTES_OUT,
-    CALL_MONITOR_ATTRIBUTES_TRIGGER,
-    DEFLECTION_ATTRIBUTES,
-    HOST_ATTRIBUTES_CHILD,
-    TAM_ATTRIBUTES,
-    TR064_ATTRIBUTES,
-    TR064_RW_ATTRIBUTES,
-    WLAN_CONFIG_ATTRIBUTES,
-)
+from .item_attributes_master import AVM_DATA_TYPES
+from .tr064_links import COUNTERS_64BIT, READ_ACTIONS, READ_METHODS, SET_ACTIONS, TENTH_DEGREES, TRUE_RESPONSES
 
 ERROR_COUNT_TO_BE_BLACKLISTED = 2
 AIN_MAX_PARENT_LEVELS = 5  # number of parent levels searched for 'avm_ain'
+
+# attribute with the index and its highest value by group of the avm_data_types, which need an index
+INDEX_ATTRIBUTES = {
+    'wlan_config': ('avm_wlan_index', 3),
+    'tam': ('avm_tam_index', 5),
+    'deflection': ('avm_deflection_index', 32),
+}
+
+# properties of all avm_data_types and the lists used by the plugin
+ATTRIBUTES = {name: properties for attributes in AVM_DATA_TYPES.values() for name, properties in attributes.items()}
+
+
+def _get_attributes(**properties) -> list:
+    """Return the names of the attributes, which have all given properties"""
+    return [
+        name
+        for name, attribute in ATTRIBUTES.items()
+        if all(attribute.get(key) == value for key, value in properties.items())
+    ]
+
+
+ALL_ATTRIBUTES_WRITEONLY = _get_attributes(access='wo')
+ALL_ATTRIBUTES_WRITEABLE = ALL_ATTRIBUTES_WRITEONLY + _get_attributes(access='rw')
+
+TR064_ATTRIBUTES = _get_attributes(interface='tr064')
+TR064_RW_ATTRIBUTES = _get_attributes(interface='tr064', access='rw')
+CALL_MONITOR_ATTRIBUTES = _get_attributes(group='call_monitor')
+HOST_ATTRIBUTES_CHILD = _get_attributes(group='host', sub_group='child')  # avm_mac needed
+
+SMARTHOME_ATTRIBUTES = _get_attributes(interface='smarthome')
+SMARTHOME_WO_ATTRIBUTES = _get_attributes(interface='smarthome', access='wo')
+SMARTHOME_RW_ATTRIBUTES = _get_attributes(interface='smarthome', access='rw')
+SMARTHOME_REST_ATTRIBUTES = [name for name in SMARTHOME_ATTRIBUTES if 'REST' in ATTRIBUTES[name]['api']]
+SMARTHOME_REST_ONLY_ATTRIBUTES = _get_attributes(api=['REST'])
+SMARTHOME_STATS_ATTRIBUTES = _get_attributes(interface='smarthome', sub_group='statistics')
+AHA_STATS_ATTRIBUTES = [name for name in SMARTHOME_STATS_ATTRIBUTES if 'AHA' in ATTRIBUTES[name]['api']]
 
 
 def _log_swallowed_error(func, args, error):
@@ -95,13 +115,6 @@ def NoKeyOrAttributeError(func):
     return wrapper
 
 
-def to_str(arg) -> str:
-    if arg is not None:
-        return str(arg)
-    else:
-        return ''
-
-
 def to_int(arg) -> int:
     try:
         return int(arg)
@@ -116,26 +129,43 @@ def to_float(arg) -> float:
         return 0
 
 
+def normalize_phone_number(phone_number: Union[str, None]) -> str:
+    """Remove all formatting characters; an international number starts with '+'"""
+    number = ''.join(char for char in phone_number or '' if char.isdigit() or char in '+*#')
+    return f'+{number[2:]}' if number.startswith('00') else number
+
+
+def is_same_phone_number(number_1: str, number_2: str) -> bool:
+    """Compare normalized phone numbers; a national number is equal to an international one with any country code"""
+    if number_1 == number_2:
+        return True
+    if number_1.startswith('+') == number_2.startswith('+'):
+        return False
+    international, national = (number_1, number_2) if number_1.startswith('+') else (number_2, number_1)
+    # '+' and a country code of one to three digits replace the leading zero
+    return (
+        national.startswith('0')
+        and international.endswith(national[1:])
+        and 2 <= len(international) - len(national[1:]) <= 4
+    )
+
+
+def subtract_months(timestamp: int, months: int) -> int:
+    """
+    Get the timestamp of the same day and time in local time the given number of calendar months earlier
+
+    If the earlier month is shorter, its last day is used.
+    """
+    if not months:
+        return timestamp
+    date = datetime.datetime.fromtimestamp(timestamp)
+    year, month = divmod(date.year * 12 + date.month - 1 - months, 12)
+    day = min(date.day, calendar.monthrange(year, month + 1)[1])
+    return int(date.replace(year=year, month=month + 1, day=day).timestamp())
+
+
 def clamp(n, min_n, max_n):
     return max(min(max_n, n), min_n)
-
-
-def walk_nodes(root, nodes: list):
-    data = root
-    for atype, arg in nodes:
-        if atype == 'attr':
-            data = getattr(data, arg)
-        elif atype == 'sub':
-            data = data[arg]
-        elif atype == 'arg':
-            if arg is None:
-                data = data()
-            else:
-                if isinstance(arg, dict):
-                    data = data(**arg)
-                else:
-                    data = data(arg)
-    return data
 
 
 class AVM(SmartPlugin):
@@ -143,13 +173,14 @@ class AVM(SmartPlugin):
     Main class of the Plugin. Does all plugin specific stuff
     """
 
-    PLUGIN_VERSION = '2.3.1'
+    PLUGIN_VERSION = '2.4.0'
 
-    # ToDo: FritzHome.handle_updated_item: implement 'saturation'
-    # ToDo: FritzHome.handle_updated_item: implement 'unmapped_hue'
-    # ToDo: FritzHome.handle_updated_item: implement 'unmapped_saturation'
-    # ToDo: FritzHome.handle_updated_item: implement 'hsv'
-    # ToDo: FritzHome.handle_updated_item: implement 'color'
+    # interfaces in the order to be connected
+    INTERFACES = ('tr064', 'smarthome', 'call_monitor')
+    CALL_MONITOR_PORT = 1012
+
+    # time in seconds between the tries to connect interfaces, which were not reachable at start
+    CONNECT_CYCLE = 60
 
     def __init__(self, sh):
         """Initializes the plugin."""
@@ -162,125 +193,268 @@ class AVM(SmartPlugin):
         self.debug_log = self.logger.isEnabledFor(logging.DEBUG)
 
         # Get/Define Properties
-        _host = self.get_parameter_value('host')
-        _port = self.get_parameter_value('port')
-        _verify = self.get_parameter_value('verify')
-        _username = self.get_parameter_value('username')
-        _passwort = self.get_parameter_value('password')
-        _call_monitor_incoming_filter = self.get_parameter_value('call_monitor_incoming_filter')
-        _log_entry_count = self.get_parameter_value('log_entry_count')
-        _use_tr064_backlist = self.get_parameter_value('tr064_item_blacklist')
         self._call_monitor = self.get_parameter_value('call_monitor')
-        self._aha_http_interface = self.get_parameter_value('avm_home_automation')
+        self._smarthome_interfaces = self._get_smarthome_interfaces()
         self._cycle = self.get_parameter_value('cycle')
         self.alive = False
         self._read_after_write_timers = {}
         # reentrant, as setting an item can trigger the write of another item in the same thread
         self._read_after_write_lock = threading.RLock()
-        ssl = self.get_parameter_value('ssl')
-        if ssl and not _verify:
+        # run() and stop() can be called by different threads; reentrant, as setting an item can trigger the pause item
+        self._run_lock = threading.RLock()
+
+        # the connections are established by run() and closed by stop()
+        self.fritz_device = None
+        self.connector = None
+        self.fritz_home = None
+        self.monitoring_service = None
+        self._unreachable_interfaces = set()
+
+        # init WebIF
+        self.init_webinterface(WebInterface)
+
+    def _connect(self, interfaces: tuple = INTERFACES):
+        """
+        Establish the connections to the device; an interface, which is not available, is None
+
+        :param interfaces: interfaces to be connected; those not reachable are added to _unreachable_interfaces
+        """
+        if self.get_parameter_value('ssl') and not self.get_parameter_value('verify'):
             urllib3.disable_warnings()
 
-        # init FritzDevice
+        connect = {
+            'tr064': self._connect_tr064,
+            'smarthome': self._connect_smarthome,
+            'call_monitor': self._connect_call_monitor,
+        }
+        for interface in interfaces:
+            self._unreachable_interfaces.discard(interface)
+            if not connect[interface]():
+                self._unreachable_interfaces.add(interface)
+
+    def _connect_tr064(self) -> bool:
+        """Init FritzDevice; Return False, if the device is not reachable and another try is useful"""
         try:
-            self.fritz_device = FritzDevice(
-                _host,
-                _port,
-                ssl,
-                _verify,
-                _username,
-                _passwort,
-                _call_monitor_incoming_filter,
-                _use_tr064_backlist,
-                _log_entry_count,
+            fritz_device = FritzDevice(
+                self.get_parameter_value('host'),
+                self.get_parameter_value('port'),
+                self.get_parameter_value('ssl'),
+                self.get_parameter_value('verify'),
+                self.get_parameter_value('username'),
+                self.get_parameter_value('password'),
+                self.get_parameter_value('call_monitor_incoming_filter'),
+                self.get_parameter_value('tr064_item_blacklist'),
+                self.get_parameter_value('log_entry_count'),
                 self,
             )
         except FritzAuthorizationError as e:
             self.logger.warning(
                 f'{e} occurred during establishing connection to FritzDevice via TR064-Interface. Not connected.'
             )
-            self.fritz_device = None
-        else:
-            self.logger.info('Connection to FritzDevice via TR064-Interface established.')
+            return True
 
-        # init FritzHome
-        if self._aha_http_interface:
-            try:
-                self.fritz_home = FritzHome(_host, ssl, _verify, _username, _passwort, _log_entry_count, self)
-            except FritzAuthorizationError as e:
-                self.logger.warning(
-                    f'{e} occurred during establishing connection to FritzDevice via AHA-HTTP-Interface. Not connected.'
-                )
-                self.fritz_home = None
-            else:
-                self.logger.info('Connection to FritzDevice via AHA-HTTP-Interface established.')
-        else:
-            self.fritz_home = None
+        if not fritz_device.connected:
+            self.logger.warning('FritzDevice is not reachable via TR064-Interface. Not connected.')
+            fritz_device.close()
+            return False
 
-        # init Call Monitor
-        if self._call_monitor and self.fritz_device and self.fritz_device.connected:
-            try:
-                self.monitoring_service = Callmonitor(
-                    _host, 1012, self.fritz_device.get_contact_name_by_phone_number, _call_monitor_incoming_filter, self
-                )
-            except FritzAuthorizationError as e:
-                self.logger.warning(
-                    f'{e} occurred during establishing connection to FritzDevice CallMonitor. Not connected.'
-                )
-                self.monitoring_service = None
-            else:
-                self.logger.info('Connection to FritzDevice CallMonitor established.')
-        else:
-            self.monitoring_service = None
+        self.fritz_device = fritz_device
+        self.logger.info('Connection to FritzDevice via TR064-Interface established.')
+        return True
 
-        # init WebIF
-        self.init_webinterface(WebInterface)
+    def _connect_smarthome(self) -> bool:
+        """
+        Init FritzBoxConnector and the interface using its session
+
+        Return False, if the device is not reachable and another try is useful. A refused login is not repeated, as the
+        device blocks further logins for a time increasing with each try.
+        """
+        if not self._smarthome_interfaces:
+            return True
+
+        connector = FritzBoxConnector(
+            self.get_parameter_value('host'),
+            self.get_parameter_value('ssl'),
+            self.get_parameter_value('verify'),
+            self.get_parameter_value('username'),
+            self.get_parameter_value('password'),
+            self.logger,
+        )
+        try:
+            connector.login()
+        except (FritzAuthorizationError, FritzHttpTimeoutError, FritzHttpInterfaceError) as e:
+            self.logger.warning(
+                f'{e} occurred during establishing connection to FritzDevice for smarthome devices. Not connected.'
+            )
+            connector.close()
+            return isinstance(e, FritzAuthorizationError)
+
+        self.connector = connector
+        log_entry_count = self.get_parameter_value('log_entry_count')
+        if 'rest' in self._smarthome_interfaces:
+            self.fritz_home = FritzHomeRest(connector, log_entry_count, self, 'aha' in self._smarthome_interfaces)
+        else:
+            self.fritz_home = FritzHome(connector, log_entry_count, self)
+        self.logger.info('Connection to FritzDevice for smarthome devices established.')
+        return True
+
+    def _connect_call_monitor(self) -> bool:
+        """Init Callmonitor; Return False, if the device is not reachable and another try is useful"""
+        if not self._call_monitor:
+            return True
+
+        if not self.fritz_device:
+            return 'tr064' not in self._unreachable_interfaces
+
+        try:
+            self.monitoring_service = Callmonitor(
+                self.get_parameter_value('host'),
+                self.CALL_MONITOR_PORT,
+                self.fritz_device.get_contact_name_by_phone_number,
+                self.get_parameter_value('call_monitor_incoming_filter'),
+                self,
+            )
+        except FritzAuthorizationError as e:
+            self.logger.warning(
+                f'{e} occurred during establishing connection to FritzDevice CallMonitor. Not connected.'
+            )
+            return False
+
+        self.logger.info('Connection to FritzDevice CallMonitor established.')
+        return True
+
+    def _is_reachable(self, interface: str) -> bool:
+        """Check, if the device accepts connections for the interface"""
+        host = urlsplit(
+            FritzBoxConnector._get_prefixed_host(self.get_parameter_value('host'), self.get_parameter_value('ssl'))
+        )
+        port = {
+            'tr064': self.get_parameter_value('port'),
+            'smarthome': host.port or (443 if host.scheme == 'https' else 80),
+            'call_monitor': self.CALL_MONITOR_PORT,
+        }[interface]
+        try:
+            socket.create_connection((host.hostname, port), timeout=3).close()
+        except OSError:
+            return False
+        return True
+
+    def _connect_unreachable_interfaces(self):
+        """Connect the interfaces, which were not reachable at start, as soon as they are; called by scheduler"""
+        # do not block stop() while waiting for the device
+        interfaces = [interface for interface in self._unreachable_interfaces.copy() if self._is_reachable(interface)]
+        if not interfaces:
+            self.logger.debug(f'Interfaces {sorted(self._unreachable_interfaces)} are still not reachable.')
+            return
+
+        with self._run_lock:
+            if not self.alive:
+                return
+
+            # keep the order, as the call monitor needs tr064
+            interfaces = tuple(
+                name for name in self.INTERFACES if name in interfaces and name in self._unreachable_interfaces
+            )
+            self._connect(interfaces)
+            self._prepare_items()
+            self._create_cyclic_schedulers()
+            if 'call_monitor' in interfaces and self.monitoring_service:
+                self.monitoring_service.set_callmonitor_item_values_initially()
+            if not self._unreachable_interfaces:
+                self.scheduler_remove('connect')
+
+    def _get_smarthome_interfaces(self) -> list:
+        """Return the interfaces to be used for smarthome devices: 'aha', 'rest', both or none of them"""
+        smarthome = (self.get_parameter_value('avm_smarthome') or 'none').lower()
+        if smarthome != 'none':
+            return smarthome.split('+')
+        if self.get_parameter_value('avm_home_automation'):
+            self.logger.warning(
+                "Plugin parameter 'avm_home_automation' is deprecated. Please use 'avm_smarthome: AHA' instead."
+            )
+            return ['aha']
+        return []
 
     def run(self):
         """
         Run method for the plugin
         """
-
-        def create_cyclic_scheduler(target: str, items: list, fct, offset: int) -> bool:
-            """Create the scheduler to handle cyclic read commands and find the proper time for the cycle."""
-
-            # find the shortest cycle
-            shortestcycle = -1
-            for item in items:
-                item_cycle = self.get_item_config(item)['avm_data_cycle']
-                if item_cycle != 0 and (shortestcycle == -1 or item_cycle < shortestcycle):
-                    shortestcycle = item_cycle
-
-            # start the worker thread
-            if shortestcycle != -1:
-                # balance unnecessary calls and precision
-                workercycle = int(shortestcycle / 2)
-                # just in case it already exists...
-                if self.scheduler_get(f'poll_{target}'):
-                    self.scheduler_remove(f'poll_{target}')
-                self.scheduler_add(f'poll_{target}', fct, cycle=workercycle, prio=5, offset=offset)
-                self.logger.info(
-                    f'{target}: Added cyclic worker thread ({workercycle} sec cycle). Shortest item update cycle found: {shortestcycle} sec'
-                )
-                return True
-            else:
-                return False
-
         self.logger.debug('Run method called')
-        if self.fritz_device:
-            create_cyclic_scheduler(
+        with self._run_lock:
+            if self.alive:
+                return
+
+            # clean up, if a former start has been interrupted by an error
+            self._disconnect()
+            self._connect()
+            self._prepare_items()
+
+            self._create_cyclic_schedulers()
+
+            self.alive = True
+
+            if self._unreachable_interfaces:
+                self.logger.warning(
+                    f'Device is not reachable for {sorted(self._unreachable_interfaces)}. Next try in {self.CONNECT_CYCLE} seconds.'
+                )
+                self.scheduler_add(
+                    'connect',
+                    self._connect_unreachable_interfaces,
+                    cycle=self.CONNECT_CYCLE,
+                    prio=5,
+                    offset=self.CONNECT_CYCLE,
+                )
+
+            if self.monitoring_service:
+                self.monitoring_service.set_callmonitor_item_values_initially()
+
+    def _create_cyclic_schedulers(self):
+        """Create the schedulers of the connected interfaces, which do not exist yet"""
+        if self.fritz_device and not self.scheduler_get('poll_tr064'):
+            self._create_cyclic_scheduler(
                 target='tr064', items=self.get_tr064_items(), fct=self.fritz_device.cyclic_item_update, offset=2
             )
 
-        if self._aha_http_interface and self.fritz_device and self.fritz_device.is_fritzbox() and self.fritz_home:
-            create_cyclic_scheduler(
-                target='aha', items=self.get_aha_items(), fct=self.fritz_home.cyclic_item_update, offset=4
+        if (
+            self.fritz_home
+            and self.fritz_device
+            and self.fritz_device.is_fritzbox()
+            and not self.scheduler_get('poll_smarthome')
+        ):
+            self._create_cyclic_scheduler(
+                target='smarthome', items=self.get_smarthome_items(), fct=self.fritz_home.cyclic_item_update, offset=4
             )
 
-        if self.monitoring_service:
-            self.monitoring_service.set_callmonitor_item_values_initially()
+    def _create_cyclic_scheduler(self, target: str, items: list, fct, offset: int) -> bool:
+        """Create the scheduler to handle cyclic read commands and find the proper time for the cycle."""
 
-        self.alive = True
+        # find the shortest cycle
+        shortestcycle = -1
+        for item in items:
+            item_cycle = self.get_item_config(item)['avm_data_cycle']
+            if item_cycle != 0 and (shortestcycle == -1 or item_cycle < shortestcycle):
+                shortestcycle = item_cycle
+
+        # start the worker thread
+        if shortestcycle != -1:
+            # balance unnecessary calls and precision
+            workercycle = int(shortestcycle / 2)
+            # just in case it already exists...
+            if self.scheduler_get(f'poll_{target}'):
+                self.scheduler_remove(f'poll_{target}')
+            self.scheduler_add(f'poll_{target}', fct, cycle=workercycle, prio=5, offset=offset)
+            self.logger.info(
+                f'{target}: Added cyclic worker thread ({workercycle} sec cycle). Shortest item update cycle found: {shortestcycle} sec'
+            )
+            return True
+
+        if items:
+            # all items are just read once
+            self.scheduler_add(f'poll_{target}', fct, prio=5, cron=f'init+{offset}')
+            self.logger.info(f'{target}: Items will be read once, as no item has an update cycle.')
+            return True
+
+        return False
 
     def stop(self):
         """
@@ -289,8 +463,39 @@ class AVM(SmartPlugin):
 
         self.logger.debug('Stop method called')
 
-        self.alive = False
-        self._cancel_read_after_write()
+        with self._run_lock:
+            self.alive = False
+            self._cancel_read_after_write()
+            self._disconnect()
+
+    def _prepare_items(self):
+        """Prepare the items for the new connections"""
+
+        # errors of a former connection are outdated
+        for item in self.get_tr064_items():
+            self.get_item_config(item)['error_count'] = 0
+
+        if self.fritz_device and self.fritz_device.connected and not self.fritz_device.is_fritzbox():
+            for item in self.get_tr064_items():
+                item_config = self.get_item_config(item)
+                if item_config['avm_data_type'] in ('device_vpn', 'device_connection_location'):
+                    self.logger.warning(
+                        f'Item {item.property.path} uses {item_config["avm_data_type"]!r}, which is only supported by FRITZ!Box devices; Item will be ignored.'
+                    )
+                    item_config['error_count'] = ERROR_COUNT_TO_BE_BLACKLISTED
+
+        if self.fritz_home:
+            self.fritz_home.use_device_statistics = any(
+                self.get_item_config(item)['avm_data_type'] in AHA_STATS_ATTRIBUTES
+                for item in self.get_smarthome_items()
+            )
+
+    def _disconnect(self):
+        """Close the connections to the device"""
+
+        if self._unreachable_interfaces:
+            self.scheduler_remove('connect')
+            self._unreachable_interfaces.clear()
 
         if self.fritz_device:
             self.scheduler_remove('poll_tr064')
@@ -299,14 +504,17 @@ class AVM(SmartPlugin):
             self.fritz_device = None
 
         if self.fritz_home:
-            self.scheduler_remove('poll_aha')
+            self.scheduler_remove('poll_smarthome')
+            self.fritz_home = None
+
+        if self.connector:
             # device may be unreachable; this must not prevent the remaining cleanup
             try:
-                self.fritz_home.logout()
+                self.connector.logout()
             except Exception as e:
-                self.logger.warning(f'Error {e!r} occurred during logout from AHA-HTTP-Interface.')
-            self.fritz_home.close()
-            self.fritz_home = None
+                self.logger.warning(f'Error {e!r} occurred during logout from FritzDevice.')
+            self.connector.close()
+            self.connector = None
 
         if self.monitoring_service:
             self.monitoring_service.disconnect()
@@ -326,320 +534,102 @@ class AVM(SmartPlugin):
                         can be sent to the knx with a knx write function within the knx plugin.
         """
 
-        item_config = dict()
+        avm_data_type = self.get_iattr_value(item.conf, 'avm_data_type')
+        if avm_data_type is None:
+            return None
 
-        def _get_item_ain() -> Union[str, None]:
-            """
-            Get AIN of device from item.conf
-            """
-            ain_device = None
-
-            lookup_item = item
-            for i in range(2):
-                attribute = 'ain'
-                ain_device = self.get_iattr_value(lookup_item.conf, attribute)
-                if ain_device or lookup_item._is_top_of_item_tree():
-                    break
-                else:
-                    lookup_item = lookup_item.return_parent()
-
-            if ain_device:
-                # deprecated warning for attribute 'ain'
-                self.logger.warning(
-                    f"Item {item.property.path} uses deprecated 'ain' attribute. Please consider to switch to 'avm_ain'."
-                )
-            else:
-                # search the item itself and its parents, the closest definition wins
-                lookup_item = item
-                for _ in range(AIN_MAX_PARENT_LEVELS + 1):
-                    ain_device = self.get_iattr_value(lookup_item.conf, 'avm_ain')
-                    if ain_device is not None or lookup_item._is_top_of_item_tree():
-                        break
-                    lookup_item = lookup_item.return_parent()
-
-            if ain_device is None:
-                self.logger.error(f'Device AIN for {item.property.path} is not defined or instance not given')
-                return None
-
-            return ain_device
-
-        def _get_wlan_index():
-            """
-            return wlan index for given item
-            """
-            wlan_index = None
-            lookup_item = item
-            for i in range(2):
-                attribute = 'avm_wlan_index'
-
-                wlan_index = self.get_iattr_value(lookup_item.conf, attribute)
-                if wlan_index:
-                    break
-                else:
-                    lookup_item = lookup_item.return_parent()
-
-            if wlan_index is not None:
-                wlan_index = int(wlan_index) - 1
-                if not 0 <= wlan_index <= 2:
-                    wlan_index = None
-                    self.logger.warning(
-                        f"Attribute 'avm_wlan_index' for item {item.property.path} not in valid range 1-3."
-                    )
-
-            return wlan_index
-
-        def _get_tam_index():
-            """
-            return tam index for given item
-            """
-            tam_index = None
-            lookup_item = item
-            for i in range(2):
-                attribute = 'avm_tam_index'
-
-                tam_index = self.get_iattr_value(lookup_item.conf, attribute)
-                if tam_index:
-                    break
-                else:
-                    lookup_item = lookup_item.return_parent()
-
-            if tam_index is not None:
-                tam_index = int(tam_index) - 1
-                if not 0 <= tam_index <= 4:
-                    tam_index = None
-                    self.logger.warning(
-                        f"Attribute 'avm_tam_index' for item {item.property.path} not in valid range 1-5."
-                    )
-
-            return tam_index
-
-        def _get_deflection_index():
-            """
-            return deflection index for given item
-            """
-            deflection_index = None
-            lookup_item = item
-            for i in range(2):
-                attribute = 'avm_deflection_index'
-
-                deflection_index = self.get_iattr_value(lookup_item.conf, attribute)
-                if deflection_index:
-                    break
-                else:
-                    lookup_item = lookup_item.return_parent()
-
-            if deflection_index is not None:
-                deflection_index = int(deflection_index) - 1
-                if not 0 <= deflection_index <= 31:
-                    deflection_index = None
-                    self.logger.warning(
-                        f"Attribute 'avm_deflection_index' for item {item.property.path} not in valid range 1-32."
-                    )
-
-            return deflection_index
-
-        def _get_mac() -> Union[str, None]:
-            """
-            return mac for given item
-            """
-            mac = None
-            lookup_item = item
-            for i in range(2):
-                attribute = 'avm_mac'
-
-                mac = self.get_iattr_value(lookup_item.conf, attribute)
-                if mac:
-                    break
-                else:
-                    lookup_item = lookup_item.return_parent()
-
-            return mac
-
-        def get_aha_index() -> bool:
-            index = _get_item_ain()
-            if index:
-                self.logger.debug(
-                    f'Item {item.property.path} with avm device attribute and defined avm_ain={index} found; append to list.'
-                )
-                item_config.update({'interface': 'aha', 'index': index})
-                return True
-            else:
-                self.logger.warning(
-                    f"Item {item.property.path} with avm attribute found, but 'avm_ain' is not defined; Item will be ignored."
-                )
-                return False
-
-        def get_tr064_index() -> bool:
-            index = None
-            # handle wlan items
-            if avm_data_type in WLAN_CONFIG_ATTRIBUTES:
-                index = _get_wlan_index()
-                if index is not None:
-                    self.logger.debug(
-                        f"Item {item.property.path} with avm device attribute {avm_data_type!r} and defined 'avm_wlan_index' with {index!r} found; append to list."
-                    )
-                else:
-                    self.logger.warning(
-                        f"Item {item.property.path} with avm attribute {avm_data_type!r} found, but 'avm_wlan_index' is not defined; Item will be ignored."
-                    )
-                    return False
-
-            # handle network_device / host child related items
-            elif avm_data_type in HOST_ATTRIBUTES_CHILD:
-                index = _get_mac()
-                if index is not None:
-                    self.logger.debug(
-                        f"Item {item.property.path} with avm device attribute {avm_data_type!r} and defined 'avm_mac' with {index!r} found; append to list."
-                    )
-                else:
-                    self.logger.warning(
-                        f"Item {item.property.path} with avm attribute {avm_data_type!r} found, but 'avm_mac' is not defined; Item will be ignored."
-                    )
-                    return False
-
-            # handle tam related items
-            elif avm_data_type in TAM_ATTRIBUTES:
-                index = _get_tam_index()
-                if index is not None:
-                    self.logger.debug(
-                        f"Item {item.property.path} with avm device attribute {avm_data_type!r} and defined 'avm_tam_index' with {index!r} found; append to list."
-                    )
-                else:
-                    self.logger.warning(
-                        f"Item {item.property.path} with avm attribute {avm_data_type!r} found, but 'avm_tam_index' is not defined; Item will be ignored."
-                    )
-                    return False
-
-            # handle smarthome items using tr-064 interface
-            elif avm_data_type in ('aha_device', 'hkr_device'):
-                index = _get_item_ain()
-                if not index:
-                    self.logger.warning(
-                        f"Item {item.property.path} with avm attribute {avm_data_type!r} found, but 'avm_ain' is not defined; Item will be ignored."
-                    )
-                    return False
-
-            # handle deflection related items
-            elif avm_data_type in DEFLECTION_ATTRIBUTES:
-                index = _get_deflection_index()
-                if index is not None:
-                    self.logger.debug(
-                        f"Item {item.property.path} with avm device attribute {avm_data_type!r} and defined 'avm_deflection_index' with {index!r} found; append to list."
-                    )
-                else:
-                    self.logger.warning(
-                        f"Item {item.property.path} with avm attribute {avm_data_type!r} found, but 'avm_deflection_index' is not defined; Item will be ignored."
-                    )
-                    return False
-
-            item_config.update({'interface': 'tr064', 'index': index, 'error_count': 0})
-            return True
-
-        def get_monitor_index() -> bool:
-            # handle CALL_MONITOR_ATTRIBUTES_IN
-            if avm_data_type in CALL_MONITOR_ATTRIBUTES_IN:
-                monitor_item_type = 'incoming'
-
-            elif avm_data_type in CALL_MONITOR_ATTRIBUTES_OUT:
-                monitor_item_type = 'outgoing'
-
-            elif avm_data_type in CALL_MONITOR_ATTRIBUTES_GEN:
-                monitor_item_type = 'generic'
-
-            elif avm_data_type in CALL_MONITOR_ATTRIBUTES_TRIGGER:
-                avm_incoming_allowed = self.get_iattr_value(item.conf, 'avm_incoming_allowed')
-                avm_target_number = self.get_iattr_value(item.conf, 'avm_target_number')
-
-                if not avm_incoming_allowed or not avm_target_number:
-                    self.logger.error(
-                        f"For Trigger-item={item.property.path} both 'avm_incoming_allowed' and 'avm_target_number' must be specified as attributes. Item will be ignored."
-                    )
-                    return False
-                else:
-                    monitor_item_type = 'trigger'
-                    item_config.update(
-                        {'avm_incoming_allowed': avm_incoming_allowed, 'avm_target_number': avm_target_number}
-                    )
-
-            elif avm_data_type in CALL_MONITOR_ATTRIBUTES_DURATION:
-                if avm_data_type == 'call_duration_incoming':
-                    monitor_item_type = 'duration_in'
-                else:
-                    monitor_item_type = 'duration_out'
-
-            else:
-                monitor_item_type = 'generic'
-
-            item_config.update({'interface': 'monitor', 'monitor_item_type': monitor_item_type})
-            return True
-
-        if self.has_iattr(item.conf, 'avm_data_type'):
-            self.logger.debug(f'parse item: {item.property.path}')
-
-            # get avm_data_type and avm_data_cycle
-            avm_data_type = self.get_iattr_value(item.conf, 'avm_data_type')
-            avm_data_cycle = self.get_iattr_value(item.conf, 'avm_data_cycle')
-            if avm_data_cycle is None:
-                avm_data_cycle = self._cycle
-            if 0 < avm_data_cycle < 30:
-                avm_data_cycle = 30
-
-            # define initial item_config
-            item_config.update(
-                {'avm_data_type': avm_data_type, 'avm_data_cycle': avm_data_cycle, 'next_update': int(time.time())}
-            )
-
-            # handle items specific to call monitor
+        try:
             if avm_data_type in CALL_MONITOR_ATTRIBUTES:
-                if not self.monitoring_service:
-                    self.logger.warning(
-                        f'Items with avm attribute {avm_data_type!r} found, which needs Call-Monitoring-Service. This is not available/enabled for that plugin; Item will be ignored.'
-                    )
-                    return
-
-                if not get_monitor_index():
-                    return
-
-            # handle smarthome items using aha-interface
-            elif avm_data_type in AHA_ATTRIBUTES:
-                if self.fritz_home is None:
-                    self.logger.warning(
-                        f'Items with avm attribute {avm_data_type!r} found, which needs aha-http-interface. This is not available/enabled for that plugin; Item will be ignored.'
-                    )
-                    return
-
-                if not get_aha_index():
-                    return
-
-                if avm_data_type in AHA_STATS_ATTRIBUTES:
-                    self.fritz_home.use_device_statistics = True
-
-            # handle items updated by tr-064 interface
+                item_config = self._get_monitor_item_config(item, avm_data_type)
+            elif avm_data_type in SMARTHOME_ATTRIBUTES:
+                item_config = self._get_smarthome_item_config(item, avm_data_type)
             elif avm_data_type in TR064_ATTRIBUTES:
-                if not self.fritz_device:
-                    self.logger.warning(
-                        f'Items with avm attribute {avm_data_type!r} found, which needs tr064 interface. This is not available/enabled; Item will be ignored.'
-                    )
-                    return
+                item_config = self._get_tr064_item_config(item, avm_data_type)
+            else:
+                raise ValueError('unknown avm_data_type')
+        except ValueError as e:
+            self.logger.warning(f'Item {item.property.path} with avm_data_type {avm_data_type!r} will be ignored: {e}')
+            return None
 
-                if (
-                    avm_data_type in ('device_vpn', 'device_connection_location')
-                    and not self.fritz_device.is_fritzbox()
-                ):
-                    self.logger.warning(
-                        f'Item {item.property.path} uses {avm_data_type!r}, which is only supported by FRITZ!Box devices; Item will be ignored.'
-                    )
-                    return
+        cycle = self.get_iattr_value(item.conf, 'avm_data_cycle')
+        if cycle is None:
+            cycle = self._cycle
+        item_config.update(
+            avm_data_type=avm_data_type,
+            avm_data_cycle=max(cycle, 30) if cycle > 0 else cycle,
+            next_update=int(time.time()),
+        )
+        self.logger.debug(f'Item {item.property.path} added: {item_config}')
+        self.add_item(item, config_data_dict=item_config)
 
-                if not get_tr064_index():
-                    return
+        # items which can be changed outside the plugin context
+        return self.update_item if avm_data_type in ALL_ATTRIBUTES_WRITEABLE else None
 
-            # add item
-            self.add_item(item, config_data_dict=item_config)
+    def _get_monitor_item_config(self, item, avm_data_type: str) -> dict:
+        """Get configuration of a call monitor item; raises ValueError, if the item cannot be used"""
+        if not self._call_monitor:
+            raise ValueError("plugin parameter 'call_monitor' is not enabled")
 
-            # items which can be changed outside the plugin context
-            if avm_data_type in ALL_ATTRIBUTES_WRITEABLE:
-                return self.update_item
+        item_config = {'interface': 'monitor', 'direction': ATTRIBUTES[avm_data_type]['sub_group']}
+        if avm_data_type == 'monitor_trigger':
+            for attribute in ('avm_incoming_allowed', 'avm_target_number'):
+                item_config[attribute] = self.get_iattr_value(item.conf, attribute)
+                if not item_config[attribute]:
+                    raise ValueError(f'attribute {attribute!r} is missing')
+        return item_config
+
+    def _get_smarthome_item_config(self, item, avm_data_type: str) -> dict:
+        """Get configuration of an item using REST API or AHA; raises ValueError, if the item cannot be used"""
+        if not self._smarthome_interfaces:
+            raise ValueError("plugin parameter 'avm_smarthome' is not set")
+
+        apis = ATTRIBUTES[avm_data_type]['api']
+        if not any(api.lower() in self._smarthome_interfaces for api in apis):
+            raise ValueError(f"it needs {apis[0]}, which is not enabled by plugin parameter 'avm_smarthome'")
+
+        return {'interface': 'smarthome', 'index': self._get_item_ain(item)}
+
+    def _get_tr064_item_config(self, item, avm_data_type: str) -> dict:
+        """Get configuration of an item using TR-064; raises ValueError, if the item cannot be used"""
+        group = ATTRIBUTES[avm_data_type]['group']
+        if group in INDEX_ATTRIBUTES:
+            index = self._get_item_index(item, *INDEX_ATTRIBUTES[group])
+        elif avm_data_type in HOST_ATTRIBUTES_CHILD:
+            index = self._find_item_attribute(item, 'avm_mac')
+            if index is None:
+                raise ValueError("attribute 'avm_mac' is missing")
+        elif avm_data_type in ('aha_device', 'hkr_device'):
+            index = self._get_item_ain(item)
+        else:
+            index = None
+        return {'interface': 'tr064', 'index': index, 'error_count': 0}
+
+    def _find_item_attribute(self, item, attribute: str, level: int = 1):
+        """Get attribute of the item or the closest of its parents, searching the given number of parent levels"""
+        return item.find_attribute_with_instance(attribute, None, level=level, plugin=self)
+
+    def _get_item_ain(self, item) -> str:
+        """Get AIN of the device; raises ValueError, if it is missing"""
+        ain = self._find_item_attribute(item, 'ain')
+        if ain:
+            self.logger.warning(
+                f"Item {item.property.path} uses deprecated 'ain' attribute. Please consider to switch to 'avm_ain'."
+            )
+            return ain
+
+        ain = self._find_item_attribute(item, 'avm_ain', AIN_MAX_PARENT_LEVELS)
+        if not ain:
+            raise ValueError("attribute 'avm_ain' is missing or belongs to another instance")
+        return ain
+
+    def _get_item_index(self, item, attribute: str, max_index: int) -> int:
+        """Get zero based index from an attribute, which starts with 1; raises ValueError, if it is not valid"""
+        index = self._find_item_attribute(item, attribute)
+        if index is None:
+            raise ValueError(f'attribute {attribute!r} is missing')
+        if not 1 <= int(index) <= max_index:
+            raise ValueError(f'attribute {attribute!r} is not in valid range 1-{max_index}')
+        return int(index) - 1
 
     def update_item(self, item, caller=None, source=None, dest=None):
         """
@@ -698,12 +688,12 @@ class AVM(SmartPlugin):
                         f'AVM TR064 Interface not activated or not available. Update for {avm_data_type} will not be executed.'
                     )
 
-            # handle items updated by AHA_ATTRIBUTES
-            elif avm_data_type in AHA_RW_ATTRIBUTES + AHA_WO_ATTRIBUTES:
+            # handle items updated by SMARTHOME_ATTRIBUTES
+            elif avm_data_type in SMARTHOME_RW_ATTRIBUTES + SMARTHOME_WO_ATTRIBUTES:
                 if self.fritz_home:
                     if self.debug_log:
                         self.logger.debug(
-                            f"Updated item={item.property.path} with avm_data_type={avm_data_type} identified as part of 'AHA_ATTRIBUTES'"
+                            f"Updated item={item.property.path} with avm_data_type={avm_data_type} identified as part of 'SMARTHOME_ATTRIBUTES'"
                         )
                     self.fritz_home.handle_updated_item(item, avm_data_type, readafterwrite)
                 else:
@@ -728,6 +718,11 @@ class AVM(SmartPlugin):
         def read():
             try:
                 current_value = read_value()
+                if current_value is None:
+                    self.logger.warning(
+                        f'Value of item {item.property.path} could not be read after write, as it is not available'
+                    )
+                    return
                 # check and set the item in one step, so an outdated value can't replace a newer one
                 with self._read_after_write_lock:
                     if not self.alive or self._read_after_write_timers.get(item) is not timer:
@@ -779,10 +774,12 @@ class AVM(SmartPlugin):
     def log_level(self):
         return self.logger.getEffectiveLevel()
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def monitoring_service_connect(self):
         if self.monitoring_service:
             self.monitoring_service.connect()
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def monitoring_service_disconnect(self):
         if self.monitoring_service:
             self.monitoring_service.disconnect()
@@ -805,10 +802,9 @@ class AVM(SmartPlugin):
 
     @NoAttributeError
     def get_calllist(self, filter_incoming: str = ''):
-        if filter_incoming:
-            return self.fritz_device.get_calllist(filter_incoming) if self.fritz_device else None
-        else:
-            return self.fritz_device.get_calllist_from_cache() if self.fritz_device else None
+        # the filter of the plugin configuration is used by default
+        filter_incoming = filter_incoming or self.get_parameter_value('call_monitor_incoming_filter') or ''
+        return self.fritz_device.get_calllist(filter_incoming) if self.fritz_device else None
 
     @NoAttributeError
     def get_phone_name(self, index: int = 1):
@@ -902,8 +898,8 @@ class AVM(SmartPlugin):
     def set_tam(self, tam_index: int = 0, new_enable: bool = False):
         return self.fritz_device.set_tam(tam_index, new_enable) if self.fritz_device else None
 
-    def get_aha_items(self):
-        return self.get_item_list(filter_key='interface', filter_value='aha')
+    def get_smarthome_items(self):
+        return self.get_item_list(filter_key='interface', filter_value='smarthome')
 
     def get_tr064_items(self):
         return self.get_item_list(filter_key='interface', filter_value='tr064')
@@ -941,7 +937,9 @@ class FritzDevice:
         402: 'Invalid arguments',
         500: 'Internal Server Error',
         501: 'Action failed',
+        503: 'Service unavailable',
         600: 'Argument invalid',
+        606: 'Action not authorized, check the rights of the user',
         713: 'Invalid array index',
         714: 'No such array entry in array',
         820: 'Internal Error',
@@ -961,6 +959,9 @@ class FritzDevice:
     """
     Definition of TR-064 details
     """
+    # time in seconds until the next try to read an item without cycle, if the device did not answer
+    RETRY_DELAY = 60
+
     FRITZ_TR64_DESC_FILE = 'tr64desc.xml'
     FRITZ_IGD_DESC_FILE = 'igddesc.xml'
     FRITZ_IGD2_DESC_FILE = 'igd2desc.xml'
@@ -998,10 +999,10 @@ class FritzDevice:
         self.log_entry_count = log_entry_count
         self._call_monitor_incoming_filter = call_monitor_incoming_filter
         self._data_cache = {}
-        self._calllist_cache = []
         self._timeout = 10
         self._session = requests.Session()
         self.connected = False
+        self._reachable = True  # result of the last request
         self.default_connection_service = None
         self.client = None
         self.client_igd = None
@@ -1025,6 +1026,9 @@ class FritzDevice:
                 raise FritzAuthorizationError(
                     f"Error {conn_test_result}-'{self.ERROR_CODES.get(conn_test_result, 'unknown')}'"
                 )
+            # an error of the connection has already been logged
+            if conn_test_result is None:
+                return
 
             self.connected = True
             if self.is_fritzbox():
@@ -1093,11 +1097,16 @@ class FritzDevice:
     def _read_back(self, avm_data_type: str, index):
         """Read the current value from the device; raises FritzHttpInterfaceError if there is no valid value"""
         data = self._poll_fritz_device(avm_data_type, index, enforce_read=True)
-        if data is None or (isinstance(data, int) and data in self.ERROR_CODES):
+        if data is None or self._is_error_code(avm_data_type, data):
             raise FritzHttpInterfaceError(
                 f'No valid value for {avm_data_type}: {data} {self.ERROR_CODES.get(data, "")}'
             )
         return data
+
+    @staticmethod
+    def _is_error_code(avm_data_type: str, data) -> bool:
+        """Check, if data is the error code of an action; the actions deliver their values as strings"""
+        return avm_data_type in READ_ACTIONS and type(data) is int
 
     def close(self) -> None:
         """Close the HTTP session."""
@@ -1133,6 +1142,7 @@ class FritzDevice:
     def item_list(self):
         return self._plugin_instance.get_tr064_items()
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def manufacturer_name(self):
         return self._poll_fritz_device('manufacturer')
 
@@ -1148,6 +1158,7 @@ class FritzDevice:
     def description(self):
         return self._poll_fritz_device('description')
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def safe_port(self):
         return self._poll_fritz_device('security_port')
 
@@ -1199,6 +1210,9 @@ class FritzDevice:
 
         current_time = int(time.time())
 
+        # values read in the meantime by other functions are outdated
+        self._clear_data_cache()
+
         # iterate over items and get data
         item_count = 0
         for item in self.item_list():
@@ -1219,9 +1233,6 @@ class FritzDevice:
 
             # check if item is blacklisted
             if error_count >= ERROR_COUNT_TO_BE_BLACKLISTED:
-                self.logger.info(
-                    f'Item {item.property.path} is blacklisted due to exceptions in former update cycles. Item will be ignored.'
-                )
                 continue
 
             # read items with cycle == 0 just at init
@@ -1247,12 +1258,30 @@ class FritzDevice:
 
             # get data and set item value
             item_count += 1
-            if not self._update_item_value(item, avm_data_type, index) and self.use_tr064_blacklist:
+            self._reachable = True
+            successful = self._update_item_value(item, avm_data_type, index)
+
+            # do not wait for the timeout of each item, if the device is not reachable
+            if not self._reachable:
+                # start the next run with the other items, as the device may just not answer the request of this item
+                item_config['next_update'] = current_time + (cycle or self.RETRY_DELAY)
+                self.logger.info('FritzDevice is not reachable. Remaining items will be updated in the next run.')
+                self._clear_data_cache()
+                return
+
+            if successful:
+                # just consecutive errors are counted
+                item_config['error_count'] = 0
+            elif self.use_tr064_blacklist:
                 error_count += 1
                 self.logger.debug(
-                    f'{item.property.path} caused error. New error_count: {error_count}. Item will be blacklisted after more than 2 errors.'
+                    f'{item.property.path} caused error. New error_count: {error_count}. Item will be blacklisted after {ERROR_COUNT_TO_BE_BLACKLISTED} consecutive errors.'
                 )
-                item_config.update({'error_count': error_count})
+                item_config['error_count'] = error_count
+                if error_count >= ERROR_COUNT_TO_BE_BLACKLISTED:
+                    self.logger.info(
+                        f'Item {item.property.path} is blacklisted due to errors in the last update cycles. Item will be ignored.'
+                    )
 
             # set next due date
             item_config['next_update'] = current_time + cycle
@@ -1266,7 +1295,7 @@ class FritzDevice:
         self.logger.debug(f'Update of {item_count} TR064-Items took {int(time.time()) - current_time}s')
 
     def _update_item_value(self, item, avm_data_type: str, index: str) -> bool:
-        """Polls data and set item value; Return True if action was successful, else False"""
+        """Polls data and set item value; Return False if the item caused an error, else True"""
 
         try:
             vpn_identifier = None
@@ -1276,30 +1305,38 @@ class FritzDevice:
                 'device_connection_type',
                 'network_device',
             ):
-                lookup_item = item
-                for _ in range(3):
-                    vpn_identifier = self._plugin_instance.get_iattr_value(lookup_item.conf, 'avm_vpn_hostname')
-                    if vpn_identifier:
-                        break
-                    if lookup_item._is_top_of_item_tree():
-                        break
-                    lookup_item = lookup_item.return_parent()
+                vpn_identifier = item.find_attribute_with_instance(
+                    'avm_vpn_hostname', None, level=2, plugin=self._plugin_instance
+                )
 
             data = self._poll_fritz_device(avm_data_type, index, vpn_identifier=vpn_identifier)
+        except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
+            # this is no error of the item
+            self._reachable = False
+            self.logger.warning(f'Item {item.property.path} not updated, device is not reachable: {type(e).__name__}')
+            return True
         except Exception as e:
             self.logger.error(
                 f'Error {e!r} occurred during update of item={item} with avm_data_type={avm_data_type} and index={index}. Check item configuration regarding supported/activated function of AVM device. '
             )
             return False
 
-        if isinstance(data, int) and data in self.ERROR_CODES:
+        if self._is_error_code(avm_data_type, data):
             self.logger.warning(
-                f"Error {data} '{self.ERROR_CODES.get(data, None)}' occurred during update of item={item} with avm_data_type={avm_data_type} and index={index}. Check item configuration regarding supported/activated function of AVM device. "
+                f"Error {data} '{self.ERROR_CODES.get(data, 'unknown')}' occurred during update of item={item} with avm_data_type={avm_data_type} and index={index}. Check item configuration regarding supported/activated function of AVM device. "
             )
-            return False
-        else:
+            # a busy device is no error of the item
+            return data == 503
+
+        # the item keeps its value, if there is no value, e.g. if the device is not reachable
+        if data is not None:
             item(data, self._plugin_instance.get_fullname())
-            return True
+        return True
+
+    def _get_state(self, avm_data_type: str, index: int) -> Union[bool, None]:
+        """Read a state from the device; Return None, if it is not available"""
+        data = self._poll_fritz_device(avm_data_type, index, enforce_read=True)
+        return data if isinstance(data, bool) else None
 
     def _poll_fritz_device(self, avm_data_type: str, index=None, enforce_read: bool = False, vpn_identifier=None):
         """
@@ -1309,397 +1346,82 @@ class FritzDevice:
         :param index:           index or avm_data_type
         :param enforce_read:    reading of data from fritz device will be enforced (currently cached data will not be used)
         """
-        link_ppp = {
-            'wan_connection_status': (
-                'WANConnectionDevice',
-                'WANPPPConnection',
-                'GetInfo',
-                None,
-                'NewConnectionStatus',
-            ),
-            'wan_connection_error': (
-                'WANConnectionDevice',
-                'WANPPPConnection',
-                'GetInfo',
-                None,
-                'NewLastConnectionError',
-            ),
-            'wan_is_connected': ('WANConnectionDevice', 'WANPPPConnection', 'GetInfo', None, 'NewConnectionStatus'),
-            'wan_uptime': ('WANConnectionDevice', 'WANPPPConnection', 'GetInfo', None, 'NewUptime'),
-            'wan_ip': ('WANConnectionDevice', 'WANPPPConnection', 'GetExternalIPAddress', None, 'NewExternalIPAddress'),
-            'wan_ip_v6': (
-                'WANConnectionDevice',
-                'WANIPConnection',
-                'X_AVM_DE_GetExternalIPv6Address',
-                None,
-                'NewExternalIPv6Address',
-            ),
-        }
-
-        link_ip = {
-            'wan_connection_status': ('WANConnectionDevice', 'WANIPConnection', 'GetInfo', None, 'NewConnectionStatus'),
-            'wan_connection_error': (
-                'WANConnectionDevice',
-                'WANIPConnection',
-                'GetInfo',
-                None,
-                'NewLastConnectionError',
-            ),
-            'wan_is_connected': ('WANConnectionDevice', 'WANIPConnection', 'GetInfo', None, 'NewConnectionStatus'),
-            'wan_uptime': ('WANConnectionDevice', 'WANIPConnection', 'GetInfo', None, 'NewUptime'),
-            'wan_ip': ('WANConnectionDevice', 'WANIPConnection', 'GetExternalIPAddress', None, 'NewExternalIPAddress'),
-            'wan_ip_v6': (
-                'WANConnectionDevice',
-                'WANIPConnection',
-                'X_AVM_DE_GetExternalIPv6Address',
-                None,
-                'NewExternalIPv6Address',
-            ),
-        }
-
-        link = {
-            # 'avm_data_type':              ('Device',                'Service',                  'Action',                        'In_Argument',      'Out_Argument'),
-            'manufacturer': ('InternetGatewayDevice', 'DeviceInfo', 'GetInfo', None, 'NewManufacturerName'),
-            'product_class': ('InternetGatewayDevice', 'DeviceInfo', 'GetInfo', None, 'NewProductClass'),
-            'manufacturer_oui': ('InternetGatewayDevice', 'DeviceInfo', 'GetInfo', None, 'NewManufacturerOUI'),
-            'model_name': ('InternetGatewayDevice', 'DeviceInfo', 'GetInfo', None, 'NewModelName'),
-            'description': ('InternetGatewayDevice', 'DeviceInfo', 'GetInfo', None, 'NewDescription'),
-            'uptime': ('InternetGatewayDevice', 'DeviceInfo', 'GetInfo', None, 'NewUpTime'),
-            'serial_number': ('InternetGatewayDevice', 'DeviceInfo', 'GetInfo', None, 'NewSerialNumber'),
-            'software_version': ('InternetGatewayDevice', 'DeviceInfo', 'GetInfo', None, 'NewSoftwareVersion'),
-            'hardware_version': ('InternetGatewayDevice', 'DeviceInfo', 'GetInfo', None, 'NewHardwareVersion'),
-            'device_log': ('InternetGatewayDevice', 'DeviceInfo', 'GetDeviceLog', None, 'NewDeviceLog'),
-            'security_port': ('InternetGatewayDevice', 'DeviceInfo', 'GetSecurityPort', None, 'NewSecurityPort'),
-            'myfritz_status': ('InternetGatewayDevice', 'X_AVM_DE_MyFritz', 'GetInfo', None, 'NewEnabled'),
-            'tam': ('InternetGatewayDevice', 'X_AVM_DE_TAM', 'GetInfo', 'NewIndex', 'NewEnable'),
-            'tam_name': ('InternetGatewayDevice', 'X_AVM_DE_TAM', 'GetInfo', 'NewIndex', 'NewName'),
-            'tamlist_url': ('InternetGatewayDevice', 'X_AVM_DE_TAM', 'GetMessageList', 'NewIndex', 'NewURL'),
-            'aha_device': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_Homeauto',
-                'GetSpecificDeviceInfos',
-                'NewAIN',
-                'NewSwitchState',
-            ),
-            'hkr_device': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_Homeauto',
-                'GetSpecificDeviceInfos',
-                'NewAIN',
-                'NewHkrSetVentilStatus',
-            ),
-            'set_temperature': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_Homeauto',
-                'GetSpecificDeviceInfos',
-                'NewAIN',
-                'NewFirmwareVersion',
-            ),
-            'temperature': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_Homeauto',
-                'GetSpecificDeviceInfos',
-                'NewAIN',
-                'NewTemperatureCelsius',
-            ),
-            'set_temperature_reduced': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_Homeauto',
-                'GetSpecificDeviceInfos',
-                'NewAIN',
-                'NewHkrReduceTemperature',
-            ),
-            'set_temperature_comfort': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_Homeauto',
-                'GetSpecificDeviceInfos',
-                'NewAIN',
-                'NewHkrComfortTemperature',
-            ),
-            'firmware_version': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_Homeauto',
-                'GetSpecificDeviceInfos',
-                'NewAIN',
-                'NewFirmwareVersion',
-            ),
-            'number_of_deflections': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_OnTel',
-                'GetNumberOfDeflections',
-                None,
-                'NewNumberOfDeflections',
-            ),
-            'deflection_details': ('InternetGatewayDevice', 'X_AVM_DE_OnTel', 'GetDeflection', 'NewDeflectionId', None),
-            'deflections_details': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_OnTel',
-                'GetDeflections',
-                None,
-                'NewDeflectionList',
-            ),
-            'deflection_enable': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_OnTel',
-                'GetDeflection',
-                'NewDeflectionId',
-                'NewEnable',
-            ),
-            'deflection_type': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_OnTel',
-                'GetDeflection',
-                'NewDeflectionId',
-                'NewType',
-            ),
-            'deflection_number': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_OnTel',
-                'GetDeflection',
-                'NewDeflectionId',
-                'NewNumber',
-            ),
-            'deflection_to_number': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_OnTel',
-                'GetDeflection',
-                'NewDeflectionId',
-                'NewDeflectionToNumber',
-            ),
-            'deflection_mode': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_OnTel',
-                'GetDeflection',
-                'NewDeflectionId',
-                'NewMode',
-            ),
-            'deflection_outgoing': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_OnTel',
-                'GetDeflection',
-                'NewDeflectionId',
-                'NewOutgoing',
-            ),
-            'deflection_phonebook_id': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_OnTel',
-                'GetDeflection',
-                'NewDeflectionId',
-                'NewPhonebookID',
-            ),
-            'calllist_url': ('InternetGatewayDevice', 'X_AVM_DE_OnTel', 'GetCallList', None, 'NewCallListURL'),
-            'phonebook_url': (
-                'InternetGatewayDevice',
-                'X_AVM_DE_OnTel',
-                'GetPhonebook',
-                'NewPhonebookID',
-                'NewPhonebookURL',
-            ),
-            'call_origin': ('InternetGatewayDevice', 'X_VoIP', 'X_AVM_DE_DialGetConfig', None, 'NewX_AVM_DE_PhoneName'),
-            'phone_name': (
-                'InternetGatewayDevice',
-                'X_VoIP',
-                'X_AVM_DE_GetPhonePort',
-                'NewIndex',
-                'NewX_AVM_DE_PhoneName',
-            ),
-            'default_connection_service': (
-                'InternetGatewayDevice',
-                'Layer3Forwarding',
-                'GetDefaultConnectionService',
-                None,
-                'NewDefaultConnectionService',
-            ),
-            'wan_upstream': ('WANDevice', 'WANDSLInterfaceConfig', 'GetInfo', None, 'NewUpstreamCurrRate'),
-            'wan_downstream': ('WANDevice', 'WANDSLInterfaceConfig', 'GetInfo', None, 'NewDownstreamCurrRate'),
-            'wan_total_packets_sent': (
-                'WANDevice',
-                'WANCommonInterfaceConfig',
-                'GetTotalPacketsSent',
-                None,
-                'NewTotalPacketsSent',
-            ),
-            'wan_total_packets_received': (
-                'WANDevice',
-                'WANCommonInterfaceConfig',
-                'GetTotalPacketsReceived',
-                None,
-                'NewTotalPacketsReceived',
-            ),
-            'wan_current_packets_sent': (
-                'WANDevice',
-                'WANCommonInterfaceConfig',
-                'GetAddonInfos',
-                None,
-                'NewPacketSendRate',
-            ),
-            'wan_current_packets_received': (
-                'WANDevice',
-                'WANCommonInterfaceConfig',
-                'GetAddonInfos',
-                None,
-                'NewPacketReceiveRate',
-            ),
-            'wan_total_bytes_sent': (
-                'WANDevice',
-                'WANCommonInterfaceConfig',
-                'GetTotalBytesSent',
-                None,
-                'NewTotalBytesSent',
-            ),
-            'wan_total_bytes_received': (
-                'WANDevice',
-                'WANCommonInterfaceConfig',
-                'GetTotalBytesReceived',
-                None,
-                'NewTotalBytesReceived',
-            ),
-            'wan_current_bytes_sent': (
-                'WANDevice',
-                'WANCommonInterfaceConfig',
-                'GetAddonInfos',
-                None,
-                'NewByteSendRate',
-            ),
-            'wan_current_bytes_received': (
-                'WANDevice',
-                'WANCommonInterfaceConfig',
-                'GetAddonInfos',
-                None,
-                'NewByteReceiveRate',
-            ),
-            'wan_link': (
-                'WANDevice',
-                'WANCommonInterfaceConfig',
-                'GetCommonLinkProperties',
-                None,
-                'NewPhysicalLinkStatus',
-            ),
-            'wlanconfig': ('LANDevice', 'WLANConfiguration', 'GetInfo', 'NewWLAN', 'NewEnable'),
-            'wlanconfig_ssid': ('LANDevice', 'WLANConfiguration', 'GetInfo', 'NewWLAN', 'NewSSID'),
-            'wlan_guest_time_remaining': (
-                'LANDevice',
-                'WLANConfiguration',
-                'X_AVM_DE_GetWLANExtInfo',
-                'NewWLAN',
-                'NewX_AVM_DE_TimeRemain',
-            ),
-            'wlan_associates': (
-                'LANDevice',
-                'WLANConfiguration',
-                'GetTotalAssociations',
-                'NewWLAN',
-                'NewTotalAssociations',
-            ),
-            'wps_status': ('LANDevice', 'WLANConfiguration', 'X_AVM_DE_GetWPSInfo', 'NewWLAN', 'NewX_AVM_DE_WPSStatus'),
-            'wps_mode': ('LANDevice', 'WLANConfiguration', 'X_AVM_DE_GetWPSInfo', 'NewWLAN', 'NewX_AVM_DE_WPSMode'),
-            'wps_active': ('LANDevice', 'WLANConfiguration', 'X_AVM_DE_GetWPSInfo', 'NewWLAN', 'NewX_AVM_DE_WPSMode'),
-            'wlandevice_url': (
-                'LANDevice',
-                'WLANConfiguration',
-                'X_AVM_DE_GetWLANDeviceListPath',
-                'NewWLAN',
-                'NewX_AVM_DE_WLANDeviceListPath',
-            ),
-            'device_ip': ('LANDevice', 'Hosts', 'GetSpecificHostEntry', 'NewMACAddress', 'NewIPAddress'),
-            'device_connection_type': (
-                'LANDevice',
-                'Hosts',
-                'GetSpecificHostEntry',
-                'NewMACAddress',
-                'NewInterfaceType',
-            ),
-            'device_hostname': ('LANDevice', 'Hosts', 'GetSpecificHostEntry', 'NewMACAddress', 'NewHostName'),
-            'network_device': ('LANDevice', 'Hosts', 'GetSpecificHostEntry', 'NewMACAddress', 'NewActive'),
-            'connection_status': ('LANDevice', 'Hosts', 'GetSpecificHostEntry', 'NewMACAddress', 'NewActive'),
-            'is_host_active': ('LANDevice', 'Hosts', 'GetSpecificHostEntry', 'NewMACAddress', 'NewActive'),
-            'number_of_hosts': ('LANDevice', 'Hosts', 'GetHostNumberOfEntries', None, 'NewHostNumberOfEntries'),
-            'host_info': ('LANDevice', 'Hosts', 'GetGenericHostEntry', 'NewIndex', None),
-            'hosts_url': ('LANDevice', 'Hosts', 'X_AVM_DE_GetHostListPath', None, 'NewX_AVM_DE_HostListPath'),
-            'mesh_url': ('LANDevice', 'Hosts', 'X_AVM_DE_GetMeshListPath', None, 'NewX_AVM_DE_MeshListPath'),
-        }
-
-        link2 = {
-            'tam_total_message_number': ('get_tam_message_count', {'count_type': 'total'}),
-            'tam_new_message_number': ('get_tam_message_count', {'count_type': 'new'}),
-            'tam_old_message_number': ('get_tam_message_count', {'count_type': 'old'}),
-            'wlan_total_associates': ('wlan_devices_count', None),
-            'hosts_info': ('get_hosts_dict', None),
-            'hosts_count': ('get_hosts_count', None),
-            'mesh_topology': ('get_mesh_topology', None),
-            'device_vpn': ('get_host_vpn', None),
-        }
-
-        # turn data to True if string is as listed
-        str_to_bool = {
-            'wan_is_connected': 'Connected',
-            'wan_link': 'Up',
-            'wps_active': 'active',
-            'wlanconfig': '1',
-            'tam': '1',
-            'deflection_enable': '1',
-            'myfritz_status': '1',
-        }
-
-        # Update link dict depending on connection type
-        if self.default_connection_service == 'PPP':
-            link.update(link_ppp)
-        elif self.default_connection_service == 'IP':
-            link.update(link_ip)
-
         # define client
         client = 'client'
         if avm_data_type.startswith('wan_current') or avm_data_type == 'wan_ip_v6':
             client = 'client_igd'
 
         if vpn_identifier and avm_data_type == 'device_vpn':
-            return self.get_host_vpn(vpn_identifier=vpn_identifier)
+            return self.get_host_vpn(vpn_identifier=vpn_identifier, enforce_read=enforce_read)
         if avm_data_type == 'network_device' and vpn_identifier:
-            local_active = self.is_host_active(index) if index is not None else False
-            return bool(local_active or self.get_host_vpn(vpn_identifier=vpn_identifier))
+            local_active = self.is_host_active(index, enforce_read) if index is not None else False
+            return bool(local_active or self.get_host_vpn(vpn_identifier=vpn_identifier, enforce_read=enforce_read))
         if avm_data_type == 'device_connection_type' and vpn_identifier:
-            local_active = self.is_host_active(index) if index is not None else False
-            if not local_active and self.get_host_vpn(vpn_identifier=vpn_identifier):
+            local_active = self.is_host_active(index, enforce_read) if index is not None else False
+            if not local_active and self.get_host_vpn(vpn_identifier=vpn_identifier, enforce_read=enforce_read):
                 return 'VPN'
         if avm_data_type == 'device_connection_location':
-            local_active = self.is_host_active(index) if index is not None else False
-            remote_active = self.get_host_vpn(index=index, vpn_identifier=vpn_identifier)
+            local_active = self.is_host_active(index, enforce_read) if index is not None else False
+            remote_active = self.get_host_vpn(index=index, vpn_identifier=vpn_identifier, enforce_read=enforce_read)
             if local_active:
                 return 'local'
             if remote_active:
                 return 'remote'
             return 'offline'
 
+        if avm_data_type in COUNTERS_64BIT and self.client_igd is not None:
+            response = self._poll_data(
+                'client_igd', 'WANDevice', 'WANCommonInterfaceConfig', 'GetAddonInfos', enforce_read=enforce_read
+            )
+            # no response or an error code; the counter of 32 bit must not replace the one of 64 bit
+            if not isinstance(response, dict):
+                return response
+            if response.get(COUNTERS_64BIT[avm_data_type]) is not None:
+                return response[COUNTERS_64BIT[avm_data_type]]
+
         # check if avm_data_type is linked and gather data
-        if avm_data_type in link:
-            device, service, action, in_arg, out_arg = link[avm_data_type]
+        if avm_data_type in READ_ACTIONS:
+            device, service, action, in_arg, out_arg = READ_ACTIONS[avm_data_type]
+            if device == 'WANConnectionDevice':
+                if self.default_connection_service not in ('IP', 'PPP'):
+                    return
+                service = service.format(self.default_connection_service)
             if in_arg is not None and index is None:
                 self.logger.warning(
                     f"avm_data_type={avm_data_type} used but required index '{in_arg[3:]}' not given. Request will be aborted."
                 )
                 return
             data = self._poll_data(client, device, service, action, in_arg, out_arg, index, enforce_read)
-        elif avm_data_type in link2:
-            attr, arg = link2[avm_data_type]
-            if not arg and index is not None:
-                arg = {'index': index}
-                data = getattr(self, attr)(**arg)
-            elif arg and index is not None:
-                arg.update({'index': index})
-                data = getattr(self, attr)(**arg)
-            elif arg and index is None:
-                data = getattr(self, attr)(**arg)
-            else:
-                data = getattr(self, attr)()
+        elif avm_data_type in READ_METHODS:
+            method, args, cached = READ_METHODS[avm_data_type]
+            args = dict(args)
+            if cached:
+                args['enforce_read'] = enforce_read
+            if index is not None:
+                args['index'] = index
+            data = getattr(self, method)(**args)
         else:
             return
 
         # correct data / adapt type of data
-        if avm_data_type in str_to_bool:
-            data = data == str_to_bool[avm_data_type]
+        if avm_data_type in TRUE_RESPONSES:
+            # keep error codes and missing values, they must not be taken for False
+            if isinstance(data, str):
+                data = data == TRUE_RESPONSES[avm_data_type]
+        elif avm_data_type in TENTH_DEGREES:
+            # error codes are no strings
+            if isinstance(data, str):
+                data = int(data) / 10
         elif avm_data_type == 'aha_device':
             # keep error codes and missing values, they must not be taken for OFF
             data = {'ON': True, 'OFF': False}.get(data, data)
+        elif avm_data_type == 'host_info':
+            # same form as the result of get_host_details(); the response does not contain the requested address
+            if isinstance(data, dict):
+                data = self._convert_host_entry(data, index)
+        elif avm_data_type == 'deflections_details':
+            if isinstance(data, str):
+                data = deflection_list_to_dict(data)
 
         # return result
         return data
@@ -1720,39 +1442,23 @@ class FritzDevice:
         """
         # self.logger.warning(f"_get_update_data called with device={device}, service={service}, action={action}, in_argument={in_argument}, out_argument={out_argument}, in_argument_value={in_argument_value}, enforce_read={enforce_read}")
 
-        data_args = []
-        cache_dict_key = f'{device}_{service}_{action}_{in_argument}_{in_argument_value}'
-
-        # create data_string for polling data from tr064 client
-        if in_argument is None:
-            data_args = [('attr', client), ('attr', device), ('attr', service), ('attr', action), ('arg', None)]
-        elif in_argument_value is not None:
-            if service.lower().startswith('wlan'):
-                data_args = [
-                    ('attr', client),
-                    ('attr', device),
-                    ('attr', service),
-                    ('sub', in_argument_value),
-                    ('attr', action),
-                    ('arg', None),
-                ]
-            else:
-                data_args = [
-                    ('attr', client),
-                    ('attr', device),
-                    ('attr', service),
-                    ('attr', action),
-                    ('arg', {in_argument: in_argument_value}),
-                ]
-
-        if not data_args:
+        if in_argument is not None and in_argument_value is None:
             return
+
+        cache_dict_key = f'{device}_{service}_{action}_{in_argument}_{in_argument_value}'
 
         # poll data from tr064 client
         if cache_dict_key not in self._data_cache or enforce_read:
             try:
-                data = walk_nodes(self, data_args)
+                if in_argument is None:
+                    data = self._call_action(client, device, service, action)
+                elif service == 'WLANConfiguration':
+                    data = self._call_action(client, device, service, action, wlan_index=in_argument_value)
+                else:
+                    data = self._call_action(client, device, service, action, {in_argument: in_argument_value})
             except Exception as e:
+                if isinstance(e, (requests.exceptions.ConnectionError, requests.exceptions.Timeout)):
+                    self._reachable = False
                 self.logger.warning(f"Poll data from TR064 Client caused Error '{e}'")
                 return
             else:
@@ -1779,6 +1485,13 @@ class FritzDevice:
         else:
             return data
 
+    def _call_action(self, client: str, device: str, service: str, action: str, args=None, wlan_index=None):
+        """Call an action of the TR-064 client, e.g. self.client.LANDevice.Hosts.GetHostNumberOfEntries()"""
+        node = getattr(getattr(getattr(self, client), device), service)
+        if service == 'WLANConfiguration':
+            node = node[wlan_index]
+        return getattr(node, action)(**(args or {}))
+
     def _set_fritz_device(self, avm_data_type: str, args=None, wlan_index=None):
         """Set AVM Device based on avm_data_type and args"""
         if self.debug_log:
@@ -1786,57 +1499,29 @@ class FritzDevice:
                 f'_set_fritz_device called: avm_data_type={avm_data_type}, args={args}, wlan_index{wlan_index}'
             )
 
-        link = {
-            'set_call_origin': ('InternetGatewayDevice', 'X_VoIP', 'X_AVM_DE_DialSetConfig'),
-            'set_tam': ('InternetGatewayDevice', 'X_AVM_DE_TAM', 'SetEnable'),
-            'set_aha_device': ('InternetGatewayDevice', 'X_AVM_DE_Homeauto', 'SetSwitch'),
-            'set_deflection': ('InternetGatewayDevice', 'X_AVM_DE_OnTel', 'SetDeflectionEnable'),
-            'set_wlan': ('LANDevice', 'WLANConfiguration', 'SetEnable'),
-            'set_wps': ('LANDevice', 'WLANConfiguration', 'X_AVM_DE_SetWPSEnable'),
-            'reboot': ('InternetGatewayDevice', 'DeviceConfig', 'Reboot'),
-            'wol': ('LANDevice', 'Hosts', 'X_AVM_DE_GetAutoWakeOnLANByMACAddress'),
-            'reconnect_ppp': ('WANConnectionDevice', 'WANPPPConnection', 'ForceTermination'),
-            'reconnect_ipp': ('WANConnectionDevice', 'WANIPConnection', 'ForceTermination'),
-            'start_call': ('InternetGatewayDevice', 'X_VoIP', 'X_AVM_DE_DialNumber'),
-            'cancel_call': ('InternetGatewayDevice', 'X_VoIP', 'X_AVM_DE_DialHangup'),
-        }
-
-        if avm_data_type not in link:
+        if avm_data_type not in SET_ACTIONS:
             return
 
-        device, service, action = link[avm_data_type]
+        device, service, action = SET_ACTIONS[avm_data_type]
         if self.debug_log:
             self.logger.debug(f'avm_data_type={avm_data_type} -> {device}.{service}.{action}')
 
-        if service.lower().startswith('wlan'):
-            if wlan_index is None:
-                return
-            cmd_args = [
-                ('attr', 'client'),
-                ('attr', device),
-                ('attr', service),
-                ('sub', wlan_index),
-                ('attr', action),
-                ('arg', args),
-            ]
-        elif args is None:
-            cmd_args = [('attr', 'client'), ('attr', device), ('attr', service), ('attr', action), ('arg', None)]
-        else:
-            cmd_args = [('attr', 'client'), ('attr', device), ('attr', service), ('attr', action), ('arg', args)]
+        if service == 'WLANConfiguration' and wlan_index is None:
+            return
 
         try:
-            response = walk_nodes(self, cmd_args)
+            response = self._call_action('client', device, service, action, args, wlan_index)
         except Exception as e:
             self.logger.warning(f"Set FritzDevice with TR064 Client caused Error '{e}'")
             return
 
         if self.debug_log:
-            self.logger.debug(f'response={response} for cmd={cmd_args}.')
+            self.logger.debug(f'response={response} for {action}, args={args}.')
 
         # return response
         if isinstance(response, int) and 99 < response < 1000:
             self.logger.info(
-                f"Response was ErrorCode: {response} '{self.ERROR_CODES.get(response, None)}' for cmd={cmd_args}"
+                f"Response was ErrorCode: {response} '{self.ERROR_CODES.get(response, None)}' for {action}, args={args}"
             )
             return
         return response
@@ -1846,6 +1531,11 @@ class FritzDevice:
         Clears _data_cache dict and put needed content back
         """
         self._data_cache.clear()
+
+    def _get_list_url(self, avm_data_type: str, index: Union[int, None] = None) -> str:
+        """Read the url of a list; Return an empty string, if it is not available"""
+        url = self._poll_fritz_device(avm_data_type, index, enforce_read=True)
+        return url if isinstance(url, str) else ''
 
     def _request(self, url: str, timeout: int, verify: bool):
         """
@@ -1897,7 +1587,7 @@ class FritzDevice:
 
         :param mac_address: MAC address of the device to wake up
         """
-        # self.client.LANDevice.Hosts.X_AVM_DE_GetAutoWakeOnLANByMACAddress(NewMACAddress=mac_address)
+        # self.client.LANDevice.Hosts.X_AVM_DE_WakeOnLANByMACAddress(NewMACAddress=mac_address)
         args = {'NewMACAddress': mac_address}
         return self._set_fritz_device('wol', args)
 
@@ -1973,30 +1663,33 @@ class FritzDevice:
             phone_number = phone_number.strip('#')
 
         # phonebook_url = self.client.InternetGatewayDevice.X_AVM_DE_OnTel.GetPhonebook(NewPhonebookID=phonebook_id)['NewPhonebookURL']
-        phonebook_url = to_str(self._poll_fritz_device('phonebook_url', phonebook_id, enforce_read=True))
+        phonebook_url = self._get_list_url('phonebook_url', phonebook_id)
         if not phonebook_url:
             return phone_number
 
         phonebooks = request_response_to_xml(self._request(phonebook_url, self._timeout, self.verify))
-        if phonebooks:
-            for phonebook in phonebooks.iter('phonebook'):
-                for contact in phonebook.iter('contact'):
-                    for number in contact.findall('.//number'):
-                        if number.text:
-                            nr = number.text.strip()
-                            if phone_number in nr:
-                                return contact.find('.//realName').text
-        else:
-            self.logger.error('Phonebook not available on the FritzDevice')
+        # the complete number has priority; a number without area code is accepted, if it is not too short
+        searched_number = normalize_phone_number(phone_number)
+        partial_match = None
+        for contact in phonebooks.iter('contact'):
+            for number in contact.findall('.//number'):
+                contact_number = normalize_phone_number(number.text)
+                name = contact.findtext('.//realName')
+                if not searched_number or not contact_number or not name:
+                    continue
+                if is_same_phone_number(searched_number, contact_number):
+                    return name
+                if len(searched_number) >= 5 and contact_number.endswith(searched_number):
+                    partial_match = partial_match or name
 
-        return phone_number
+        return partial_match or phone_number
 
     def get_phone_numbers_by_name(self, name: str = '', phonebook_id: int = 0) -> dict:
         """Get phone number from phone book by contact"""
         result_numbers = {}
 
         # phonebook_url = self.client.InternetGatewayDevice.X_AVM_DE_OnTel.GetPhonebook(NewPhonebookID=phonebook_id)['NewPhonebookURL']
-        phonebook_url = to_str(self._poll_fritz_device('phonebook_url', phonebook_id, enforce_read=True))
+        phonebook_url = self._get_list_url('phonebook_url', phonebook_id)
         if not phonebook_url:
             return {}
 
@@ -2019,15 +1712,9 @@ class FritzDevice:
             self.logger.error('Phonebook not available on the FritzDevice')
             return {}
 
-    def get_calllist_from_cache(self) -> list:
-        """returns the cached calllist when all items are initialized. The filter set by plugin.yaml is applied."""
-        if not self._calllist_cache:
-            self._calllist_cache = self.get_calllist(self._call_monitor_incoming_filter)
-        return self._calllist_cache
-
     def get_calllist(self, filter_incoming: str = '') -> list:
         """request calllist from AVM Device"""
-        calllist_url = to_str(self._poll_fritz_device('calllist_url', enforce_read=True))
+        calllist_url = self._get_list_url('calllist_url')
 
         if not calllist_url:
             return []
@@ -2040,10 +1727,9 @@ class FritzDevice:
                 result_entry = {}
                 progress = True
                 if len(filter_incoming) > 0:
-                    call_type_element = calllist_entry.find('Type')
-                    call_type = call_type_element.text
-                    if call_type == '1' or call_type == '2':
-                        called_number = calllist_entry.find('CalledNumber').text
+                    call_type = calllist_entry.findtext('Type')
+                    if call_type in ('1', '2', '9', '10'):  # incoming
+                        called_number = calllist_entry.findtext('CalledNumber') or ''
                         if filter_incoming not in called_number:
                             progress = False
 
@@ -2079,30 +1765,24 @@ class FritzDevice:
     # ----------------------------------
     # logs methods
     # ----------------------------------
-    # TODO: rewrite to -> list[str]?
-    # --> das ist Bestandscode und diente zur Anzeige von "Fließtext" in der Visu
-    def get_device_log_from_tr064(self):
+    def get_device_log_from_tr064(self) -> list[str]:
         """
         uses: https://avm.de/fileadmin/user_upload/Global/Service/Schnittstellen/deviceinfoSCPD.pdf
 
-        Gets the Device Log via TR-064
-        :return: Array of Device Log Entries (Strings)
+        Gets the Device Log via TR-064; the item with avm_data_type 'device_log' contains it as continuous text
+        :return: List of Device Log Entries, empty if the log is not available
         """
         # device_log = self.client.InternetGatewayDevice.DeviceInfo.GetDeviceLog()['NewDeviceLog']
         device_log = self._poll_fritz_device('device_log', enforce_read=True)
-
-        if device_log is None:
-            return ''
-        if isinstance(device_log, str):
-            return device_log.split('\n')
-        else:
-            return device_log
+        if not isinstance(device_log, str):
+            return []
+        return [entry for entry in device_log.splitlines() if entry.strip()]
 
     def get_device_log_from_tr064_separated(self):
 
         data = self.get_device_log_from_tr064()
 
-        if data and isinstance(data, list):
+        if data:
             # cut data if needed
             if self.log_entry_count:
                 data = data[: self.log_entry_count]
@@ -2154,6 +1834,7 @@ class FritzDevice:
                 if data is not None:
                     item(data, self._plugin_instance.get_fullname())
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_wlan(self, wlan_index: int):
         """
         Get WLAN ON/OFF State
@@ -2163,12 +1844,12 @@ class FritzDevice:
         if self.debug_log:
             self.logger.debug(f'get_wlan called: wlan_index={wlan_index}')
 
-        return self._poll_fritz_device('wlanconfig', wlan_index, enforce_read=True)
+        return self._get_state('wlanconfig', wlan_index)
 
     def get_wlan_devices(self, wlan_index: int = 0):
         """Get all WLAN Devices connected to AVM-Device"""
         # wlandevice_url = self.client.LANDevice.WLANConfiguration[wlan_index].X_AVM_DE_GetWLANDeviceListPath()['NewX_AVM_DE_WLANDeviceListPath']
-        wlandevice_url = self._poll_fritz_device('wlandevice_url', wlan_index, enforce_read=True)
+        wlandevice_url = self._get_list_url('wlandevice_url', wlan_index)
 
         if not wlandevice_url:
             return
@@ -2193,6 +1874,7 @@ class FritzDevice:
         args = {'NewX_AVM_DE_WPSEnable': int(wps_enable)}
         return self._set_fritz_device('set_wps', args, wlan_index)
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_wps(self, wlan_index: int):
         """
         Get WPS state
@@ -2219,6 +1901,7 @@ class FritzDevice:
         args = {'NewIndex': tam_index, 'NewEnable': int(new_enable)}
         return self._set_fritz_device('set_tam', args)
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_tam(self, tam_index: int = 0):
         """
         Get TAM
@@ -2226,7 +1909,7 @@ class FritzDevice:
         uses: https://avm.de/fileadmin/user_upload/Global/Service/Schnittstellen/x_tam.pdf
         """
         # return self.client.InternetGatewayDevice.X_AVM_DE_TAM.GetInfo(NewIndex=tam_index)['NewEnable']
-        return self._poll_fritz_device('tam', tam_index, enforce_read=True)
+        return self._get_state('tam', tam_index)
 
     def get_tam_list(self, tam_index: int = 0):
         """
@@ -2235,14 +1918,14 @@ class FritzDevice:
         uses: https://avm.de/fileadmin/user_upload/Global/Service/Schnittstellen/x_tam.pdf
         """
         # tamlist_url = self.client.InternetGatewayDevice.X_AVM_DE_TAM.GetMessageList(NewIndex=tam_index)['NewURL']
-        tamlist_url = to_str(self._poll_fritz_device('tamlist_url', tam_index, enforce_read=True))
+        tamlist_url = self._get_list_url('tamlist_url', tam_index)
 
         if tamlist_url:
             return request_response_to_xml(self._request(tamlist_url, self._timeout, self.verify))
 
-    def get_tam_message_count(self, index: int = 0, count_type: str = ''):
+    def get_tam_message_count(self, index: int = 0, count_type: str = '', enforce_read: bool = True):
         """Return count to tam messages"""
-        tam_list = self.get_tam_list(index)
+        tam_list = self._read_list(f'tam_{index}', lambda: self.get_tam_list(index), enforce_read)
         total_count = 0
         new_count = 0
 
@@ -2297,7 +1980,7 @@ class FritzDevice:
     def get_deflection(self, deflection_id: int = 0):
         """Get Deflection state of deflection_id"""
         # return self.client.InternetGatewayDevice.X_AVM_DE_OnTel.GetDeflection(NewDeflectionId=deflection_id)['NewEnable']
-        return self._poll_fritz_device('deflection_enable', deflection_id, enforce_read=True)
+        return self._get_state('deflection_enable', deflection_id)
 
     def get_number_of_deflections(self):
         """Get number of deflections"""
@@ -2305,14 +1988,14 @@ class FritzDevice:
         return self._poll_fritz_device('number_of_deflections', enforce_read=True)
 
     def get_deflections(self):
-        """Get deflections as dict"""
+        """Get deflections as dict by their id"""
         # return self.client.InternetGatewayDevice.X_AVM_DE_OnTel.GetDeflections()['NewDeflectionList']
         return self._poll_fritz_device('deflections_details', enforce_read=True)
 
     # ----------------------------------
     # Host
     # ----------------------------------
-    def is_host_active(self, mac_address: str) -> bool:
+    def is_host_active(self, mac_address: str, enforce_read: bool = True) -> bool:
         """
         Checks if a MAC address is active on the FritzDevice, e.g. the status can be used for simple presence detection
 
@@ -2323,7 +2006,7 @@ class FritzDevice:
         :return: True or False, depending if the host is active on the FritzDevice
         """
         # is_active = self.client.LANDevice.Hosts.GetSpecificHostEntry(NewMACAddress=mac_address)['NewActive']
-        return bool(to_int(self._poll_fritz_device('is_host_active', mac_address, enforce_read=True)))
+        return to_int(self._poll_fritz_device('is_host_active', mac_address, enforce_read)) == 1
 
     def get_hosts(self, only_active: bool = False) -> list:
         """
@@ -2338,7 +2021,7 @@ class FritzDevice:
         number_of_hosts = to_int(self._poll_fritz_device('number_of_hosts', enforce_read=True))
 
         hosts = []
-        for i in range(1, number_of_hosts):
+        for i in range(number_of_hosts):
             host = self.get_host_details(i)
             if not host:
                 continue
@@ -2356,7 +2039,7 @@ class FritzDevice:
         :return: Dict host data: name, interface_type, ip_address, address_source, mac_address, is_active, lease_time_remaining
         """
         # host_info = self.client.LANDevice.Hosts.GetGenericHostEntry(NewIndex=index)
-        host_info = self._poll_fritz_device('host_info', index, enforce_read=True)
+        host_info = self._poll_fritz_device('host_by_index', index, enforce_read=True)
 
         if host_info is None:
             return
@@ -2366,28 +2049,48 @@ class FritzDevice:
             )
             return
         elif isinstance(host_info, dict) and len(host_info) == 7:
-            host = {
-                'name': host_info.get('NewHostName'),
-                'interface_type': host_info.get('NewInterfaceType'),
-                'ip_address': host_info.get('NewIPAddress'),
-                'address_source': host_info.get('NewAddressSource'),
-                'mac_address': host_info.get('NewMACAddress'),
-                'is_active': bool(to_int(host_info.get('NewActive'))),
-                'lease_time_remaining': to_int(host_info.get('NewLeaseTimeRemaining')),
-            }
-            return host
+            return self._convert_host_entry(host_info, host_info.get('NewMACAddress'))
 
-    def get_hosts_dict(self, only_active: bool = False) -> Union[dict, None]:
+    @staticmethod
+    def _convert_host_entry(entry: dict, mac_address: str) -> dict:
+        """Return the response of a host entry as dict of host details"""
+        return {
+            'name': entry.get('NewHostName'),
+            'interface_type': entry.get('NewInterfaceType'),
+            'ip_address': entry.get('NewIPAddress'),
+            'address_source': entry.get('NewAddressSource'),
+            'mac_address': mac_address,
+            'is_active': bool(to_int(entry.get('NewActive'))),
+            'lease_time_remaining': to_int(entry.get('NewLeaseTimeRemaining')),
+        }
+
+    def get_hosts_dict(self, only_active: bool = False, enforce_read: bool = True) -> Union[dict, None]:
         """Get all Hosts connected to AVM device as dict
 
         Uses: http://avm.de/fileadmin/user_upload/Global/Service/Schnittstellen/hostsSCPD.pdf
 
         :param only_active: bool, if only active hosts shall be returned
+        :param enforce_read: read the list from the device, otherwise the list read in this update cycle is used, if available
         :return: dict host dicts
         """
+        hosts = self._read_list('hosts', self._read_hosts, enforce_read)
+        if hosts is None or not only_active:
+            return hosts
+        return {index: host for index, host in hosts.items() if host['Active']}
 
+    def _read_list(self, name: str, read, enforce_read: bool):
+        """Read a list from the device or use the one, which has already been read in this update cycle"""
+        data = None if enforce_read else self._data_cache.get(name)
+        if data is None:
+            data = read()
+            if not enforce_read and data is not None:
+                self._data_cache[name] = data
+        return data
+
+    def _read_hosts(self) -> Union[dict, None]:
+        """Read the list of all hosts from the device"""
         # hosts_url = self.client.LANDevice.Hosts.X_AVM_DE_GetHostListPath()['NewX_AVM_DE_HostListPath']
-        hosts_url = self._poll_fritz_device('hosts_url', enforce_read=True)
+        hosts_url = self._get_list_url('hosts_url')
 
         if not hosts_url:
             return
@@ -2419,19 +2122,23 @@ class FritzDevice:
 
                 host_dict[key] = value
 
-            if index and (not only_active or host_dict['Active']):
+            if index:
                 hosts_dict[index] = host_dict
 
         return hosts_dict
 
     def get_host_vpn(
-        self, index: str | None = None, mac_address: str | None = None, vpn_identifier: str | None = None
+        self,
+        index: str | None = None,
+        mac_address: str | None = None,
+        vpn_identifier: str | None = None,
+        enforce_read: bool = True,
     ) -> bool:
         """Returns whether a host identified by name or MAC is active via VPN."""
         if not self.is_fritzbox():
             return False
 
-        hosts = self.get_hosts_dict()
+        hosts = self.get_hosts_dict(enforce_read=enforce_read)
         if not hosts:
             return False
 
@@ -2485,7 +2192,7 @@ class FritzDevice:
         if identifier_list is None:
             identifier_list = []
         elif isinstance(identifier_list, str):
-            identifier_list = list(identifier_list)
+            identifier_list = [identifier_list]
 
         # get host dict to evaluate result from
         hosts_dict = self.get_hosts_dict()
@@ -2520,7 +2227,7 @@ class FritzDevice:
                 hosts_ids.append(host_ids)
         return hosts_ids
 
-    def get_hosts_count(self, only_active: bool = False) -> int:
+    def get_hosts_count(self, only_active: bool = False, enforce_read: bool = True) -> int:
         """Returns count of hosts
 
         :param only_active: bool, if only number of active hosts shall be returned
@@ -2528,7 +2235,7 @@ class FritzDevice:
         """
 
         try:
-            hosts = self.get_hosts_dict(only_active)
+            hosts = self.get_hosts_dict(only_active, enforce_read)
             return len(hosts) if hosts is not None else 0
         except TypeError:
             return 0
@@ -2536,7 +2243,7 @@ class FritzDevice:
     def get_mesh_topology(self) -> Union[dict, None]:
         """Get mesh topology information as dict"""
         # mesh_url = self.client.LANDevice.Hosts.X_AVM_DE_GetMeshListPath()['NewX_AVM_DE_MeshListPath']
-        mesh_url = self._poll_fritz_device('mesh_url', enforce_read=True)
+        mesh_url = self._get_list_url('mesh_url')
 
         if not mesh_url:
             return
@@ -2553,13 +2260,156 @@ class FritzDevice:
             return mesh
 
 
+class FritzBoxConnector:
+    """
+    Login to the AVM device and management of the Session ID
+
+    Provides the HTTP session and the Session ID (SID) for all interfaces, which need a login via login_sid.lua.
+    """
+
+    LOGIN_ROUTE = '/login_sid.lua?version=2'
+    INVALID_SID = '0000000000000000'
+    TIMEOUT = 10
+
+    def __init__(self, host: str, ssl: bool, verify: bool, user: str, password: str, logger):
+        """
+        Init the Class FritzBoxConnector; no request is sent before calling login
+
+        :param host: hostname or ip address with or without protocol prefix
+        :param ssl: use https, if host has no protocol prefix
+        :param verify: verify certificate
+        :param user: username
+        :param password: password
+        :param logger: logger to be used
+        """
+        self.logger = logger
+        self.prefixed_host = self._get_prefixed_host(host, ssl)
+        self.verify = verify
+        self.user = user
+        self.password = password
+        self.session = requests.Session()
+        self.sid: Union[str, None] = None
+        self._login_lock = threading.Lock()
+
+    def login(self) -> str:
+        """
+        Login and get a new Session ID
+
+        Raises FritzAuthorizationError if the device refuses the login.
+        Raises FritzHttpTimeoutError or FritzHttpInterfaceError if the device is not reachable or the response is invalid.
+
+        :return: Session ID
+        """
+        with self._login_lock:
+            return self._login()
+
+    def renew_sid(self, expired_sid: Union[str, None]) -> str:
+        """
+        Get a new Session ID, if this has not already been done by another thread
+
+        :param expired_sid: Session ID, which was not accepted by the device
+        :return: Session ID
+        """
+        with self._login_lock:
+            if self.sid and self.sid != expired_sid:
+                return self.sid
+            return self._login()
+
+    def logout(self) -> None:
+        """Logout and invalidate the Session ID."""
+        with self._login_lock:
+            if not self.sid:
+                return
+            sid, self.sid = self.sid, None
+            response = self._get({'logout': '1', 'sid': sid})
+
+        if response.status_code == 200:
+            self.logger.info('Logout successful')
+        else:
+            self.logger.info(f'Logout NOT successful, status code {response.status_code}')
+
+    def close(self) -> None:
+        """Close the HTTP session."""
+        self.session.close()
+
+    def _login(self) -> str:
+        """Login without lock"""
+        self.logger.debug('Login called')
+        self.sid = None
+
+        sid, challenge, blocktime = self._login_request()
+
+        # device returns a valid Session ID, if no login is needed
+        if sid == self.INVALID_SID:
+            if not challenge:
+                raise FritzAuthorizationError('Login response did not contain a challenge.')
+
+            if blocktime > 0:
+                self.logger.info(f'Login is blocked by the device. Waiting for {blocktime} seconds...')
+                time.sleep(blocktime)
+
+            sid, _, _ = self._login_request({'username': self.user, 'response': self._get_response(challenge)})
+
+            if sid == self.INVALID_SID:
+                raise FritzAuthorizationError(f"Login failed for user '{self.user}'")
+
+        self.sid = sid
+        return sid
+
+    def _login_request(self, params: Union[dict, None] = None) -> Tuple[str, Union[str, None], int]:
+        """Send a login request and return Session ID, challenge and block time in seconds"""
+        response = self._get(params)
+        try:
+            dom = ElementTree.fromstring(response.text)
+        except ElementTree.ParseError as e:
+            raise FritzHttpInterfaceError(f'Login response is invalid, status code {response.status_code}: {e}')
+
+        sid = dom.findtext('SID')
+        if not sid:
+            raise FritzHttpInterfaceError('Login response did not contain a Session ID.')
+        return sid, dom.findtext('Challenge'), to_int(dom.findtext('BlockTime'))
+
+    def _get(self, params: Union[dict, None] = None):
+        """Send a request to the login route; errors do not contain the url, as it holds login data"""
+        url = f'{self.prefixed_host}{self.LOGIN_ROUTE}'
+        try:
+            return self.session.get(url, params=params, verify=self.verify, timeout=self.TIMEOUT)
+        except requests.exceptions.Timeout:
+            raise FritzHttpTimeoutError('Login request timed out.') from None
+        except requests.exceptions.RequestException as e:
+            raise FritzHttpInterfaceError(f'Login request failed: {type(e).__name__}') from None
+
+    def _get_response(self, challenge: str) -> str:
+        """Return the response to the challenge of the device"""
+        if challenge.startswith('2$'):
+            self.logger.debug('Login: PBKDF2 supported')
+            _, iterations_1, salt_1, iterations_2, salt_2 = challenge.split('$')
+            static_hash = hashlib.pbkdf2_hmac(
+                'sha256', self.password.encode(), bytes.fromhex(salt_1), int(iterations_1)
+            )
+            dynamic_hash = hashlib.pbkdf2_hmac('sha256', static_hash, bytes.fromhex(salt_2), int(iterations_2))
+            return f'{salt_2}${dynamic_hash.hex()}'
+
+        self.logger.debug('Login: Falling back to MD5')
+        md5_sum = hashlib.md5(f'{challenge}-{self.password}'.encode('utf_16_le'))
+        return f'{challenge}-{md5_sum.hexdigest()}'
+
+    @staticmethod
+    def _get_prefixed_host(host: str, ssl: bool) -> str:
+        """Add the protocol prefix to the host, if it has none"""
+        host = host.strip().rstrip('/')
+        if host.startswith(('https://', 'http://')):
+            return host
+        # unencrypted only, if the user sets the plugin parameter ssl to False
+        return f'https://{host}' if ssl else f'http://{host}'  # NOSONAR (S5332)
+
+
 class FritzHome:
     """
     Fritzhome object to communicate with the device via AHA-HTTP Interface.
     """
 
     # Definition of AHA Routes
-    LOGIN_ROUTE = '/login_sid.lua?version=2'
     LOG_ROUTE = '/query.lua?mq_log=logger:status/log'
     LOG_SEPARATE_ROUTE = '/query.lua?mq_log=logger:status/log_separate'
     HOMEAUTO_ROUTE = '/webservices/homeautoswitch.lua'
@@ -2573,24 +2423,54 @@ class FritzHome:
     COLOR_TEMP_RANGE = {'min': 2700, 'max': 6500}
     HKR_TEMP_RANGE = {'min': 8, 'max': 28, 'discrete': {0: 253, 100: 254}}
 
-    def __init__(self, host, ssl, verify, user, password, log_entry_count, plugin_instance):
+    # Element, scale and grid in seconds (None: first statistic of the element) of the statistics by avm_data_type
+    STATISTICS = {
+        'statistics_temp': ('temperature', 10, None),  # raw value in 0.1°C
+        'statistics_hum': ('humidity', 1, None),  # raw value in percent
+        'statistics_voltage': ('voltage', 1000, None),  # raw value in 0.001V
+        'statistics_power': ('power', 100, None),  # raw value in 0.01W
+        'statistics_energy': ('energy', 1, None),  # raw value in 1Wh, monthly values
+        'statistics_energy_daily': ('energy', 1, 86400),  # raw value in 1Wh, daily values
+    }
+
+    # Grid in seconds used by the box for monthly statistics, regardless of the length of the months
+    STATISTICS_MONTHLY_GRID = 2678400
+
+    # commands of the AHA-HTTP Interface to move a blind are the keys
+    BLIND_ACTIONS = {'open': 'moveUp', 'close': 'moveDown', 'stop': 'stop'}
+
+    # avm_data_types, which can be written, but not be read by the AHA-HTTP Interface
+    AHA_NOT_READABLE = ('blind_action',)
+
+    # state of the triggers of the AHA-HTTP Interface by ain
+    _trigger_states: Dict[str, bool] = {}
+
+    # Use of the AHA-HTTP Interface and state of the REST API, see FritzHomeRest
+    aha_enabled = True
+    rest_enabled = False
+    rest_active = False
+    rest_error = None
+    last_rest_request = None
+    # templates, scenarios and triggers of the REST API by UID
+    rest_templates: Dict[str, dict] = {}
+    rest_triggers: Dict[str, dict] = {}
+
+    def __init__(self, connector: 'FritzBoxConnector', log_entry_count: int, plugin_instance):
         """
         Init the Class FritzHome
+
+        :param connector: logged in connector, which provides HTTP session and Session ID
+        :param log_entry_count: number of device log entries to be returned
+        :param plugin_instance: instance of the plugin
         """
         self._plugin_instance = plugin_instance
         self.logger = self._plugin_instance.logger
         self.debug_log = self._plugin_instance.debug_log
         self.logger.debug('Init Fritzhome')
-        self.ssl = ssl
-        self.prefixed_host = self._get_prefixed_host(host)
-        self.verify = verify
-        self.user = user
-        self.password = password
+        self.connector = connector
 
-        self._sid = None
         self._devices: Dict[str, FritzHome.FritzhomeDevice] = {}
         self._templates: Dict[str, FritzHome.FritzhomeTemplate] = {}
-        self._session = requests.Session()
         self._timeout = 10
         self.last_request = None
         self.log_entry_count = log_entry_count
@@ -2599,85 +2479,103 @@ class FritzHome:
         self.device_statistics_min_grid = 0
         self.initial_read_done = False
 
-        # Login to test, if login is possible and get first sid
-        self.login()
-
     # item-related methods
 
     def cyclic_item_update(self, read_all: bool = False):
         """Update aha item values using information"""
 
+        if not self._plugin_instance.alive:
+            return
+
         start_time = int(time.time())
+
+        # do not request the device, if there is nothing to be updated
+        items = [item for item in self.item_list() if self._is_due(item, start_time, read_all)]
+        if not items:
+            self.logger.debug('No smarthome item is due.')
+            self.initial_read_done = True
+            return
 
         # first update aha device data
         if not self.update_devices():
-            self.logger.warning('Update of AHA-Devices not successful. No update of item values possible.')
+            self.logger.warning('Update of smarthome devices not successful. No update of item values possible.')
             return
 
         update_time = int(time.time())
         self.logger.debug(f'Update of AHA-Device data took {update_time - start_time}s')
-        item_count = 0
 
-        # add device statistics to devices if activated and due
-        if (
-            self.use_device_statistics
-            and (self.last_device_statistics_update + self.device_statistics_min_grid) <= update_time
-        ):
-            self.last_device_statistics_update = update_time
-            self.add_device_statistics_to_devices()
+        self._update_statistics(items, update_time)
 
-        # iterate over items and get data
-        for item in self.item_list():
-            # get item config
+        # iterate over due items and get data
+        for item in items:
+            if not self._plugin_instance.alive:
+                return
+
             item_config = self._plugin_instance.get_item_config(item)
             avm_data_type = item_config['avm_data_type']
             ain = item_config['index']
-            cycle = item_config['avm_data_cycle']
-            next_time = item_config['next_update']
 
-            # Just read items with cycle == 0 at init
-            if cycle == 0 and self.initial_read_done and not read_all:
-                self.logger.debug(f'Item={item.property.path} just read at init. No further update.')
-                continue
+            # set next due date, even if there is no value; otherwise the device would be requested in each run
+            item_config['next_update'] = start_time + item_config['avm_data_cycle']
 
-            # check if item is already due
-            if next_time > update_time:
-                # self.logger.debug(f"Item={item.property.path} is not due, yet.")
-                continue
-
-            self.logger.debug(
-                f'Item={item.property.path} with avm_data_type={avm_data_type} and ain={ain} will be updated'
-            )
-
-            # Attributes that are write-only commands with no corresponding read commands are excluded from status updates via update black list:
-            update_black_list = ALL_ATTRIBUTES_WRITEONLY
-            if avm_data_type in update_black_list:
-                self.logger.info(f"avm_data_type '{avm_data_type}' is in update blacklist. Item will not be updated")
-                continue
-
-            # Remove "set_" prefix to set corresponding r/o or r/w item to returned value:
-            if avm_data_type.startswith('set_'):
-                avm_data_type = avm_data_type[len('set_') :]
-
-            # get value
-            item_count += 1
-            value = getattr(self.get_devices_as_dict().get(ain), avm_data_type, None)
+            value = self._get_item_value(ain, avm_data_type)
             if value is None:
                 self.logger.debug(
                     f'Value for attribute={avm_data_type} at device with AIN={ain} to set Item={item.property.path} is not available/None.'
                 )
                 continue
 
-            # set item
             item(value, self._plugin_instance.get_fullname())
-
-            # set next due date
-            item_config['next_update'] = update_time + cycle
 
         # set initial_read_done to True
         self.initial_read_done = True
 
-        self.logger.debug(f'Update of {item_count} AHA-Items took {int(time.time()) - update_time}s')
+        self.logger.debug(f'Update of {len(items)} AHA-Items took {int(time.time()) - update_time}s')
+
+    def _update_statistics(self, items: list, current_time: int):
+        """
+        Add the statistics to the devices, if activated and due
+
+        :param items: items to be updated
+        :param current_time: timestamp of the update
+        """
+        if (
+            self.use_device_statistics
+            and (self.last_device_statistics_update + self.device_statistics_min_grid) <= current_time
+        ):
+            self.last_device_statistics_update = current_time
+            self.add_device_statistics_to_devices()
+
+    def _is_due(self, item, current_time: int, read_all: bool) -> bool:
+        """Check, if the item has to be updated"""
+        item_config = self._plugin_instance.get_item_config(item)
+        # write only items have no value to be read
+        if item_config['avm_data_type'] in ALL_ATTRIBUTES_WRITEONLY:
+            return False
+        if item_config['avm_data_type'] in self.AHA_NOT_READABLE and not self.rest_enabled:
+            return False
+        if read_all:
+            return True
+        # items with cycle == 0 are just read at init
+        if item_config['avm_data_cycle'] == 0 and self.initial_read_done:
+            return False
+        return item_config['next_update'] <= current_time
+
+    def _get_item_value(self, ain: str, avm_data_type: str):
+        """Return the last value read from the device or None, if it is not available"""
+        if avm_data_type in self.AHA_NOT_READABLE:
+            return None
+        if avm_data_type == 'trigger_enabled':
+            return self._trigger_states.get(ain)
+
+        devices = self.get_devices_as_dict()
+        if avm_data_type == 'last_button_time':
+            # a button of a device has an own ain
+            for device in devices.values():
+                button = device.buttons.get(ain)
+                if button is not None:
+                    return button.last_pressed
+        return getattr(devices.get(ain), avm_data_type, None)
 
     def update_items_of_ain(self, ain):
         """Update all items connected to an ain"""
@@ -2710,7 +2608,7 @@ class FritzHome:
                 avm_data_type = avm_data_type[len('set_') :]
 
             # get value
-            value = getattr(self.get_devices_as_dict().get(ain), avm_data_type, None)
+            value = self._get_item_value(ain, avm_data_type)
             if value is None:
                 self.logger.debug(
                     f'Value for attribute={avm_data_type} at device with AIN={ain} to set Item={item.property.path} is not available/None.'
@@ -2719,6 +2617,35 @@ class FritzHome:
 
             # set item
             item(value, self._plugin_instance.get_fullname())
+
+    def _get_commands(self, value) -> dict:
+        """
+        Return set method, its parameters and get method (None, if there is no value to be read) by avm_data_type
+
+        :param value: value to be set
+        """
+
+        # define set method per avm_data_type // all avm_data_types of SMARTHOME_WO_ATTRIBUTES + SMARTHOME_RW_ATTRIBUTES must be defined here
+        return {
+            'window_open': (self.set_window_open, {'seconds': value}, self.get_window_open),
+            'target_temperature': (self.set_target_temperature, {'temperature': value}, self.get_target_temperature),
+            'hkr_boost': (self.set_boost, {'seconds': value}, self.get_boost),
+            'simpleonoff': (self.set_state, {'state': value}, self.get_state),
+            'level': (self.set_level, {'level': value}, self.get_level),
+            'levelpercentage': (self.set_level_percentage, {'level': value}, self.get_level_percentage),
+            'switch_state': (self.set_switch_state, {'state': value}, self.get_switch_state),
+            'switch_toggle': (self.set_switch_state_toggle, {}, self.get_switch_state),
+            'colortemperature': (self.set_color_temp, {'temperature': value}, self.get_color_temp),
+            'hue': (self.set_hue, {'hue': value}, self.get_hue),
+            'saturation': (self.set_saturation, {'saturation': value}, self.get_saturation),
+            'unmapped_hue': (self.set_unmapped_hue, {'hue': value}, self.get_unmapped_hue),
+            'unmapped_saturation': (self.set_unmapped_saturation, {'saturation': value}, self.get_unmapped_saturation),
+            'color': (self.set_color, {'hs': value, 'duration': 1, 'mapped': False}, self.get_color),
+            'hsv': (self.set_hsv, {'hsv': value, 'duration': 1, 'mapped': False}, self.get_hsv),
+            'blind_action': (self.set_blind_action, {'action': value}, None),
+            'template_apply': (self.apply_template, {'apply': value}, None),
+            'trigger_enabled': (self.set_trigger_enabled, {'enabled': value}, self.get_trigger_enabled),
+        }
 
     def handle_updated_item(self, item, avm_data_type: str, readafterwrite: int):
         """
@@ -2729,31 +2656,12 @@ class FritzHome:
             f'handle_updated_item: item={item.property.path}, {avm_data_type=}, value={item()}, {readafterwrite=}'
         )
 
-        # define set method per avm_data_type // all avm_data_types of AHA_WO_ATTRIBUTES + AHA_RW_ATTRIBUTES must be defined here
-        _dispatcher = {
-            'window_open': (self.set_window_open, {'seconds': item()}, self.get_window_open),
-            'target_temperature': (self.set_target_temperature, {'temperature': item()}, self.get_target_temperature),
-            'hkr_boost': (self.set_boost, {'seconds': item()}, self.get_boost),
-            'simpleonoff': (self.set_state, {'state': item()}, self.get_state),
-            'level': (self.set_level, {'level': item()}, self.get_level),
-            'levelpercentage': (self.set_level_percentage, {'level': item()}, self.get_level_percentage),
-            'switch_state': (self.set_switch_state, {'state': item()}, self.get_switch_state),
-            'switch_toggle': (self.set_switch_state_toggle, {}, self.get_switch_state),
-            'colortemperature': (self.set_color_temp, {'temperature': item()}, self.get_color_temp),
-            'hue': (self.set_hue, {'hue': item()}, self.get_hue),
-            'saturation': (self.set_saturation, {'saturation': item()}, self.get_saturation),
-            'unmapped_hue': (self.set_unmapped_hue, {'hue': item()}, self.get_unmapped_hue),
-            'unmapped_saturation': (self.set_unmapped_saturation, {'saturation': item()}, self.get_unmapped_saturation),
-            'color': (self.set_color, {'hs': item(), 'duration': 1, 'mapped': False}, self.get_color),
-            'hsv': (self.set_hsv, {'hsv': item(), 'duration': 1, 'mapped': False}, self.get_hsv),
-        }
-
-        # Remove "set_" prefix of AHA_WO_ATTRIBUTES Items:
+        # Remove "set_" prefix of SMARTHOME_WO_ATTRIBUTES Items:
         if avm_data_type.startswith('set_'):
             avm_data_type = avm_data_type[len('set_') :]
 
-        setter, setter_params, getter = _dispatcher[avm_data_type]
         to_be_set_value = item()
+        setter, setter_params, getter = self._get_commands(to_be_set_value)[avm_data_type]
 
         # get AIN
         ain = self._plugin_instance.get_item_config(item)['index']
@@ -2773,13 +2681,17 @@ class FritzHome:
         self.update_items_of_ain(ain)
 
         # handle readafterwrite
-        if readafterwrite:
+        if readafterwrite and getter:
             self._plugin_instance.schedule_read_after_write(
                 item, avm_data_type, readafterwrite, to_be_set_value, lambda: getter(ain)
             )
 
     def item_list(self):
-        return self._plugin_instance.get_aha_items()
+        return self._plugin_instance.get_smarthome_items()
+
+    def get_item_source(self, item) -> str:
+        """Return the interface, which delivers the value of the item"""
+        return 'AHA'
 
     # request-related methods
 
@@ -2796,51 +2708,43 @@ class FritzHome:
         :return:             tuple with content_type, response (as text or json depending on content_type)
         """
 
-        if params is None:
-            params = {}
+        def send(sid):
+            # do not add the Session ID to params, as these are logged
+            return self.connector.session.get(
+                url=url, params={**(params or {}), 'sid': sid}, verify=self.connector.verify, timeout=self._timeout
+            )
 
-        def get_sid():
-            """
-            Generator to provide the sid two times in case the first try failed.
-            This can happen on an invalid or expired sid. In this case the sid is regenerated for the second try.
-            """
-            yield self._sid
-            self.login()
-            yield self._sid
+        try:
+            sid = self.connector.sid
+            try:
+                response = send(sid)
+            except requests.exceptions.Timeout:
+                raise
+            except requests.exceptions.ConnectionError:
+                # the device may have closed the connection of the session
+                response = send(sid)
+            if response.status_code == 403:
+                # the Session ID is invalid or expired
+                response = send(self.connector.renew_sid(sid))
+        except requests.exceptions.Timeout:
+            if self._timeout < 31:
+                self._timeout += 5
+                msg = f'HTTP request timed out. Timeout extended by 5s to {self._timeout}'
+            else:
+                msg = 'HTTP request timed out.'
+            self.logger.info(msg)
+            raise FritzHttpTimeoutError(msg) from None
+        except requests.exceptions.RequestException as e:
+            # the text of the error contains the url including the Session ID
+            raise FritzHttpInterfaceError(f'HTTP request failed: {type(e).__name__}') from None
 
-        response = None
-        request_error = None
-        for sid in get_sid():
-            params['sid'] = sid
-            response = None
-
-            with self._session as session:
-                try:
-                    response = session.get(url=url, params=params, verify=self.verify, timeout=self._timeout)
-                except requests.exceptions.Timeout:
-                    if self._timeout < 31:
-                        self._timeout += 5
-                        msg = f'HTTP request timed out. Timeout extended by 5s to {self._timeout}'
-                    else:
-                        msg = 'HTTP request timed out.'
-                    self.logger.info(msg)
-                    raise FritzHttpTimeoutError(msg)
-                except requests.exceptions.RequestException as e:
-                    request_error = e
-                    self.logger.warning(f'Exception occurred in session get: {e}')
-                    continue
-                else:
-                    if response.status_code == 200:
-                        content_type = response.headers.get('content-type')
-                        if not content_type:
-                            raise FritzHttpInterfaceError('HTTP response has no content-type header.')
-                        if 'json' in content_type:
-                            return content_type, response.json()
-                        return content_type, response.text
-
-        if response is None:
-            msg = f'HTTP request failed after SID retry: {request_error!r}'
-            raise FritzHttpInterfaceError(msg)
+        if response.status_code == 200:
+            content_type = response.headers.get('content-type')
+            if not content_type:
+                raise FritzHttpInterfaceError('HTTP response has no content-type header.')
+            if 'json' in content_type:
+                return content_type, response.json()
+            return content_type, response.text
 
         if response.status_code == 403:
             msg = f"{response.status_code!r} Forbidden: 'Session-ID ungültig oder Benutzer nicht autorisiert'"
@@ -2873,7 +2777,7 @@ class FritzHome:
         :return: returns transformed result if request was successful else None
 
         """
-        url = f'{self.prefixed_host}{self.HOMEAUTO_ROUTE}'
+        url = f'{self.connector.prefixed_host}{self.HOMEAUTO_ROUTE}'
 
         params = {'switchcmd': cmd, 'ain': ain}
         if param:
@@ -2885,8 +2789,8 @@ class FritzHome:
             self.logger.warning(f"Error '{e}' occurred during requesting AHA Interface")
             return None
 
-        content_type, charset = [item.strip() for item in header.split(';')]
-        # encoding = charset.split("=")[-1].strip()
+        # the header may contain further parameters like charset
+        content_type = header.split(';')[0].strip().lower()
 
         if content_type == 'text/xml':
             self.last_request = content
@@ -2905,122 +2809,6 @@ class FritzHome:
                 return to_float(content)
             else:
                 return content
-
-    def login(self) -> None:
-        """Login and get a valid session ID."""
-
-        def login_request(username=None):
-            """Send a login request with parameters."""
-
-            url = f'{self.prefixed_host}{self.LOGIN_ROUTE}'
-
-            params = {}
-            if username:
-                params['username'] = username
-            if challenge_hash:
-                params['response'] = challenge_hash
-
-            with self._session.get(url, params=params, verify=self.verify) as response:
-                dom = ElementTree.fromstring(response.text)
-
-            return dom.findtext('SID'), dom.findtext('Challenge'), to_int(dom.findtext('BlockTime'))
-
-        def get_pbkdf2_hash(challenge: str):
-            """Returns the vendor-recommended pbkdf2 challenge hash."""
-            _, iterations_1, salt_1, iterations_2, salt_2 = challenge.split('$')
-            static_hash = hashlib.pbkdf2_hmac(
-                'sha256', self.password.encode(), bytes.fromhex(salt_1), int(iterations_1)
-            )
-            dynamic_hash = hashlib.pbkdf2_hmac('sha256', static_hash, bytes.fromhex(salt_2), int(iterations_2))
-            return f'{salt_2}${dynamic_hash.hex()}'
-
-        def get_md5_hash(challenge: str) -> str:
-            """Returns the legathy md5 challenge hash."""
-            md5_sum = hashlib.md5(f'{challenge}-{self.password}'.encode('utf_16_le'))
-            return f'{challenge}-{md5_sum.hexdigest()}'
-
-        self.logger.debug('AHA login called')
-
-        challenge_hash = None
-        sid, challenge, blocktime = login_request()
-
-        if blocktime > 0:
-            self.logger.debug(f'Waiting for {blocktime} seconds...')
-            time.sleep(blocktime)
-
-        if sid == '0000000000000000':
-            if not challenge:
-                raise FritzAuthorizationError('AHA login response did not contain a challenge.')
-
-            if challenge.startswith('2$'):
-                self.logger.debug('AHA Login: PBKDF2 supported')
-                challenge_hash = get_pbkdf2_hash(challenge)
-            else:
-                self.logger.debug('AHA Login: Falling back to MD5')
-                challenge_hash = get_md5_hash(challenge)
-
-            sid2, challenge, blocktime = login_request(username=self.user)
-
-            if sid2 == '0000000000000000':
-                self.logger.warning(f"Login failed for user '{self.user}'")
-                raise FritzAuthorizationError(f"Error 'AHA Login failed for user '{self.user}''")
-
-            self._sid = sid2
-
-    def logout(self) -> None:
-        """Logout."""
-
-        self.logger.debug('AHA logout called')
-
-        url = f'{self.prefixed_host}{self.LOGIN_ROUTE}'
-        params = {'logout': '1', 'sid': self._sid}
-
-        with self._session.get(url, params=params, verify=self.verify, timeout=self._timeout) as response:
-            if response.status_code == 200:
-                self.logger.info('AHA logout successful')
-            else:
-                self.logger.info('AHA logout NOT successful')
-
-        self._sid = None
-
-    def close(self) -> None:
-        """Close the HTTP session."""
-        self._session.close()
-
-    def check_sid(self) -> bool:
-        """
-        Check if known Session ID is still valid
-        """
-        self.logger.debug('check_sid called')
-
-        url = f'{self.prefixed_host}{self.LOGIN_ROUTE}'
-        params = {'sid': self._sid}
-
-        with self._session.get(url, params=params, verify=self.verify) as response:
-            sid = ElementTree.fromstring(response.text).findtext('SID')
-
-        if sid == '0000000000000000':
-            self.logger.warning('Session ID is invalid. Try to generate new one.')
-            return False
-        else:
-            self.logger.info('Session ID is still valid.')
-            return True
-
-    def _get_prefixed_host(self, host):
-        """
-        Choose the correct protocol prefix for the host.
-
-        Supports three input formats:
-        - https://<host>(requests use strict certificate validation by default)
-        - http://<host> (unencrypted)
-        - <host> (unencrypted)
-        """
-        if not host.startswith('https://') and not host.startswith('http://'):
-            if self.ssl:
-                host = f'https://{host}'
-            else:
-                host = f'http://{host}'
-        return host
 
     # device-related methods
 
@@ -3043,25 +2831,41 @@ class FritzHome:
                 self.logger.info(f"Adding new Device '{element.attrib['identifier']}'")
                 device = FritzHome.FritzhomeDevice(self, node=element)
                 self._devices[device.ain] = device
+        self._update_trigger_states()
         return True
 
-    def _get_listinfo_elements(self, entity_type):
+    def _update_trigger_states(self):
+        """Read the state of the triggers, if there are items using it"""
+        used = any(
+            self._plugin_instance.get_item_config(item)['avm_data_type'] == 'trigger_enabled'
+            for item in self.item_list()
+        )
+        elements = self._get_listinfo_elements('trigger') if used else None
+        self._trigger_states = {
+            element.attrib.get('identifier'): bool(to_int(element.attrib.get('active'))) for element in elements or []
+        }
+
+    def _get_listinfo_elements(self, entity_type, tags: Union[tuple, None] = None):
         """
         Get the DOM elements for the entity list.
+
+        :param entity_type: type of the list to be requested
+        :param tags: tags of the elements to be returned, if they differ from the entity type
         """
         result = self.aha_request(f'get{entity_type}listinfos')
         if isinstance(result, ElementTree.Element):
-            return result.findall(entity_type)
+            return [element for element in result if element.tag in (tags or (entity_type,))]
         if result:
             self.logger.error(f'Unexpected list response type: {type(result).__name__}.')
         return None
 
     def get_device_elements(self):
         """
-        Get the DOM elements for the device list.
+        Get the DOM elements of all devices and groups.
         """
-        return self._get_listinfo_elements('device')
+        return self._get_listinfo_elements('device', ('device', 'group'))
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_device_element(self, ain: str):
         """
         Get the DOM element for the specified device.
@@ -3097,12 +2901,14 @@ class FritzHome:
         """
         return self.get_devices_as_dict().get(ain)
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_device_present(self, ain: str):
         """
         Get the device presence.
         """
         return self.aha_request('getswitchpresent', ain=ain, result_type='bool')
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_device_name(self, ain: str):
         """
         Get the device name.
@@ -3122,81 +2928,61 @@ class FritzHome:
             self.logger.error(f'Unexpected statistics response type: {type(statistics).__name__}.')
         return None
 
-    @overload
-    def get_device_statistics_serie(
-        self, ain: str, func: Literal['temperature', 'humidity', 'voltage', 'power', 'energy']
-    ) -> Union[list, None]: ...
-
-    @overload
-    def get_device_statistics_serie(
-        self, ain: str, func: Literal['powermeter']
-    ) -> Union[Tuple[Union[list, None], Union[list, None], Union[list, None]], None]: ...
-
-    @overload
-    def get_device_statistics_serie(
-        self, ain: str, func: Union[str, None] = None
-    ) -> Union[list, Tuple[Union[list, None], Union[list, None], Union[list, None]], None]: ...
-
-    def get_device_statistics_serie(self, ain: str, func: Union[str, None] = None):
+    def get_device_statistics_series(self, ain: str) -> Union[Dict[str, list], None]:
         """
-        Get device statistics of device as list of lists for smartvisu like [[timestamp1, value1], [timestamp2, value2], ...]
+        Get device statistics of device by avm_data_type
+
+        Each serie is a list of lists for smartvisu like [[timestamp1, value1], [timestamp2, value2], ...]
+        in ascending order of the timestamps
         """
 
         dom = self.get_device_statistics(ain)
         if dom is None:
             return None
 
-        def get_series(dom: ElementTree.Element, _func: str):
-            element = dom.find(_func)
-            if element is not None:
-                stats = element.find('stats')
-                if stats is not None:
-                    series = []
-                    count = to_int(stats.attrib.get('count'))
-                    grid = to_int(stats.attrib.get('grid'))
-                    if self.device_statistics_min_grid == 0 or grid < self.device_statistics_min_grid:
-                        self.device_statistics_min_grid = grid
-                    datatime = to_int(stats.attrib.get('datatime'))
-                    raw_values_text = stats.text
-                    if not raw_values_text:
-                        return None
-                    raw_values = raw_values_text.split(',')
-                    raw_values = list(map(to_int, raw_values))
-                    values = [val / scales[_func] for val in raw_values]
-                    for value in values:
-                        count -= 1
-                        series.append([datatime - count * grid, value])
-                    return series
+        series = {}
+        for avm_data_type, (name, scale, stats_grid) in self.STATISTICS.items():
+            stats = dom.find(f'{name}/stats' + (f"[@grid='{stats_grid}']" if stats_grid else ''))
+            if stats is None or not stats.text:
+                continue
 
-        scales = {
-            'temperature': 10,  # Die Genauigkeit/Einheit der <temperature>-Werte ist 0,1°C.
-            'voltage': 1000,  # Die Genauigkeit/Einheit der <voltage>-Werte ist 0,001V.
-            'power': 100,  # Die Genauigkeit/Einheit der <power>-Werte ist 0,01W.
-            'energy': 1,  # Die Genauigkeit/Einheit der <energy>-Werte ist 1 Wh.
-            'humidity': 1,  # Die Genauigkeit/Einheit der <humidity>-Werte ist Prozent.
-        }
+            grid = to_int(stats.attrib.get('grid'))
+            datatime = to_int(stats.attrib.get('datatime'))
+            if self.device_statistics_min_grid == 0 or grid < self.device_statistics_min_grid:
+                self.device_statistics_min_grid = grid
 
-        if func in ['temperature', 'humidity', 'voltage', 'power', 'energy']:
-            return get_series(dom, func)
+            # unknown values are represented by '-'
+            values = [None if value.strip() == '-' else to_int(value) for value in stats.text.split(',')]
+            series[avm_data_type] = self._create_serie(datatime, grid, values, scale)
+        return series
 
-        elif func == 'powermeter':
-            stats_voltage = get_series(dom, 'voltage')
-            stats_power = get_series(dom, 'power')
-            stats_energy = get_series(dom, 'energy')
-            return stats_voltage, stats_power, stats_energy
+    def _create_serie(self, newest_time: int, grid: int, values: list, scale: int) -> list:
+        """
+        Return a serie for smartvisu in ascending order of the timestamps
+
+        :param newest_time: timestamp of the newest value
+        :param grid: seconds between two values
+        :param values: numbers with the newest one first, None for unknown values
+        :param scale: divisor to get the unit of the serie
+        """
+        monthly = grid == self.STATISTICS_MONTHLY_GRID
+        serie = [
+            [subtract_months(newest_time, index) if monthly else newest_time - index * grid, value / scale]
+            for index, value in enumerate(values)
+            if value is not None
+        ]
+        return serie[::-1]
 
     def add_device_statistics_to_devices(self):
-        """Add device statistics to self._devices"""
+        """Add device statistics to the devices, which are used by items for statistics"""
+
+        item_configs = [self._plugin_instance.get_item_config(item) for item in self.item_list()]
+        ains = {config['index'] for config in item_configs if config['avm_data_type'] in AHA_STATS_ATTRIBUTES}
 
         for device in self.get_devices():
-            if device.has_temperature_sensor:
-                device.statistics_temp = self.get_device_statistics_serie(ain=device.ain, func='temperature')
-            elif device.has_humidity_sensor:
-                device.statistics_hum = self.get_device_statistics_serie(ain=device.ain, func='humidity')
-            elif device.has_powermeter:
-                statistics = self.get_device_statistics_serie(ain=device.ain, func='powermeter')
-                if statistics is not None:
-                    device.statistics_voltage, device.statistics_power, device.statistics_energy = statistics
+            if device.ain in ains:
+                for avm_data_type, serie in (self.get_device_statistics_series(device.ain) or {}).items():
+                    setattr(device, avm_data_type, serie)
 
     # switch-related commands
 
@@ -3233,6 +3019,7 @@ class FritzHome:
         else:
             return self.set_switch_state_off(ain)
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_switch_power(self, ain: str):
         """
         Get the switch power consumption in W.
@@ -3242,6 +3029,7 @@ class FritzHome:
         if isinstance(value, int):
             return value / 1000  # value in 0.001W
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_switch_energy(self, ain: str):
         """
         Get the switch energy in Wh.
@@ -3250,6 +3038,7 @@ class FritzHome:
 
     # thermostat-related methods
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_temperature(self, ain: str):
         """
         Get the device temperature sensor value.
@@ -3261,16 +3050,16 @@ class FritzHome:
         if isinstance(value, int):
             return value / 10
 
-    def _get_temperature(self, ain: str, cmd: str):
+    def _get_temperature(self, ain: str, cmd: str) -> Union[float, None]:
         """
-        Get temperature raw value
+        Get temperature or None, if it is not available
 
         Temperatur-Wert in 0,5 °C:
             Wertebereich: 16 – 56 mit 8 bis 28°C, 16 <= 8°C, 17 = 8,5°C...... 56 >= 28°C
             254 = ON , 253 = OFF
         """
         plain = self.aha_request(cmd=cmd, ain=ain, result_type='int')
-        return (plain - 16) / 2 + 8
+        return None if plain is None else (plain - 16) / 2 + 8
 
     def get_target_temperature(self, ain):
         """
@@ -3284,30 +3073,37 @@ class FritzHome:
         """
         temp = int(16 + ((float(temperature) - 8) * 2))
 
-        if temp < min(range(16, 56)):
+        # 253 is the value for off, which is read as 126.5
+        if temp < 16:
             temp = 253
-        elif (temp > max(range(16, 56))) and (temp != 253):
+        elif temp > 56 and temp != 253:
             temp = 254
 
         self.aha_request('sethkrtsoll', ain=ain, param={'param': temp})
+
+    @staticmethod
+    def _get_endtimestamp(seconds: Union[bool, int]) -> Union[int, None]:
+        """
+        Return the timestamp for the end of a timer, 0 to stop it or None for an invalid value
+
+        :param seconds: duration in seconds; True is equal to 12 hours
+        """
+        if seconds is True:
+            seconds = 43200
+        elif not isinstance(seconds, int):
+            return None
+        return int(time.time() + seconds) if seconds > 0 else 0
 
     def set_window_open(self, ain, seconds):
         """
         Set windows open.
         """
-        endtimestamp = -1
-        if isinstance(seconds, bool):
-            endtimestamp = 0
-            if seconds:
-                endtimestamp = int(time.time() + 43200)
-        elif isinstance(seconds, int):
-            endtimestamp = 0
-            if seconds > 0:
-                endtimestamp = int(time.time() + seconds)
-        if endtimestamp >= 0:
-            return self.aha_request(
-                'sethkrwindowopen', ain=ain, param={'endtimestamp': endtimestamp}, result_type='int'
-            )
+        endtimestamp = self._get_endtimestamp(seconds)
+        if endtimestamp is not None:
+            return self._send_window_open(ain, endtimestamp)
+
+    def _send_window_open(self, ain: str, endtimestamp: int):
+        return self.aha_request('sethkrwindowopen', ain=ain, param={'endtimestamp': endtimestamp}, result_type='int')
 
     @NoAttributeError
     def get_window_open(self, ain: str):
@@ -3320,17 +3116,12 @@ class FritzHome:
         """
         Set the thermostate to boost.
         """
-        endtimestamp = -1
-        if isinstance(seconds, bool):
-            endtimestamp = 0
-            if seconds:
-                endtimestamp = int(time.time() + 43200)
-        elif isinstance(seconds, int):
-            endtimestamp = 0
-            if seconds > 0:
-                endtimestamp = int(time.time() + seconds)
-        if endtimestamp >= 0:
-            return self.aha_request(cmd='sethkrboost', ain=ain, param={'endtimestamp': endtimestamp}, result_type='int')
+        endtimestamp = self._get_endtimestamp(seconds)
+        if endtimestamp is not None:
+            return self._send_boost(ain, endtimestamp)
+
+    def _send_boost(self, ain: str, endtimestamp: int):
+        return self.aha_request('sethkrboost', ain=ain, param={'endtimestamp': endtimestamp}, result_type='int')
 
     @NoKeyOrAttributeError
     def get_boost(self, ain: str):
@@ -3339,12 +3130,14 @@ class FritzHome:
         """
         return self.get_devices_as_dict()[ain].hkr_boost
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_comfort_temperature(self, ain: str):
         """
         Get the thermostate comfort temperature.
         """
         return self._get_temperature(ain, 'gethkrkomfort')
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_eco_temperature(self, ain: str):
         """
         Get the thermostate eco temperature.
@@ -3365,6 +3158,7 @@ class FritzHome:
         """
         return self.aha_request('setsimpleonoff', ain=ain, param={'onoff': 1}, result_type='bool')
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def set_state_toggle(self, ain: str):
         """
         Toggle the switch/actuator/lightbulb state.
@@ -3440,23 +3234,41 @@ class FritzHome:
         """
         return self.get_devices_as_dict()[ain].levelpercentage
 
-    def _set_blind_state(self, ain: str, state: str) -> None:
-        self.aha_request('setblind', ain=ain, param={'target': state})
+    def _set_blind_state(self, ain: str, state: str) -> bool:
+        return self.aha_request('setblind', ain=ain, param={'target': state}) is not None
 
+    def set_blind_action(self, ain: str, action: str) -> bool:
+        """
+        Open, close or stop the blind
+
+        :param ain: ain of the blind
+        :param action: open, close or stop
+        :return: True, if the device accepted the command
+        """
+        action = str(action).strip().lower()
+        if action not in self.BLIND_ACTIONS:
+            self.logger.warning(f'set_blind_action: {action!r} is not valid, use one of {list(self.BLIND_ACTIONS)}')
+            return False
+        return self._set_blind_state(ain, action)
+
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def set_blind_open(self, ain: str) -> None:
         """Open the blind."""
         self._set_blind_state(ain, 'open')
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def set_blind_close(self, ain: str) -> None:
         """Close the blind."""
         self._set_blind_state(ain, 'close')
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def set_blind_stop(self, ain: str) -> None:
         """Stop the blind."""
         self._set_blind_state(ain, 'stop')
 
     # Color-related methods
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def _get_colordefaults(self, ain: str):
         """
         Get colour defaults
@@ -3479,11 +3291,12 @@ class FritzHome:
             self.logger.error(f'set_hue: hue value must be between 0 and 359. hue set to {hue}')
 
         saturation = getattr(self.get_devices_as_dict()[ain], 'saturation', None)
-        if saturation:
+        if saturation is not None:
             self.logger.debug(f'set_hue: {hue=}, {saturation=}')
             self.set_color(ain, hs=[int(hue), saturation], duration=duration, mapped=False)
             return True
 
+        self.logger.warning(f"set_hue: current saturation of '{ain}' is not available, hue can not be set")
         return False
 
     @NoKeyOrAttributeError
@@ -3506,11 +3319,12 @@ class FritzHome:
             )
 
         hue = getattr(self.get_devices_as_dict()[ain], 'hue', None)
-        if hue:
+        if hue is not None:
             self.logger.debug(f'success: set_saturation: {saturation=}, hue {hue=}')
             self.set_color(ain, hs=[hue, int(saturation)], duration=duration, mapped=False)
             return True
 
+        self.logger.warning(f"set_saturation: current hue of '{ain}' is not available, saturation can not be set")
         return False
 
     @NoKeyOrAttributeError
@@ -3518,7 +3332,6 @@ class FritzHome:
         """
         get unmapped hue value represented in hsv domain as integer value in range 0-359
         """
-        self.logger.debug('get_unmapped_hue called.')
         return self.get_devices_as_dict()[ain].unmapped_hue
 
     def set_unmapped_hue(self, ain: str, hue: int, duration: int = 1) -> bool:
@@ -3532,17 +3345,18 @@ class FritzHome:
             self.logger.error(f'set_unmapped_hue: hue value must be between 0 and 359. hue set to {hue}')
 
         saturation = getattr(self.get_devices_as_dict()[ain], 'unmapped_saturation', None)
-        if not saturation:
+        if saturation is None:
             self.logger.info(
                 "set_unmapped_hue: unable to get value for 'unmapped_saturation', try to use value for 'saturation'"
             )
             saturation = getattr(self.get_devices_as_dict()[ain], 'saturation', None)
 
-        if saturation:
+        if saturation is not None:
             self.logger.debug(f'set_unmapped_hue: hue {hue}, saturation {saturation}')
             self.set_color(ain, hs=[int(hue), saturation], duration=duration, mapped=False)
             return True
 
+        self.logger.warning(f"set_unmapped_hue: current saturation of '{ain}' is not available, hue can not be set")
         return False
 
     @NoKeyOrAttributeError
@@ -3550,7 +3364,6 @@ class FritzHome:
         """
         get saturation as integer value between 0-255.
         """
-        self.logger.warning('Debug: get_unmapped_saturation called.')
         return self.get_devices_as_dict()[ain].unmapped_saturation
 
     def set_unmapped_saturation(self, ain: str, saturation: int, duration: int = 1) -> bool:
@@ -3567,19 +3380,23 @@ class FritzHome:
             )
 
         hue = getattr(self.get_devices_as_dict()[ain], 'unmapped_hue', None)
-        if not hue:
+        if hue is None:
             self.logger.info(
                 "set_unmapped_saturation: unable to get value for 'unmapped_hue', try to use value for 'hue'"
             )
             hue = getattr(self.get_devices_as_dict()[ain], 'hue', None)
 
-        if hue:
+        if hue is not None:
             self.logger.debug(f'success: set_unmapped_saturation: {saturation=}, {hue=}')
             self.set_color(ain, hs=[hue, int(saturation)], duration=duration, mapped=False)
             return True
 
+        self.logger.warning(
+            f"set_unmapped_saturation: current hue of '{ain}' is not available, saturation can not be set"
+        )
         return False
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_colors(self, ain: str) -> dict:
         """
         Get colors (HSV-space) supported by this lightbulb.
@@ -3629,20 +3446,20 @@ class FritzHome:
 
         self.logger.debug(f'set_color called with mapped={mapped} and hs: {hue}, {saturation}')
 
-        param = {'hue': hue, 'saturation': saturation, 'duration': duration}
-
         # special mode for white color (hue=0, saturation=0):
         if (hue == 0) and (saturation == 0):
             self.logger.debug('set_color, warm white color selected')
             return self.set_color_temp(ain, temperature=self.COLOR_TEMP_RANGE['min'], duration=1)
 
-        if mapped:
-            result = self.aha_request('setcolor', ain=ain, param=param, result_type='int')
-        else:
-            result = self.aha_request('setunmappedcolor', ain=ain, param=param, result_type='int')
+        result = self._send_color(ain, hue, saturation, duration, mapped)
 
         self.logger.debug(f'set_color in mapped={mapped} with result={result}')
         return result
+
+    def _send_color(self, ain: str, hue: int, saturation: int, duration: int, mapped: bool):
+        param = {'hue': hue, 'saturation': saturation, 'duration': duration}
+        cmd = 'setcolor' if mapped else 'setunmappedcolor'
+        return self.aha_request(cmd, ain=ain, param=param, result_type='int')
 
     @NoKeyOrAttributeError
     def get_color(self, ain: str) -> list:
@@ -3685,6 +3502,7 @@ class FritzHome:
         self.logger.debug(f"set_hsv: in mapped '{mapped}': result_hs={result_hs}, result_l={result_l}")
         return bool(result_hs) and bool(result_l)
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def set_color_discrete(self, ain: str, hue: int, duration: int = 0):
         """
         Set Led color to the closest discrete hue value. Currently, only those are supported for FritzDect500 RGB LED bulbs
@@ -3731,6 +3549,7 @@ class FritzHome:
 
         return self.aha_request('setcolor', ain=ain, param=param, result_type='int')
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_color_temps(self, ain: str):
         """
         Get temperatures supported by this lightbulb.
@@ -3761,12 +3580,15 @@ class FritzHome:
                 f'set_color_temp: temperature value must be between {self.COLOR_TEMP_RANGE["min"]} and {self.COLOR_TEMP_RANGE["max"]}; temperature will be set to {temperature}'
             )
 
-        param = {'temperature': int(temperature), 'duration': int(duration) * 10}
+        return self._send_color_temp(ain, int(temperature), int(duration) * 10)
 
+    def _send_color_temp(self, ain: str, temperature: int, duration: int):
+        param = {'temperature': temperature, 'duration': duration}
         return self.aha_request('setcolortemperature', ain=ain, param=param, result_type='int')
 
     # Template-related methods
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def update_templates(self):
         """
         Update templates
@@ -3792,18 +3614,21 @@ class FritzHome:
             pass
         return True
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_template_elements(self):
         """
         Get the DOM elements for the template list.
         """
         return self._get_listinfo_elements('template')
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_templates(self):
         """
         Get the list of all known templates.
         """
         return list(self.get_templates_as_dict().values())
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def get_templates_as_dict(self):
         """
         Get the list of all known templates.
@@ -3812,6 +3637,7 @@ class FritzHome:
             self.update_templates()
         return self._templates
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     @NoAttributeError
     def get_template_by_ain(self, ain: str):
         """
@@ -3819,11 +3645,56 @@ class FritzHome:
         """
         return self.get_templates_as_dict()[ain]
 
-    def apply_template(self, ain: str):
+    def apply_template(self, ain: str, apply: bool = True) -> bool:
         """
-        Applies a template.
+        Apply a template or scenario
+
+        :param ain: identifier of the template or scenario
+        :param apply: nothing is sent, if False
+        :return: True, if the device accepted the command
         """
-        return self.aha_request('applytemplate', ain=ain)
+        if not apply:
+            return False
+        return self.aha_request('applytemplate', ain=ain) is not None
+
+    # Trigger-related methods
+
+    def get_templates_and_triggers(self) -> Tuple[Dict[str, dict], Dict[str, dict]]:
+        """
+        Return the templates including scenarios and the triggers known by the device
+
+        :return: templates and triggers, both as dict of their properties by ain
+        """
+        templates = {}
+        for element in self._get_listinfo_elements('template') or []:
+            template = {'name': element.findtext('name')}
+            if element.find('applymask/sub_templates') is not None:
+                template['scenario'] = True
+            templates[element.attrib.get('identifier')] = template
+
+        triggers = {
+            element.attrib.get('identifier'): {
+                'name': element.findtext('name'),
+                'enabled': bool(to_int(element.attrib.get('active'))),
+            }
+            for element in self._get_listinfo_elements('trigger') or []
+        }
+        return templates, triggers
+
+    def set_trigger_enabled(self, ain: str, enabled: bool) -> bool:
+        """
+        Activate or deactivate a trigger
+
+        :param ain: identifier of the trigger
+        :param enabled: state to be set
+        :return: True, if the device accepted the command
+        """
+        return self.aha_request('settriggeractive', ain=ain, param={'active': int(bool(enabled))}) is not None
+
+    def get_trigger_enabled(self, ain: str) -> Union[bool, None]:
+        """Return the state of the trigger or None, if it is not available"""
+        self.update_devices()
+        return self._trigger_states.get(ain)
 
     # Log-related methods
 
@@ -3834,7 +3705,7 @@ class FritzHome:
         :return: Array of Device Log Entries (text, type, category, timestamp, date, time) if response, else None
         """
 
-        url = f'{self.prefixed_host}{self.LOG_ROUTE}'
+        url = f'{self.connector.prefixed_host}{self.LOG_ROUTE}'
 
         # get data
         try:
@@ -3869,7 +3740,7 @@ class FritzHome:
         :return: list of device logs list (datetime, log, type, category) if response, else None
         """
 
-        url = f'{self.prefixed_host}{self.LOG_SEPARATE_ROUTE}'
+        url = f'{self.connector.prefixed_host}{self.LOG_SEPARATE_ROUTE}'
 
         # get data
         try:
@@ -3930,7 +3801,8 @@ class FritzHome:
             self.logger = logging.getLogger(__name__)
 
             self.ain = ''
-            self._functionsbitmask = None
+            self.name = ''
+            self._functionsbitmask = 0
             self.device_functions = []
 
             if fritz is None:
@@ -3988,6 +3860,7 @@ class FritzHome:
             if self._has_feature(FritzHome.FritzhomeDeviceFeatures.HUM_SENSOR):
                 self.device_functions.append('humidity_sensor')
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     class FritzhomeTemplate(FritzhomeEntityBase):
         """The Fritzhome Template class."""
 
@@ -4057,17 +3930,13 @@ class FritzHome:
             self.connected = get_node_value_as_int_as_bool(node, 'present')
             self.tx_busy = get_node_value_as_int_as_bool(node, 'txbusy')
 
-            try:
-                self.battery_low = get_node_value_as_int_as_bool(node, 'batterylow')
-            except AttributeError:
-                pass
-
-            try:
-                self.battery_level = get_node_value_as_int(node, 'battery')
-            except AttributeError:
-                pass
+            # not contained for devices without battery
+            battery_low = get_optional_node_value_as_int(node, 'batterylow')
+            self.battery_low = None if battery_low is None else bool(battery_low)
+            self.battery_level = get_optional_node_value_as_int(node, 'battery')
 
         # General
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def get_present(self):
             """Check if the device is present."""
             return self._fritz.get_device_present(self.ain)
@@ -4076,7 +3945,7 @@ class FritzHome:
         """The Fritzhome Device class."""
 
         alert_state = None
-        last_alert_chgtimestamp = None
+        last_alert_time = None
 
         def _update_from_node(self, node):
             super()._update_from_node(node)
@@ -4094,13 +3963,15 @@ class FritzHome:
             alarm_element = node.find('alert')
             if alarm_element is not None:
                 self.alert_state = get_node_value_as_int_as_bool(alarm_element, 'state')
-                self.last_alert_chgtimestamp = get_node_value_as_int(alarm_element, 'lastalertchgtimestamp')
+                self.last_alert_time = get_optional_node_value_as_int(alarm_element, 'lastalertchgtimestamp')
 
     class FritzhomeDeviceButton(FritzhomeDeviceBase):
         """The Fritzhome Device class."""
 
         battery_low = None
         battery_level = None
+        last_button_time = None
+        buttons: dict = {}
 
         def _update_from_node(self, node):
             super()._update_from_node(node)
@@ -4117,20 +3988,15 @@ class FritzHome:
         def _update_button_from_node(self, node):
             self.buttons = {}
 
-            for element in node.findall('button'):
+            for index, element in enumerate(node.findall('button')):
                 button = FritzHome.FritzhomeButton(element)
-                self.buttons[button.button_identifier] = button
+                self.buttons[button.button_identifier or str(index)] = button
 
-            try:
-                self.battery_low = get_node_value_as_int_as_bool(node, 'batterylow')
-            except AttributeError:
-                pass
+            # the last press of any button of the device
+            times = [button.last_pressed for button in self.buttons.values() if button.last_pressed is not None]
+            self.last_button_time = max(times, default=None)
 
-            try:
-                self.battery_level = get_node_value_as_int(node, 'battery')
-            except AttributeError:
-                pass
-
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def get_button_by_ain(self, ain):
             return self.buttons[ain]
 
@@ -4154,11 +4020,11 @@ class FritzHome:
 
         def _update_from_node(self, node):
 
-            self.button_identifier = node.attrib['identifier']
-            self.button_id = node.attrib['id']
+            self.button_identifier = node.attrib.get('identifier')
+            self.button_id = node.attrib.get('id')
 
             self.button_name = get_node_value(node, 'name')
-            self.last_pressed = get_node_value(node, 'lastpressedtimestamp')
+            self.last_pressed = get_optional_node_value_as_int(node, 'lastpressedtimestamp')
 
         @staticmethod
         def get_node_value(elem, node):
@@ -4172,6 +4038,7 @@ class FritzHome:
             if not self.connected:
                 return
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def has_light(self):
             """Check if the device has LightBulb function."""
             return self._has_feature(FritzHome.FritzhomeDeviceFeatures.LIGHT)
@@ -4202,17 +4069,19 @@ class FritzHome:
             if powermeter_element is not None:
                 self.power = get_node_value_as_float_1000(powermeter_element, 'power')  # raw value in 0.001W
                 self.voltage = get_node_value_as_float_1000(powermeter_element, 'voltage')  # raw value in 0.001V
-                self.energy = get_node_value_as_int(powermeter_element, 'energy')  # raw value in 1Wh
+                self.energy = get_optional_node_value_as_int(powermeter_element, 'energy')  # raw value in 1Wh
 
-                if self.power and self.voltage:
-                    self.current = round(self.power / self.voltage, 1)  # value in A
+                if self.power is not None and self.voltage:
+                    self.current = round(self.power / self.voltage, 3)  # value in A
                 else:
-                    self.current = 0.0
+                    self.current = None
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def get_switch_power(self):
             """The switch state."""
             return self._fritz.get_switch_power(self.ain)
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def get_switch_energy(self):
             """Get the switch energy."""
             return self._fritz.get_switch_energy(self.ain)
@@ -4225,6 +4094,7 @@ class FritzHome:
             if not self.connected:
                 return
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def has_repeater(self):
             """Check if the device has repeater function."""
             return self._has_feature(FritzHome.FritzhomeDeviceFeatures.DECT_REPEATER)
@@ -4253,10 +4123,10 @@ class FritzHome:
             switch_element = node.find('switch')
 
             if switch_element is not None:
-                self.switch_state = get_node_value_as_int_as_bool(switch_element, 'state')
-                self.switch_mode = get_node_value(switch_element, 'mode')
-                self.lock = get_node_value_as_int_as_bool(switch_element, 'lock')
-                self.device_lock = get_node_value_as_int_as_bool(switch_element, 'devicelock')
+                self.switch_state = get_optional_node_value_as_int_as_bool(switch_element, 'state')
+                self.switch_mode = get_node_value(switch_element, 'mode') or None
+                self.lock = get_optional_node_value_as_int_as_bool(switch_element, 'lock')
+                self.device_lock = get_optional_node_value_as_int_as_bool(switch_element, 'devicelock')
 
         def get_switch_state(self):
             """Get the switch state."""
@@ -4298,6 +4168,7 @@ class FritzHome:
                 self.temperature_offset = get_node_value_as_float_10(temperature_element, 'offset')  # value in 0.1 °C
                 self.current_temperature = get_node_value_as_float_10(temperature_element, 'celsius')  # value in 0.1 °C
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def get_temperature(self):
             """Get the device temperature value."""
             return self._fritz.get_temperature(self.ain)
@@ -4317,13 +4188,13 @@ class FritzHome:
         window_open = None
         summer_active = None
         holiday_active = None
-        nextchange_endperiod = None
-        nextchange_temperature = None
+        next_change_time = None
+        next_change_temperature = None
         hkr_boost = None
+        boost_active = None
         windowopenactiveendtime = None
         boostactiveendtime = None
-        adaptiveHeatingActive = None
-        adaptiveHeatingRunning = None
+        adaptive_heating_active = None
 
         def _update_from_node(self, node):
             super()._update_from_node(node)
@@ -4339,30 +4210,36 @@ class FritzHome:
 
         def _update_hkr_from_node(self, node):
             hkr_element = node.find('hkr')
-            if hkr_element is not None:
-                self.current_temperature = get_temp_from_node(hkr_element, 'tist')
-                self.target_temperature = get_temp_from_node(hkr_element, 'tsoll')
-                self.temperature_comfort = get_temp_from_node(hkr_element, 'komfort')
-                self.temperature_reduced = get_temp_from_node(hkr_element, 'absenk')
-                self.battery_low = get_node_value_as_int_as_bool(hkr_element, 'batterylow')
-                self.battery_level = get_node_value_as_int(hkr_element, 'battery')
-                self.window_open = get_node_value_as_int_as_bool(hkr_element, 'windowopenactiv')
-                self.windowopenactiveendtime = get_node_value_as_int(hkr_element, 'windowopenactiveendtime')
-                self.hkr_boost = get_node_value_as_int_as_bool(hkr_element, 'boostactive')
-                self.boostactiveendtime = get_node_value_as_int(hkr_element, 'boostactiveendtime')
-                self.adaptiveHeatingActive = get_node_value_as_int_as_bool(hkr_element, 'adaptiveHeatingActive')
-                self.adaptiveHeatingRunning = get_node_value_as_int(hkr_element, 'adaptiveHeatingRunning')
-                self.holiday_active = get_node_value_as_int_as_bool(hkr_element, 'holidayactive')
-                self.summer_active = get_node_value_as_int_as_bool(hkr_element, 'summeractive')
-                self.lock = get_node_value_as_int_as_bool(hkr_element, 'lock')
-                self.device_lock = get_node_value_as_int_as_bool(hkr_element, 'devicelock')
-                self.errorcode = get_node_value_as_int(hkr_element, 'errorcode')
+            if hkr_element is None:
+                return
+
+            self.current_temperature = get_temp_from_node(hkr_element, 'tist')
+            self.target_temperature = get_temp_from_node(hkr_element, 'tsoll')
+            self.temperature_comfort = get_temp_from_node(hkr_element, 'komfort')
+            self.temperature_reduced = get_temp_from_node(hkr_element, 'absenk')
+            self.battery_low = get_optional_node_value_as_int_as_bool(hkr_element, 'batterylow')
+            self.battery_level = get_optional_node_value_as_int(hkr_element, 'battery')
+            self.window_open = get_optional_node_value_as_int_as_bool(hkr_element, 'windowopenactiv')
+            self.windowopenactiveendtime = get_optional_node_value_as_int(hkr_element, 'windowopenactiveendtime')
+            self.hkr_boost = get_optional_node_value_as_int_as_bool(hkr_element, 'boostactive')
+            self.boost_active = self.hkr_boost
+            self.boostactiveendtime = get_optional_node_value_as_int(hkr_element, 'boostactiveendtime')
+            # the thermostat is heating ahead of a switching point right now
+            self.adaptive_heating_active = get_optional_node_value_as_int_as_bool(hkr_element, 'adaptiveHeatingRunning')
+            self.holiday_active = get_optional_node_value_as_int_as_bool(hkr_element, 'holidayactive')
+            self.summer_active = get_optional_node_value_as_int_as_bool(hkr_element, 'summeractive')
+            self.lock = get_optional_node_value_as_int_as_bool(hkr_element, 'lock')
+            self.device_lock = get_optional_node_value_as_int_as_bool(hkr_element, 'devicelock')
+            self.errorcode = get_optional_node_value_as_int(hkr_element, 'errorcode')
 
             nextchange_element = hkr_element.find('nextchange')
-            if nextchange_element:
-                self.nextchange_endperiod = get_node_value_as_int(nextchange_element, 'endperiod')
-                self.nextchange_temperature = get_temp_from_node(nextchange_element, 'tchange')
+            if nextchange_element is not None:
+                self.next_change_time = get_optional_node_value_as_int(nextchange_element, 'endperiod')
+                # 255 is used for an unknown temperature
+                unknown = get_optional_node_value_as_int(nextchange_element, 'tchange') == 255
+                self.next_change_temperature = None if unknown else get_temp_from_node(nextchange_element, 'tchange')
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def get_temperature(self):
             """Get the device temperature value."""
             return self._fritz.get_temperature(self.ain)
@@ -4383,14 +4260,17 @@ class FritzHome:
             """Set the thermostate to window open."""
             return self._fritz.set_boost(self.ain, seconds)
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def get_comfort_temperature(self):
             """Get the thermostate comfort temperature."""
             return self._fritz.get_comfort_temperature(self.ain)
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def get_eco_temperature(self):
             """Get the thermostate eco temperature."""
             return self._fritz.get_eco_temperature(self.ain)
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def get_hkr_state(self):
             """Get the thermostate state."""
             return {
@@ -4400,6 +4280,7 @@ class FritzHome:
                 self.temperature_comfort: 'comfort',
             }.get(self.target_temperature, 'manual')
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def set_hkr_state(self, state):
             """Set the state of the thermostat.
             Possible values for state are: 'on', 'off', 'comfort', 'eco'.
@@ -4438,14 +4319,17 @@ class FritzHome:
                 self.endpositionsset = get_node_value_as_int_as_bool(blind_element, 'endpositionsset')
                 self.blind_mode = get_node_value(blind_element, 'mode')
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def set_blind_open(self):
             """Open the blind."""
             self._fritz.set_blind_open(self.ain)
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def set_blind_close(self):
             """Close the blind."""
             self._fritz.set_blind_close(self.ain)
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def set_blind_stop(self):
             """Stop the blind."""
             self._fritz.set_blind_stop(self.ain)
@@ -4484,6 +4368,7 @@ class FritzHome:
             self.simpleonoff = True
             self._fritz.set_state_on(self.ain)
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def set_state_toggle(self):
             """Toggle light bulb state."""
             self.simpleonoff = not self.simpleonoff
@@ -4559,18 +4444,19 @@ class FritzHome:
             if colorcontrol_element is not None:
                 self.color_mode = int(colorcontrol_element.attrib.get('current_mode'))
                 self.supported_color_mode = int(colorcontrol_element.attrib.get('supported_modes'))
-                self.fullcolorsupport = bool(colorcontrol_element.attrib.get('fullcolorsupport'))
-                self.mapped = bool(colorcontrol_element.attrib.get('mapped'))
-                self.hue = get_node_value_as_int(colorcontrol_element, 'hue')
-                self.saturation = get_node_value_as_int(colorcontrol_element, 'saturation')
-                self.unmapped_hue = get_node_value_as_int(colorcontrol_element, 'unmapped_hue')
-                self.unmapped_saturation = get_node_value_as_int(colorcontrol_element, 'unmapped_saturation')
+                self.fullcolorsupport = bool(to_int(colorcontrol_element.attrib.get('fullcolorsupport')))
+                self.mapped = bool(to_int(colorcontrol_element.attrib.get('mapped')))
+                self.hue = get_optional_node_value_as_int(colorcontrol_element, 'hue')
+                self.saturation = get_optional_node_value_as_int(colorcontrol_element, 'saturation')
+                self.unmapped_hue = get_optional_node_value_as_int(colorcontrol_element, 'unmapped_hue')
+                self.unmapped_saturation = get_optional_node_value_as_int(colorcontrol_element, 'unmapped_saturation')
                 self.colortemperature = get_node_value_as_int(colorcontrol_element, 'temperature')
 
                 if self.mapped:
-                    self.color = [self.hue, self.saturation]
+                    color = [self.hue, self.saturation]
                 else:
-                    self.color = [self.unmapped_hue, self.unmapped_saturation]
+                    color = [self.unmapped_hue, self.unmapped_saturation]
+                self.color = None if None in color else color
 
                 self.logger.debug(f'FritzColor: created color={self.color} with mapped={self.mapped}')
 
@@ -4588,9 +4474,9 @@ class FritzHome:
                     if simpleonoff is False:
                         level = 0
 
-                self.hsv = self.color.copy()
-                self.hsv.append(level)
+                self.hsv = None if self.color is None else [*self.color, level]
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def get_colors(self):
             """Get the supported colors."""
             if self.has_color():
@@ -4603,11 +4489,13 @@ class FritzHome:
             if self.has_color():
                 self._fritz.set_color(self.ain, hsv, duration, True)
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def set_unmapped_color(self, hsv, duration=0):
             """Set unmapped HSV color (Free color selection)."""
             if self.has_color():
                 self._fritz.set_color(self.ain, hsv, duration, False)
 
+        # Deprecated: not used by the plugin anymore, will be removed in a future version
         def get_color_temps(self):
             """Get the supported color temperatures energy."""
             if self.has_color():
@@ -4642,6 +4530,7 @@ class FritzHome:
             if humidity_element:
                 self.humidity = get_node_value_as_int(humidity_element, 'rel_humidity')
 
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     class FritzhomeDeviceHanFunUnit(FritzhomeDeviceBase):
         """The Fritzhome Device class."""
 
@@ -4690,15 +4579,780 @@ class FritzHome:
         statistics_voltage: Union[list, None] = None
         statistics_power: Union[list, None] = None
         statistics_energy: Union[list, None] = None
+        statistics_energy_daily: Union[list, None] = None
 
         def __init__(self, fritz=None, node=None):
             super().__init__(fritz, node)
 
         def update_from_node(self, node):
             super()._update_from_node(node)
+            # devices added by the REST API get their functions with the first update by the AHA-HTTP Interface
+            if not self.device_functions:
+                self._update_device_functions()
+
+
+class FritzHomeRest(FritzHome):
+    """
+    Fritzhome object to communicate with the device via the Smart Home REST API (FRITZ!OS 8.20 or later).
+
+    The values are written to the same device objects, which are used by the AHA-HTTP Interface. If enabled, the AHA-HTTP
+    Interface is requested in addition, if an item needs a value not delivered by the REST API, and replaces the REST API, if
+    that is not available.
+
+    Definition: https://fritz.support/resources/SmarthomeRestApiFRITZOS85.yaml
+    """
+
+    OVERVIEW_ROUTE = '/api/v0/smarthome/overview'
+    UNITS_ROUTE = f'{OVERVIEW_ROUTE}/units'
+    TEMPLATES_ROUTE = f'{OVERVIEW_ROUTE}/templates'
+    TRIGGERS_ROUTE = f'{OVERVIEW_ROUTE}/triggers'
+
+    # element, period and scale of the statistics of a unit by avm_data_type
+    REST_STATISTICS = {
+        'statistics_temp': ('temperatures', 'day', 1),  # raw value in °C
+        'statistics_hum': ('humidities', 'day', 1),  # raw value in percent
+        'statistics_voltage': ('voltages', 'hour', 1000),  # raw value in mV
+        'statistics_power': ('powers', 'hour', 1000),  # raw value in mW
+        'statistics_energy': ('energies', 'twoYears', 1),  # raw value in Wh, monthly values
+        'statistics_energy_daily': ('energies', 'month', 1),  # raw value in Wh, daily values
+        'statistics_energy_24h': ('energies', 'day', 1),  # raw value in Wh, values of 15 minutes
+        'statistics_energy_week': ('energies', 'week', 1),  # raw value in Wh, values of 6 hours
+    }
+
+    # maximum time in seconds between two requests of the statistics, as the newest value of the long terms grows
+    STATISTICS_MAX_AGE = 3600
+
+    # waiting time in seconds before the next try, if the device refuses the request (e.g. not supported or missing rights)
+    RETRY_DELAY = 600
+
+    # alerts, which do not represent an active alert
+    INACTIVE_ALERTS = ('none', 'closed')
+
+    COLOR_MODES = {'hueSaturation': 1, 'temperature': 4}
+    TEMPERATURE_MODES = {'off': 126.5, 'on': 127.0}
+    # error codes of the AHA-HTTP Interface by thermostatState
+    THERMOSTAT_ERROR_CODES = {
+        'noError': 0,
+        'noAdapt': 1,
+        'valveShort': 2,
+        'valveMotion': 3,
+        'valveInstallRun': 4,
+        'valveInstall': 5,
+        'valveAdapt': 6,
+    }
+
+    rest_enabled = True
+
+    def __init__(self, connector: 'FritzBoxConnector', log_entry_count: int, plugin_instance, aha_enabled: bool = True):
+        super().__init__(connector, log_entry_count, plugin_instance)
+        self.aha_enabled = aha_enabled
+        self._units: Dict[str, dict] = {}  # units of the last overview by ain
+        self._rest_values: Dict[str, dict] = {}  # values of the last overview by ain and avm_data_type
+        self._ains_requested_by_aha: set = set()
+        self._aha_current = False  # the values of the AHA-HTTP Interface have been read by the last update
+        self._next_rest_try = 0.0
+        self._rest_statistics: Dict[str, dict] = {}  # series by ain and avm_data_type
+        self._next_statistics_request: Dict[str, int] = {}  # timestamp by ain
+
+    # item-related methods
+
+    def get_item_source(self, item) -> str:
+        """Return the interface, which delivers the value of the item"""
+        item_config = self._plugin_instance.get_item_config(item)
+        avm_data_type = self._get_value_name(item_config['avm_data_type'])
+        if (
+            avm_data_type in SMARTHOME_REST_ONLY_ATTRIBUTES
+            or avm_data_type in self.AHA_NOT_READABLE
+            or not self.aha_enabled
+        ):
+            return 'REST'
+        return 'REST' if avm_data_type in self._rest_values.get(item_config['index'], {}) else 'AHA'
+
+    def _get_item_value(self, ain: str, avm_data_type: str):
+        if self._is_rest_statistics(avm_data_type):
+            return self._rest_statistics.get(ain, {}).get(avm_data_type)
+        value = self._rest_values.get(ain, {}).get(avm_data_type)
+        # values of a former response must not be used, if the REST API is not available
+        if (
+            value is not None
+            or avm_data_type in SMARTHOME_REST_ONLY_ATTRIBUTES
+            or avm_data_type in self.AHA_NOT_READABLE
+        ):
+            return value
+        # the devices keep the values of former responses, which must not be written again as current ones; the
+        # statistics are read by own requests
+        if self._aha_current or avm_data_type in AHA_STATS_ATTRIBUTES:
+            return super()._get_item_value(ain, avm_data_type)
+        return None
+
+    def _get_commands(self, value) -> dict:
+        return super()._get_commands(value) | {
+            'blind_action': (self.set_blind_action, {'action': value}, self.get_blind_action)
+        }
+
+    @staticmethod
+    def _get_value_name(avm_data_type: str) -> str:
+        """Return the avm_data_type holding the value of a write only avm_data_type"""
+        if avm_data_type == 'switch_toggle':
+            return 'switch_state'
+        return avm_data_type[len('set_') :] if avm_data_type.startswith('set_') else avm_data_type
+
+    # request-related methods
+
+    def aha_request(self, cmd: str, ain: Union[str, None] = None, *args, **kwargs):
+        """Send an AHA request, if the AHA-HTTP Interface is enabled"""
+        if not self.aha_enabled:
+            self.logger.warning(
+                f"Command {cmd!r} for '{ain}' is not possible with the REST API and the AHA-HTTP-Interface is not enabled."
+            )
+            return None
+        return super().aha_request(cmd, ain, *args, **kwargs)
+
+    def _rest_request(self, method: str, route: str, body: Union[dict, None] = None):
+        """
+        Send a request to the REST API
+
+        Raises FritzHttpTimeoutError or FritzHttpInterfaceError if the device is not reachable or has an internal error.
+        Raises FritzAuthorizationError if the Session ID is not accepted or the user has no rights.
+        Raises FritzHttpRequestError if the device refuses the request.
+
+        :param method: HTTP method
+        :param route: route to be requested
+        :param body: content to be sent as json
+        :return: response with status code 2xx
+        """
+
+        def send(sid):
+            return self.connector.session.request(
+                method,
+                f'{self.connector.prefixed_host}{route}',
+                headers={'Authorization': f'AVM-SID {sid}'},
+                json=body,
+                verify=self.connector.verify,
+                timeout=self._timeout,
+            )
+
+        try:
+            sid = self.connector.sid
+            response = send(sid)
+            if response.status_code in (401, 403):
+                response = send(self.connector.renew_sid(sid))
+        except requests.exceptions.Timeout:
+            raise FritzHttpTimeoutError('REST request timed out.') from None
+        except requests.exceptions.RequestException as e:
+            raise FritzHttpInterfaceError(f'REST request failed: {type(e).__name__}') from None
+
+        status_code = response.status_code
+        if 200 <= status_code < 300:
+            return response
+        if status_code in (401, 403):
+            raise FritzAuthorizationError(f'REST request not authorized, status code {status_code}')
+        if 400 <= status_code < 500:
+            raise FritzHttpRequestError(
+                f'REST request refused, status code {status_code}{self._get_error_codes(response)}'
+            )
+        raise FritzHttpInterfaceError(
+            f'REST request failed, status code {status_code}{self._get_error_codes(response)}'
+        )
+
+    @staticmethod
+    def _get_error_codes(response) -> str:
+        """Return the error codes of the response as text"""
+        try:
+            return f', error codes {[error["code"] for error in response.json()["errors"]]}'
+        except (ValueError, KeyError, TypeError):
+            return ''
+
+    def _get_overview(self) -> Union[dict, None]:
+        """Get the overview of all smarthome entities or None, if the REST API is not available"""
+        if time.time() < self._next_rest_try:
+            return None
+
+        try:
+            response = self._rest_request('GET', self.OVERVIEW_ROUTE)
+            try:
+                overview = response.json()
+            except ValueError:
+                overview = None
+            if not isinstance(overview, dict) or not isinstance(overview.get('units'), list):
+                raise FritzHttpRequestError('REST response does not contain a list of units')
+        except (FritzHttpTimeoutError, FritzHttpInterfaceError) as e:
+            self._set_rest_error(str(e))
+            return None
+        except (FritzAuthorizationError, FritzHttpRequestError) as e:
+            self._next_rest_try = time.time() + self.RETRY_DELAY
+            self._set_rest_error(str(e))
+            return None
+
+        self.last_rest_request = response.text
+        if not self.rest_active:
+            self.logger.info('REST API is available and will be used for smarthome devices.')
+        self.rest_active = True
+        self.rest_error = None
+        return overview
+
+    def _set_rest_error(self, error: str):
+        """Remember that the REST API is not available; the same error is logged as warning just once"""
+        log = self.logger.debug if error == self.rest_error else self.logger.warning
+        consequence = 'AHA-HTTP-Interface is used instead of the REST API' if self.aha_enabled else 'No data available'
+        log(f'{error}. {consequence}.')
+        self.rest_active = False
+        self.rest_error = error
+        self._units = {}
+        self._rest_values = {}
+        self.rest_templates = {}
+        self.rest_triggers = {}
+        self._rest_statistics = {}
+        self._next_statistics_request = {}
+
+    # statistics-related methods
+
+    def _is_rest_statistics(self, avm_data_type: str) -> bool:
+        """Return, if the statistics are read by the REST API; the AHA-HTTP Interface is preferred, if it has them"""
+        return avm_data_type in self.REST_STATISTICS and (
+            avm_data_type in SMARTHOME_REST_ONLY_ATTRIBUTES or not self.aha_enabled
+        )
+
+    def _update_statistics(self, items: list, current_time: int):
+        """
+        Request the statistics of the units, which are needed by the items and due
+
+        :param items: items to be updated
+        :param current_time: timestamp of the update
+        """
+        if self.aha_enabled:
+            super()._update_statistics(items, current_time)
+        if not self.rest_active:
+            return
+
+        item_configs = [self._plugin_instance.get_item_config(item) for item in items]
+        ains = {config['index'] for config in item_configs if self._is_rest_statistics(config['avm_data_type'])}
+        for ain in ains:
+            if current_time >= self._next_statistics_request.get(ain, 0):
+                self._request_statistics(ain, current_time)
+
+    def _request_statistics(self, ain: str, current_time: int):
+        """
+        Read the statistics of a unit; they are not part of the overview
+
+        :param ain: ain of the unit
+        :param current_time: timestamp of the request, which is used for the newest values
+        """
+        unit = self._units.get(ain)
+        if unit is None:
+            return
+
+        try:
+            response = self._rest_request('GET', f'{self.UNITS_ROUTE}/{quote(unit.get("UID") or ain, safe="")}')
+            statistics = response.json().get('statistics') or {}
+        except (
+            FritzAuthorizationError,
+            FritzHttpTimeoutError,
+            FritzHttpInterfaceError,
+            FritzHttpRequestError,
+            ValueError,
+            AttributeError,
+        ) as e:
+            self.logger.warning(f"Error '{e}' occurred during requesting statistics of '{ain}'")
+            statistics = {}
+
+        series = {}
+        grids = {}
+        for avm_data_type, (element, period, scale) in self.REST_STATISTICS.items():
+            entry = next((entry for entry in statistics.get(element) or [] if entry.get('period') == period), {})
+            grid = entry.get('interval')
+            if entry.get('statisticsState') != 'valid' or not grid:
+                continue
+            grids[avm_data_type] = grid
+            series[avm_data_type] = self._create_serie(current_time, grid, entry.get('values') or [], scale)
+        self._rest_statistics[ain] = series
+
+        # next request according to the finest grid used by items of the unit
+        item_configs = [self._plugin_instance.get_item_config(item) for item in self.item_list()]
+        used = [
+            grids[config['avm_data_type']]
+            for config in item_configs
+            if config['index'] == ain and config['avm_data_type'] in grids
+        ]
+        delay = min(used, default=self.RETRY_DELAY)
+        self._next_statistics_request[ain] = current_time + min(delay, self.STATISTICS_MAX_AGE)
+
+    # device-related methods
+
+    def update_devices(self):
+        """
+        Updating devices respective dictionary using the REST API and, if needed, the AHA-HTTP Interface
+        """
+        self._aha_current = False
+        overview = self._get_overview()
+        if overview is None:
+            self._aha_current = self.aha_enabled and super().update_devices()
+            return self._aha_current
+
+        devices = {device['UID']: device for device in overview.get('devices') or [] if device.get('UID')}
+        # groups are represented by a unit, but have no device
+        group_categories = {
+            group.get('unitUid') or group.get('UID'): group.get('groupCategory')
+            for group in overview.get('groups') or []
+        }
+        energy_key_figures = (overview.get('globals') or {}).get('energyKeyFigures')
+        units = {}
+        values = {}
+        # some devices have an own ain in addition to their units
+        for uid, device in devices.items():
+            values[device.get('ain') or uid] = self._get_device_values(device)
+        for unit in overview['units']:
+            ain = unit.get('ain') or unit.get('UID')
+            if ain:
+                device = devices.get(unit.get('deviceUid') or unit.get('parentUid'), {})
+                units[ain] = unit
+                values[ain] = self._get_device_values(device) | self._get_unit_values(unit, energy_key_figures)
+                category = group_categories.get(unit.get('UID'))
+                if category:
+                    values[ain]['product_category'] = category
+
+        # templates, scenarios and triggers are no devices, so their values are not part of the device objects
+        self.rest_templates = {entry['UID']: entry for entry in overview.get('templates') or [] if entry.get('UID')}
+        self.rest_triggers = {entry['UID']: entry for entry in overview.get('triggers') or [] if entry.get('UID')}
+
+        if self._is_aha_needed(values) and super().update_devices():
+            self._ains_requested_by_aha = set(values)
+            self._aha_current = True
+
+        for ain, unit_values in values.items():
+            device = self._devices.get(ain)
+            if device is None:
+                self.logger.info(f"Adding new Device '{ain}'")
+                device = FritzHome.FritzhomeDevice(self)
+                device.ain = ain
+                self._devices[ain] = device
+            for name, value in unit_values.items():
+                setattr(device, name, value)
+            device.name = device.device_name or ''
+
+        for uid, trigger in self.rest_triggers.items():
+            if trigger.get('enabled') is not None:
+                values[uid] = {'trigger_enabled': trigger['enabled']}
+
+        self._units = units
+        self._rest_values = values
+        return True
+
+    def _is_aha_needed(self, values: Dict[str, dict]) -> bool:
+        """
+        Check, if the AHA-HTTP Interface has to be requested in addition
+
+        This is the case for new devices to get all of their properties and for items with a value not contained in the
+        response of the REST API.
+        """
+        if not self.aha_enabled:
+            return False
+
+        if not self._ains_requested_by_aha.issuperset(values):
+            return True
+
+        for item in self.item_list():
+            item_config = self._plugin_instance.get_item_config(item)
+            avm_data_type = item_config['avm_data_type']
+            if (
+                avm_data_type in ALL_ATTRIBUTES_WRITEONLY
+                or avm_data_type in self.AHA_NOT_READABLE
+                or avm_data_type in AHA_STATS_ATTRIBUTES
+                or avm_data_type in SMARTHOME_REST_ONLY_ATTRIBUTES
+            ):
+                continue
+            if item_config['avm_data_cycle'] == 0 and self.initial_read_done:
+                continue
+            if avm_data_type == 'trigger_enabled' and item_config['index'] in self.rest_triggers:
+                continue
+            if avm_data_type not in values.get(item_config['index'], {}):
+                return True
+        return False
+
+    @staticmethod
+    def _get_device_values(device: dict) -> dict:
+        """Transform a device of the REST API to values by avm_data_type"""
+        values = {
+            'device_name': device.get('name'),
+            'manufacturer': device.get('manufacturer'),
+            'product_name': device.get('productName'),
+            'product_category': device.get('productCategory'),
+            'fw_version': device.get('firmwareVersion'),
+            'connected': device.get('isConnected'),
+            'battery_low': device.get('isBatteryLow'),
+            'update_available': device.get('isUpdateAvailable'),
+        }
+        if device.get('batteryState') == 'known':
+            values['battery_level'] = device.get('batteryValue')
+        return {name: value for name, value in values.items() if value is not None}
+
+    def _get_unit_values(self, unit: dict, energy_key_figures: Union[dict, None] = None) -> dict:
+        """
+        Transform a unit of the REST API to values by avm_data_type in the units of the AHA-HTTP Interface
+
+        :param unit: unit of the overview
+        :param energy_key_figures: global electricity rate and CO2 emission
+        """
+
+        # values of an interface can be outdated or default values, if its state is not valid
+        interfaces = {
+            name: interface
+            for name, interface in (unit.get('interfaces') or {}).items()
+            if isinstance(interface, dict) and interface.get('state') == 'valid'
+        }
+        on_off = interfaces.get('onOffInterface', {})
+        thermostat = interfaces.get('thermostatInterface', {})
+        multimeter = interfaces.get('multimeterInterface', {})
+        window_open = thermostat.get('windowOpenMode') or {}
+        boost = thermostat.get('boost') or {}
+        next_change = thermostat.get('nextChange') or {}
+        temperature_range = thermostat.get('temperatureRangeLock') or {}
+        alert = interfaces.get('alertInterface', {})
+        blind = interfaces.get('blindInterface', {})
+        connected = unit.get('isConnected')
+        active = on_off.get('active')
+
+        values = {
+            'device_name': unit.get('name'),
+            'connected': connected,
+            'simpleonoff': active,
+            'switch_state': active,
+            'lock': on_off.get('isLockedDeviceApi', thermostat.get('isLockedDeviceApi')),
+            'device_lock': on_off.get('isLockedDeviceLocal', thermostat.get('isLockedDeviceLocal')),
+            'current_temperature': interfaces.get('temperatureInterface', {}).get('celsius'),
+            'humidity': interfaces.get('humidityInterface', {}).get('relativeHumidity'),
+            'energy': multimeter.get('energy'),
+            'target_temperature': self._get_mode_temperature(thermostat.get('setPointTemperature')),
+            'temperature_comfort': self._get_mode_temperature(thermostat.get('comfortTemperature')),
+            'temperature_reduced': self._get_mode_temperature(thermostat.get('reducedTemperature')),
+            'window_open': window_open.get('enabled'),
+            'windowopenactiveendtime': window_open.get('endTime'),
+            'hkr_boost': boost.get('enabled'),
+            'boost_active': boost.get('enabled'),
+            'boostactiveendtime': boost.get('endTime'),
+            'holiday_active': thermostat.get('isHolidayActive'),
+            'summer_active': thermostat.get('isSummertimeActive'),
+            'thermostat_state': thermostat.get('thermostatState'),
+            # the specification names the state differently for the overview and in the examples
+            'temperature_lock': temperature_range.get(
+                'isTemperatureLock', temperature_range.get('temperatureLockEnabled')
+            ),
+            'temperature_lock_min': self._get_mode_temperature(temperature_range.get('minimum')),
+            'temperature_lock_max': self._get_mode_temperature(temperature_range.get('maximum')),
+            'adaptive_heating_active': thermostat.get('isAdaptiveActive', thermostat.get('isAdaptiveRunning')),
+            'next_change_time': next_change.get('changeTime'),
+            'next_change_temperature': self._get_mode_temperature(next_change.get('temperatureChange')),
+            'illuminance': interfaces.get('illuminanceInterface', {}).get('lux'),
+            'last_alert_time': alert.get('lastAlertTime'),
+            'last_button_time': interfaces.get('buttonInterface', {}).get('lastEventTime'),
+            'blind_action': {action: name for name, action in self.BLIND_ACTIONS.items()}.get(blind.get('blindAction')),
+            'unit_type': unit.get('unitType'),
+            'errorcode': self.THERMOSTAT_ERROR_CODES.get(thermostat.get('thermostatState')),
+        }
+
+        # raw values in 0.001W, 0.001V and 0.001A
+        for name in ('power', 'voltage', 'current'):
+            if multimeter.get(name) is not None:
+                values[name] = multimeter[name] / 1000
+
+        # an error is reported by these interfaces, so their state may be not valid
+        all_interfaces = unit.get('interfaces') or {}
+        values['outlet_state'] = (all_interfaces.get('onOffInterface') or {}).get('outletState')
+        smartmeter_state = (all_interfaces.get('smartmeterInterface') or {}).get('smartmeterState')
+        if smartmeter_state is not None:
+            values['smartmeter_state'] = ', '.join(smartmeter_state)
+
+        # global settings, which are reported for the meters
+        meter = all_interfaces.get('multimeterInterface')
+        if meter is not None:
+            figures = meter.get('energyKeyFigures') or energy_key_figures or {}
+            values['electricity_rate'] = figures.get('electricityRate')
+            values['co2_emission'] = figures.get('co2emmissions')  # spelled like this by the REST API
+
+        alerts = [entry for entry in alert.get('alerts', alert.get('alert')) or [] if entry != 'unknown']
+        if alerts:
+            values['alert_type'] = ', '.join(alerts)
+            values['alert_state'] = any(entry not in self.INACTIVE_ALERTS for entry in alerts)
+
+        blind_state = blind.get('blindState')
+        if blind_state in ('endPositionConfigured', 'endPositionNotConfigured'):
+            values['endpositionsset'] = blind_state == 'endPositionConfigured'
+
+        percentage = interfaces.get('levelControlInterface', {}).get('level')
+        if percentage is not None:
+            # Set Level to zero for consistency, if light is off
+            values['levelpercentage'] = 0 if active is False else percentage
+            values['level'] = round(values['levelpercentage'] * self.LEVEL_RANGE['max'] / 100)
+
+        values.update(self._get_color_values(interfaces.get('colorControlInterface', {}), values.get('level', 0)))
+
+        # same behaviour as AHA-HTTP Interface for devices not connected
+        if connected is False:
+            if 'onOffInterface' in all_interfaces:
+                values['simpleonoff'] = False
+            if 'levelControlInterface' in all_interfaces:
+                values['level'] = values['levelpercentage'] = 0
+
+        return {name: value for name, value in values.items() if value is not None}
+
+    def _get_color_values(self, color_control: dict, level: int) -> dict:
+        """Transform the interface for colors to values by avm_data_type"""
+        if not color_control:
+            return {}
+
+        values = {
+            'color_mode': self.COLOR_MODES.get(color_control.get('currentColorMode')),
+            'colortemperature': color_control.get('colorTemperature'),
+        }
+
+        supported_modes = color_control.get('supportedColorModes')
+        if supported_modes:
+            values['supported_color_mode'] = sum(self.COLOR_MODES.get(mode, 0) for mode in set(supported_modes))
+
+        hs_color = color_control.get('hsColor') or {}
+        hue, saturation = hs_color.get('hue'), hs_color.get('saturation')
+        if hue is not None and saturation is not None:
+            # hue and saturation are the values of the color palette, if the color is part of it
+            preset = color_control.get('activeHsColorPreset') or {}
+            values['mapped'] = 'hueFromPalette' in preset
+            values['unmapped_hue'], values['unmapped_saturation'] = hue, saturation
+            values['hue'] = preset.get('hueFromPalette', hue)
+            values['saturation'] = preset.get('saturationFromPalette', saturation)
+            values['color'] = [values['hue'], values['saturation']]
+            values['hsv'] = [*values['color'], level]
+        return values
+
+    def _get_mode_temperature(self, temperature: Union[dict, None]) -> Union[float, None]:
+        """Return the temperature; on and off are represented by the values of the AHA-HTTP Interface"""
+        if not temperature:
+            return None
+        if temperature.get('mode') == 'temperature':
+            celsius = temperature.get('celsius')
+            return None if celsius is None else float(celsius)
+        return self.TEMPERATURE_MODES.get(temperature.get('mode'))
+
+    # methods to change units
+
+    def _ensure_overview(self):
+        """Read the overview before a command; without readable items, the update cycle does not request it"""
+        known = self._units or self.rest_templates or self.rest_triggers
+        if not known and time.time() >= self._next_rest_try:
+            self.update_devices()
+
+    def _has_rest_interface(self, ain: str, interface: str) -> bool:
+        """Check, if the interface of the unit can be controlled by the REST API"""
+        self._ensure_overview()
+        return interface in ((self._units.get(ain) or {}).get('interfaces') or {})
+
+    def _put_unit(self, ain: str, interfaces: Dict[str, dict]) -> bool:
+        """
+        Change interfaces of a unit
+
+        :param ain: ain of the unit
+        :param interfaces: values to be set by name of the interface
+        :return: True, if the device accepted the values
+        """
+        body = {'interfaces': {name: {'state': 'valid', **values} for name, values in interfaces.items()}}
+        return self._send_command('PUT', self.UNITS_ROUTE, self._units[ain].get('UID') or ain, body)
+
+    def _send_command(self, method: str, route: str, uid: str, body: dict) -> bool:
+        """Send a command to an unit, template or trigger and return, if the device accepted it"""
+        try:
+            self._rest_request(method, f'{route}/{quote(uid, safe="")}', body)
+        except (FritzAuthorizationError, FritzHttpTimeoutError, FritzHttpInterfaceError, FritzHttpRequestError) as e:
+            self.logger.warning(f"Error '{e}' occurred during sending {body} to '{uid}'")
+            return False
+        return True
+
+    def _read_rest_value(self, ain: str, avm_data_type: str):
+        """Return the current value of the device or None, if it is not delivered by the REST API"""
+        self.update_devices()
+        return self._rest_values.get(ain, {}).get(avm_data_type)
+
+    # switch-related commands
+
+    def get_switch_state(self, ain: str):
+        value = self._read_rest_value(ain, 'switch_state')
+        return super().get_switch_state(ain) if value is None else value
+
+    def set_switch_state_on(self, ain: str):
+        if not self._has_rest_interface(ain, 'onOffInterface'):
+            return super().set_switch_state_on(ain)
+        return self._put_unit(ain, {'onOffInterface': {'active': True}})
+
+    def set_switch_state_off(self, ain: str):
+        if not self._has_rest_interface(ain, 'onOffInterface'):
+            return super().set_switch_state_off(ain)
+        return self._put_unit(ain, {'onOffInterface': {'active': False}})
+
+    def set_switch_state_toggle(self, ain: str):
+        # the REST API has no toggle command, so the current state is needed
+        value = self._read_rest_value(ain, 'switch_state')
+        if value is None:
+            return super().set_switch_state_toggle(ain)
+        return self._put_unit(ain, {'onOffInterface': {'active': not value}})
+
+    def set_state_on(self, ain):
+        if not self._has_rest_interface(ain, 'onOffInterface'):
+            return super().set_state_on(ain)
+        return self._put_unit(ain, {'onOffInterface': {'active': True}})
+
+    def set_state_off(self, ain):
+        if not self._has_rest_interface(ain, 'onOffInterface'):
+            return super().set_state_off(ain)
+        return self._put_unit(ain, {'onOffInterface': {'active': False}})
+
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
+    def set_state_toggle(self, ain: str):
+        value = self._read_rest_value(ain, 'simpleonoff')
+        if value is None:
+            return super().set_state_toggle(ain)
+        return self._put_unit(ain, {'onOffInterface': {'active': not value}})
+
+    # thermostat-related methods
+
+    def get_target_temperature(self, ain):
+        value = self._read_rest_value(ain, 'target_temperature')
+        return super().get_target_temperature(ain) if value is None else value
+
+    def set_target_temperature(self, ain: str, temperature: float):
+        """
+        Set the thermostate target temperature in steps of 0.5 °C; lower values and 126.5 switch it off, higher values switch it on
+        """
+        if not self._has_rest_interface(ain, 'thermostatInterface'):
+            return super().set_target_temperature(ain, temperature)
+
+        celsius = int(float(temperature) * 2) / 2
+        if celsius < self.HKR_TEMP_RANGE['min'] or celsius == self.TEMPERATURE_MODES['off']:
+            set_point = {'mode': 'off'}
+        elif celsius > self.HKR_TEMP_RANGE['max']:
+            set_point = {'mode': 'on'}
+        else:
+            set_point = {'mode': 'temperature', 'celsius': celsius}
+        return self._put_unit(ain, {'thermostatInterface': {'setPointTemperature': set_point}})
+
+    def _send_window_open(self, ain: str, endtimestamp: int):
+        if not self._has_rest_interface(ain, 'thermostatInterface'):
+            return super()._send_window_open(ain, endtimestamp)
+        return self._put_unit(ain, {'thermostatInterface': {'windowOpenMode': self._get_timer(endtimestamp)}})
+
+    def _send_boost(self, ain: str, endtimestamp: int):
+        if not self._has_rest_interface(ain, 'thermostatInterface'):
+            return super()._send_boost(ain, endtimestamp)
+        return self._put_unit(ain, {'thermostatInterface': {'boost': self._get_timer(endtimestamp)}})
+
+    @staticmethod
+    def _get_timer(endtimestamp: int) -> dict:
+        return {'enabled': True, 'endTime': endtimestamp} if endtimestamp else {'enabled': False}
+
+    # Level/Dimmer-related methods
+
+    def set_level(self, ain: str, level: int):
+        """
+        Set level/brightness/height in range 0-255; the REST API just knows percentages
+        """
+        if not self._has_rest_interface(ain, 'levelControlInterface'):
+            return super().set_level(ain, level)
+
+        percentage = round(level * 100 / self.LEVEL_RANGE['max'])
+        if level > 0:
+            # do not switch off due to rounding
+            percentage = max(percentage, 1)
+        return self.set_level_percentage(ain, percentage)
+
+    def set_level_percentage(self, ain: str, level: int):
+        """
+        Set level/brightness/height in range 0-100
+        """
+        if not self._has_rest_interface(ain, 'levelControlInterface'):
+            return super().set_level_percentage(ain, level)
+
+        percentage = int(clamp(level, self.LEVEL_PERCENTAGE_RANGE['min'], self.LEVEL_PERCENTAGE_RANGE['max']))
+        if percentage != int(level):
+            self.logger.warning(f'set_level_percentage: value {level} is out of range; it will be set to {percentage}')
+
+        interfaces = {'levelControlInterface': {'level': percentage}}
+        # the device does not switch on or off automatically
+        if self._has_rest_interface(ain, 'onOffInterface') and bool(percentage) != bool(self.get_state(ain)):
+            interfaces['onOffInterface'] = {'active': bool(percentage)}
+        return self._put_unit(ain, interfaces)
+
+    def _set_blind_state(self, ain: str, state: str) -> bool:
+        if not self._has_rest_interface(ain, 'blindInterface'):
+            return super()._set_blind_state(ain, state)
+        return self._put_unit(ain, {'blindInterface': {'blindAction': self.BLIND_ACTIONS[state]}})
+
+    def get_blind_action(self, ain: str) -> Union[str, None]:
+        return self._read_rest_value(ain, 'blind_action')
+
+    # Color-related methods
+
+    def _send_color(self, ain: str, hue: int, saturation: int, duration: int, mapped: bool):
+        # the REST API does not support a duration
+        if not self._has_rest_interface(ain, 'colorControlInterface'):
+            return super()._send_color(ain, hue, saturation, duration, mapped)
+        return self._put_unit(ain, {'colorControlInterface': {'hsColor': {'hue': hue, 'saturation': saturation}}})
+
+    def _send_color_temp(self, ain: str, temperature: int, duration: int):
+        if not self._has_rest_interface(ain, 'colorControlInterface'):
+            return super()._send_color_temp(ain, temperature, duration)
+        return self._put_unit(ain, {'colorControlInterface': {'colorTemperature': temperature}})
+
+    # methods for templates and triggers
+
+    def apply_template(self, ain: str, apply: bool = True) -> bool:
+        """
+        Apply a template or scenario; the AHA-HTTP Interface replaces the REST API, if that is not available
+
+        :param ain: UID of the template or scenario
+        :param apply: nothing is sent, if False
+        :return: True, if the device accepted the command
+        """
+        if not apply:
+            return False
+        self._ensure_overview()
+        if self.aha_enabled and not self.rest_active:
+            return super().apply_template(ain)
+        if ain not in self.rest_templates:
+            self.logger.warning(f"Template '{ain}' is not known by the REST API and can not be applied.")
+            return False
+        return self._send_command('POST', self.TEMPLATES_ROUTE, ain, {'triggerEvent': True})
+
+    def get_templates_and_triggers(self) -> Tuple[Dict[str, dict], Dict[str, dict]]:
+        """Return the templates and triggers of the last overview or of the AHA-HTTP Interface"""
+        if self.aha_enabled and not self.rest_active:
+            return super().get_templates_and_triggers()
+        return self.rest_templates, self.rest_triggers
+
+    def set_trigger_enabled(self, ain: str, enabled: bool) -> bool:
+        """
+        Activate or deactivate a trigger; the AHA-HTTP Interface replaces the REST API, if that is not available
+
+        :param ain: UID of the trigger
+        :param enabled: state to be set
+        :return: True, if the device accepted the command
+        """
+        self._ensure_overview()
+        if self.aha_enabled and not self.rest_active:
+            return super().set_trigger_enabled(ain, enabled)
+        if ain not in self.rest_triggers:
+            self.logger.warning(f"Trigger '{ain}' is not known by the REST API and can not be changed.")
+            return False
+        return self._send_command('PUT', self.TRIGGERS_ROUTE, ain, {'enabled': bool(enabled)})
+
+    def get_trigger_enabled(self, ain: str) -> Union[bool, None]:
+        self.update_devices()
+        return self._get_item_value(ain, 'trigger_enabled')
 
 
 class Callmonitor:
+    # time in seconds
+    CONNECT_TIMEOUT = 10
+    RECONNECT_DELAY = 10
+
+    # direction of the calls by type in the call list
+    CALL_TYPES = {'1': 'incoming', '2': 'incoming', '3': 'outgoing', '4': 'outgoing'}
+
     def __init__(self, host, port, callback, call_monitor_incoming_filter, plugin_instance):
         """
         Init the Callmonitor class
@@ -4714,17 +5368,19 @@ class Callmonitor:
 
         self._call_monitor_incoming_filter = call_monitor_incoming_filter
         self._callback = callback
-        self._call_active = dict()
         self._listen_active = False
-        self._call_active['incoming'] = False
-        self._call_active['outgoing'] = False
-        self._call_connect_timestamp: Dict[str, float] = {'incoming': 0.0, 'outgoing': 0.0}
-        self._duration_counter_thread_incoming = None
-        self._duration_counter_thread_outgoing = None
-        self._call_incoming_cid = dict()
-        self._call_outgoing_cid = dict()
+        # direction of the current calls and start of the connected ones, both by ID of the call
+        self._calls: Dict[str, str] = {}
+        self._connected: Dict[str, float] = {}
+        # IDs of the current calls, which do not pass the filter
+        self._ignored_calls: set = set()
+        # event to stop the counter of the duration and its thread by direction
+        self._counters: Dict[str, tuple] = {}
+        # no counter must be started, while or after the call monitor is disconnected
+        self._counter_lock = threading.RLock()
         self.conn = None
         self._listen_thread = None
+        self._stop_listening = threading.Event()
 
         # connect
         self.connect()
@@ -4733,310 +5389,243 @@ class Callmonitor:
 
     def connect(self):
         """
-        Connects to the call monitor of the AVM device
+        Connects to the call monitor of the AVM device and starts to listen
         """
-        if self._listen_active:
+        if self._listen_thread and self._listen_thread.is_alive():
             if self.debug_log:
                 self.logger.debug('MonitoringService: Connect called while listen active')
             return
 
-        self.conn = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
-            self.conn.connect((self.host, self.port))
-            _name = f'plugins.{self._plugin_instance.get_fullname()}.Monitoring_Service'
-            self._listen_thread = threading.Thread(target=self._listen, name=_name).start()
-        except Exception as e:
+            self.conn = self._open_connection()
+        except OSError as e:
             self.conn = None
             self.logger.error(
                 f'MonitoringService: Cannot connect to {self.host} on port: {self.port}, CallMonitor activated by #96*5*? - Error: {e}'
             )
-        else:
-            if self.debug_log:
-                self.logger.debug('MonitoringService: connection established')
+            return
+
+        self._listen_active = True
+        # each thread has its own event, so a former thread can not be reactivated
+        self._stop_listening = threading.Event()
+        self._listen_thread = threading.Thread(
+            target=self._listen,
+            args=(self._stop_listening,),
+            name=f'plugins.{self._plugin_instance.get_fullname()}.Monitoring_Service',
+            daemon=True,
+        )
+        self._listen_thread.start()
+        if self.debug_log:
+            self.logger.debug('MonitoringService: connection established')
+
+    def _open_connection(self) -> socket.socket:
+        """Open the connection; raises OSError, if this is not possible"""
+        conn = socket.create_connection((self.host, self.port), timeout=self.CONNECT_TIMEOUT)
+        # there is no data between the calls, so wait without timeout, but detect a device, which has disappeared
+        conn.settimeout(None)
+        conn.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        if hasattr(socket, 'TCP_KEEPIDLE'):
+            conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 60)
+        return conn
+
+    def _close_connection(self):
+        """Close the connection; this ends a waiting recv() of the listening thread"""
+        if self.conn:
+            try:
+                self.conn.shutdown(socket.SHUT_RDWR)
+            except OSError as e:
+                self.logger.debug(f'Error {e!r} occurred during shutdown of Callmonitor.')
+            self.conn.close()
 
     def disconnect(self):
         """
         Disconnects from the call monitor of the AVM device
         """
         self.logger.debug('MonitoringService: disconnecting')
+        with self._counter_lock:
+            self._stop_listening.set()
+            self._listen_active = False
+            self._stop_counter('incoming')
+            self._stop_counter('outgoing')
+        self._close_connection()
+
+        # items set by the listening thread can stop the plugin
+        if self._listen_thread and self._listen_thread is not threading.current_thread():
+            self._listen_thread.join(1)
+
+    def _restore_connection(self, stop: threading.Event) -> bool:
+        """
+        Try to connect again until this is successful or the call monitor is disconnected
+
+        :return: True, if the connection is restored
+        """
+        self.logger.warning('CallMonitor connection not open anymore. Try to reconnect')
         self._listen_active = False
         self._stop_counter('incoming')
         self._stop_counter('outgoing')
+        self._close_connection()
 
-        if self._listen_thread and self._listen_thread.is_alive():
+        while not stop.wait(self.RECONNECT_DELAY):
             try:
-                self._listen_thread.join(1)
-            except Exception as e:  # AttributeError
-                self.logger.debug(f'Error {e!r} occurred during disconnecting of Callmonitor.')
-                pass
+                self.conn = self._open_connection()
+            except OSError as e:
+                self.logger.debug(f'MonitoringService: Error {e!r} occurred during reconnect.')
+                continue
 
-        if self.conn:
-            try:
-                self.conn.shutdown(2)
-            except Exception as e:
-                self.logger.debug(f'Error {e!r} occurred during shutdown of Callmonitor.')
-                pass
+            # disconnect() may have closed the former connection in the meantime
+            if stop.is_set():
+                self._close_connection()
+                break
 
-    def reconnect(self):
+            self._listen_active = True
+            self.logger.info('CallMonitor connection restored')
+
+            # the end of the current calls may have been missed, so handle them as ended; their duration is unknown
+            for call_id in list(self._calls):
+                self._parse_line(f';DISCONNECT;{call_id};;')
+            self._ignored_calls.clear()
+            return True
+        return False
+
+    def _set_items(self, values: dict):
         """
-        Reconnects to the call monitor of the AVM device
+        Set the items in the order of the given values
+
+        :param values: values by avm_data_type; a function is called only, if there is an item for it
         """
-        self.disconnect()
-        self.connect()
+        for avm_data_type, value in values.items():
+            for item in self._get_items(avm_data_type):
+                item(value() if callable(value) else value, self._plugin_instance.get_fullname())
+
+    def _get_items(self, avm_data_type: str) -> list:
+        return self._plugin_instance.get_item_list(filter_key='avm_data_type', filter_value=avm_data_type)
 
     def set_callmonitor_item_values_initially(self):
         """
         Set callmonitor related item values after startup
         """
-        _calllist = self._plugin_instance.get_calllist()
+        self._set_items({'call_event': 'disconnect'})
+        for direction in ('incoming', 'outgoing'):
+            self._set_items({f'is_call_{direction}': False, f'call_event_{direction}': 'disconnect'})
 
-        if not _calllist:
+        try:
+            calllist = self._plugin_instance.get_calllist() or []
+        except Exception as e:
+            self.logger.warning(f'MonitoringService: call list not available: {type(e).__name__}: {e}')
             return
 
-        for item in self.item_list():
-            # get item config
-            item_config = self._plugin_instance.get_item_config(item)
-            avm_data_type = item_config['avm_data_type']
+        # the list starts with the latest call
+        calls = [call for call in calllist if call.get('Type') in self.CALL_TYPES]
+        if calls:
+            self._set_items({'call_direction': self.CALL_TYPES[calls[0]['Type']]})
 
-            if avm_data_type == 'last_caller_incoming':
-                for element in _calllist:
-                    if element['Type'] in ['1', '2']:
-                        if 'Name' in element:
-                            item(element['Name'], self._plugin_instance.get_fullname())
-                        else:
-                            item(element['Caller'], self._plugin_instance.get_fullname())
-                        break
+        for direction, partner in (('incoming', 'Caller'), ('outgoing', 'Called')):
+            call = next((call for call in calls if self.CALL_TYPES[call['Type']] == direction), None)
+            if call is None:
+                continue
 
-            elif avm_data_type == 'last_number_incoming':
-                for element in _calllist:
-                    if element['Type'] in ['1', '2']:
-                        if 'Caller' in element:
-                            item(element['Caller'], self._plugin_instance.get_fullname())
-                        else:
-                            item('', self._plugin_instance.get_fullname())
-                        break
-
-            elif avm_data_type == 'last_called_number_incoming':
-                for element in _calllist:
-                    if element['Type'] in ['1', '2']:
-                        item(element['CalledNumber'], self._plugin_instance.get_fullname())
-                        break
-
-            elif avm_data_type == 'last_call_date_incoming':
-                for element in _calllist:
-                    if element['Type'] in ['1', '2']:
-                        date = str(element['Date'])
-                        date_str = f'{date[8:10]}.{date[5:7]}.{date[2:4]} {date[11:19]}'
-                        item(date_str, self._plugin_instance.get_fullname())
-                        break
-
-            elif avm_data_type == 'call_event_incoming':
-                item('disconnect', self._plugin_instance.get_fullname())
-
-            elif avm_data_type == 'is_call_incoming':
-                item(False, self._plugin_instance.get_fullname())
-
-            elif avm_data_type == 'last_caller_outgoing':
-                for element in _calllist:
-                    if element['Type'] in ['3', '4']:
-                        if 'Name' in element:
-                            item(element['Name'], self._plugin_instance.get_fullname())
-                        else:
-                            item(element['Called'], self._plugin_instance.get_fullname())
-                        break
-
-            elif avm_data_type == 'last_number_outgoing':
-                for element in _calllist:
-                    if element['Type'] in ['3', '4']:
-                        if 'Caller' in element:
-                            item(
-                                ''.join(filter(lambda x: x.isdigit(), element['Caller'])),
-                                self._plugin_instance.get_fullname(),
-                            )
-                        else:
-                            item('', self._plugin_instance.get_fullname())
-                        break
-
-            elif avm_data_type == 'last_called_number_outgoing':
-                for element in _calllist:
-                    if element['Type'] in ['3', '4']:
-                        item(element['Called'], self._plugin_instance.get_fullname())
-                        break
-
-            elif avm_data_type == 'last_call_date_outgoing':
-                for element in _calllist:
-                    if element['Type'] in ['3', '4']:
-                        date = str(element['Date'])
-                        date_str = f'{date[8:10]}.{date[5:7]}.{date[2:4]} {date[11:19]}'
-                        item(date_str, self._plugin_instance.get_fullname())
-                        break
-
-            elif avm_data_type == 'call_event_outgoing':
-                item('disconnect', self._plugin_instance.get_fullname())
-
-            elif avm_data_type == 'is_call_outgoing':
-                item(False, self._plugin_instance.get_fullname())
-
-            elif avm_data_type == 'call_event':
-                item('disconnect', self._plugin_instance.get_fullname())
-
-            elif avm_data_type == 'call_direction':
-                for element in _calllist:
-                    if element['Type'] in ['1', '2']:
-                        item('incoming', self._plugin_instance.get_fullname())
-                        break
-                    if element['Type'] in ['3', '4']:
-                        item('outgoing', self._plugin_instance.get_fullname())
-                        break
-
-            elif avm_data_type == 'call_duration_incoming':
-                for element in _calllist:
-                    if element['Type'] in ['1', '2']:
-                        duration = element['Duration']
-                        duration = int(duration[0:1]) * 3600 + int(duration[2:4]) * 60
-                        item(duration, self._plugin_instance.get_fullname())
-                        break
-
-            elif avm_data_type == 'call_duration_outgoing':
-                for element in _calllist:
-                    if element['Type'] in ['3', '4']:
-                        duration = element['Duration']
-                        duration = int(duration[0:1]) * 3600 + int(duration[2:4]) * 60
-                        item(duration, self._plugin_instance.get_fullname())
-                        break
+            number = call.get('Caller') or ''
+            if direction == 'outgoing':  # own number with prefix, e.g. 'SIP: 1234'
+                number = ''.join(filter(str.isdigit, number))
+            hours, minutes = (call.get('Duration') or '0:00').split(':')
+            called_number = call.get('CalledNumber' if direction == 'incoming' else 'Called') or ''
+            self._set_items(
+                {
+                    f'last_caller_{direction}': call.get('Name') or call.get(partner) or 'Unbekannt',
+                    f'last_number_{direction}': number,
+                    f'last_called_number_{direction}': called_number,
+                    f'last_call_date_{direction}': f'{call["Date"]:%d.%m.%y %H:%M:%S}',
+                    f'call_duration_{direction}': int(hours) * 3600 + int(minutes) * 60,
+                }
+            )
 
     def item_list(self):
         """Returns duration item list of all monitor items"""
         return self._plugin_instance.get_monitor_items()
 
-    def item_list_gen(self) -> list:
-        """Returns duration item list of items for generic use"""
-        return self._plugin_instance.get_item_list(filter_key='monitor_item_type', filter_value='generic')
-
     def item_list_incoming(self) -> list:
         """Returns duration item list of items for incoming direction"""
-        return self._plugin_instance.get_item_list(filter_key='monitor_item_type', filter_value='incoming')
+        return self._plugin_instance.get_item_list(filter_key='direction', filter_value='in')
 
     def item_list_outgoing(self) -> list:
         """Returns duration item list of items for outgoing direction"""
-        return self._plugin_instance.get_item_list(filter_key='monitor_item_type', filter_value='outgoing')
+        return self._plugin_instance.get_item_list(filter_key='direction', filter_value='out')
 
-    def item_list_trigger(self) -> list:
-        """Returns duration item list of trigger items"""
-        return self._plugin_instance.get_item_list(filter_key='monitor_item_type', filter_value='trigger')
-
-    def duration_item_in(self):
-        """Returns duration item for in-direction"""
-        item_list = self._plugin_instance.get_item_list(filter_key='monitor_item_type', filter_value='duration_in')
-        if item_list:
-            return item_list[0]
-
-    def duration_item_out(self):
-        """Returns duration item for out-direction"""
-        item_list = self._plugin_instance.get_item_list(filter_key='monitor_item_type', filter_value='duration_out')
-        if item_list:
-            return item_list[0]
-
+    # Deprecated: not used by the plugin anymore, will be removed in a future version
     def item_count_total(self):
         """Returns number of monitor items (all items of MonitoringService service)"""
         return len(self.item_list())
 
-    def _listen(self, recv_buffer: int = 4096):
+    def _listen(self, stop: threading.Event, recv_buffer: int = 4096):
         """
         Function which listens to the established connection.
         """
-        self._listen_active = True
-        buffer = ''
-        while self._listen_active:
-            data = self.conn.recv(recv_buffer)
-            if data.decode('utf-8') == '' and self._listen_active:
-                self.logger.warning('CallMonitor connection not open anymore. Try to reconnect')
-                self.reconnect()
-            else:
-                if self.debug_log:
-                    self.logger.debug(f"Data Received from CallMonitor: '{data.decode('utf-8')}'")
-            buffer += data.decode('utf-8')
-            while buffer.find('\n') != -1:
-                line, buffer = buffer.split('\n', 1)
+        buffer = b''
+        while not stop.is_set():
+            try:
+                data = self.conn.recv(recv_buffer)
+            except OSError as e:
+                self.logger.debug(f'MonitoringService: Error {e!r} occurred while listening.')
+                data = b''
+
+            if not data:
+                if stop.is_set() or not self._restore_connection(stop):
+                    return
+                buffer = b''
+                continue
+
+            if self.debug_log:
+                self.logger.debug(f"Data Received from CallMonitor: '{data!r}'")
+            *lines, buffer = (buffer + data).split(b'\n')
+            for line in lines:
                 if line:
-                    self._parse_line(line)
+                    self._parse_line(line.decode('utf-8', errors='replace'))
 
-    def _start_counter(self, direction: str):
+    def _start_counter(self, direction: str, start: float):
         """
-        Start counter to measure duration of a call
-        """
-        self._call_connect_timestamp[direction] = time.monotonic()
-        self._call_active[direction] = True
+        Start counter to measure duration of a call, if there is an item for it
 
-        if direction == 'incoming':
-            self._duration_counter_thread_incoming = threading.Thread(
-                target=self._count_duration_incoming,
-                name=f'MonitoringService_Duration_Incoming_{self._plugin_instance.get_instance_name()}',
+        :param start: time.monotonic() at the connect of the call
+        """
+        self._stop_counter(direction)  # stop potential running counter for parallel (older) call
+        if not self._get_items(f'call_duration_{direction}'):
+            return
+
+        with self._counter_lock:
+            # an item update can disconnect the call monitor, while the event is still handled
+            if self._stop_listening.is_set():
+                return
+
+            stop = threading.Event()
+            thread = threading.Thread(
+                target=self._count_duration,
+                args=(direction, start, stop),
+                name=f'MonitoringService_Duration_{direction}_{self._plugin_instance.get_instance_name()}',
             )
-            self._duration_counter_thread_incoming.start()
-            self.logger.debug('Counter incoming - STARTED')
-        elif direction == 'outgoing':
-            self._duration_counter_thread_outgoing = threading.Thread(
-                target=self._count_duration_outgoing,
-                name=f'MonitoringService_Duration_Outgoing_{self._plugin_instance.get_instance_name()}',
-            )
-            self._duration_counter_thread_outgoing.start()
-            self.logger.debug('Counter outgoing - STARTED')
+            self._counters[direction] = (stop, thread)
+            thread.start()
+        self.logger.debug(f'Counter {direction} - STARTED')
 
     def _stop_counter(self, direction: str):
         """
-        Stop counter to measure duration of a call, but only stop if thread is active
+        Stop counter to measure duration of a call
         """
-        if self._call_active[direction]:
-            self._call_active[direction] = False
-            if self.debug_log:
-                self.logger.debug(f'STOPPING {direction}')
+        counter = self._counters.pop(direction, None)
+        if counter:
+            stop, thread = counter
+            stop.set()
+            # do not let the counter overwrite a value, which is set afterwards
+            if thread is not threading.current_thread() and thread.is_alive():
+                thread.join(1)
+            self.logger.debug(f'Counter {direction} - STOPPED')
 
-            if (
-                direction == 'incoming'
-                and self._duration_counter_thread_incoming
-                and self._duration_counter_thread_incoming.is_alive()
-            ):
-                try:
-                    self._duration_counter_thread_incoming.join(1)
-                except Exception as e:
-                    self.logger.warning(f'Error {e!r} occurred during stopping incoming counter of Callmonitor')
-                    pass
-
-            elif (
-                direction == 'outgoing'
-                and self._duration_counter_thread_outgoing
-                and self._duration_counter_thread_outgoing.is_alive()
-            ):
-                try:
-                    self._duration_counter_thread_outgoing.join(1)
-                except Exception as e:
-                    self.logger.warning(f'Error {e!r} occurred during stopping outgoing counter of Callmonitor')
-                    pass
-
-    def _count_duration_incoming(self):
+    def _count_duration(self, direction: str, start: float, stop: threading.Event):
         """
-        Count duration of incoming call and set item value
+        Count duration of a call and set item value every second
         """
-        while self._call_active['incoming']:
-            duration_item = self.duration_item_in()
-            if duration_item is not None:
-                duration = time.monotonic() - self._call_connect_timestamp['incoming']
-                self.logger.debug(f'Incoming call duration: {duration} seconds')
-                duration_item(int(duration), self._plugin_instance.get_fullname())
-            time.sleep(1)
-
-    def _count_duration_outgoing(self):
-        """
-        Count duration of outgoing call and set item value
-        """
-        while self._call_active['outgoing']:
-            duration_item = self.duration_item_out()
-            if duration_item is not None:
-                duration = time.monotonic() - self._call_connect_timestamp['outgoing']
-                self.logger.debug(f'Outgoing call duration: {duration} seconds')
-                duration_item(int(duration), self._plugin_instance.get_fullname())
-            time.sleep(1)
+        while not stop.is_set():
+            self._set_items({f'call_duration_{direction}': int(time.monotonic() - start)})
+            stop.wait(1)
 
     def _parse_line(self, line: str):
         """
@@ -5062,12 +5651,20 @@ class Callmonitor:
             elif lines[1] == 'CONNECT':
                 self._trigger('', '', lines[0], lines[2], lines[1], lines[3])
             elif lines[1] == 'DISCONNECT':
-                self._trigger('', '', '', lines[2], lines[1], '')
+                self._trigger('', '', '', lines[2], lines[1], '', lines[3])
         except Exception as e:
             self.logger.error(f'MonitoringService: {type(e).__name__} while handling Callmonitor response: {e}')
             self.logger.error(f'Callmonitor response: {lines}')
 
-    def _trigger(self, call_from: str, call_to: str, dt: str, callid: str, event: str, branch: str):
+    def _get_contact_name(self, phone_number: str) -> str:
+        """Return the name of the contact or the number, if there is no contact or the phone book is not available"""
+        try:
+            return self._callback(phone_number) or phone_number
+        except Exception as e:
+            self.logger.warning(f'MonitoringService: phone book not available: {type(e).__name__}')
+            return phone_number
+
+    def _trigger(self, call_from: str, call_to: str, dt: str, callid: str, event: str, branch: str, duration: str = ''):
         """
         Triggers the event: sets item values and looks up numbers in the phone book.
         """
@@ -5076,181 +5673,91 @@ class Callmonitor:
                 f'_trigger: Event={event}, Call from={call_from}, Call to={call_to}, Time={dt}, CallID={callid}, Branch={branch}'
             )
 
-        # set generic item value
-        for item in self.item_list_gen():
-            item_config = self._plugin_instance.get_item_config(item)
-            avm_data_type = item_config['avm_data_type']
+        # the filter applies to all events of an incoming call, the following ones are known by the ID only
+        if event == 'RING' and self._call_monitor_incoming_filter not in call_to:
+            self._ignored_calls.add(callid)
+            return
+        if event in ('RING', 'CALL'):
+            self._ignored_calls.discard(callid)
+        elif callid in self._ignored_calls:
+            if event == 'DISCONNECT':
+                self._ignored_calls.discard(callid)
+            return
 
-            if avm_data_type == 'call_event':
-                item(event.lower(), self._plugin_instance.get_fullname())
-            if avm_data_type == 'call_direction':
-                if event == 'RING':
-                    item('incoming', self._plugin_instance.get_fullname())
-                else:
-                    item('outgoing', self._plugin_instance.get_fullname())
+        self._set_items({'call_event': event.lower()})
 
-        # handle incoming call
         if event == 'RING':
-            # process "trigger items"
-            for trigger_item in self.item_list_trigger():
-                item_config = self._plugin_instance.get_item_config(trigger_item)
-                avm_data_type = item_config['avm_data_type']
-                avm_incoming_allowed = item_config['avm_incoming_allowed']
-                avm_target_number = item_config['avm_target_number']
+            self._set_items({'call_direction': 'incoming'})
+            self._set_trigger_items(call_from, call_to)
+            self._handle_new_call('incoming', call_from, call_to, dt, callid, event)
 
-                trigger_item(0, self._plugin_instance.get_fullname())
-                if self.debug_log:
-                    self.logger.debug(f'{avm_data_type} {call_from} {call_to}')
-                if avm_incoming_allowed == call_from and avm_target_number == call_to:
-                    trigger_item(1, self._plugin_instance.get_fullname())
-
-            # process incoming call, if caller not in _call_monitor_incoming_filter
-            if self._call_monitor_incoming_filter in call_to:
-                # set call id for incoming call
-                self._call_incoming_cid = callid
-
-                # reset duration for incoming calls
-                duration_item = self.duration_item_in()
-                if duration_item is not None:
-                    duration_item(0, self._plugin_instance.get_fullname())
-
-                # process items specific to incoming calls
-                for item in self.item_list_incoming():
-                    item_config = self._plugin_instance.get_item_config(item)
-                    avm_data_type = item_config['avm_data_type']
-
-                    if avm_data_type == 'is_call_incoming':
-                        if self.debug_log:
-                            self.logger.debug('Setting is_call_incoming: True')
-                        item(True, self._plugin_instance.get_fullname())
-                    elif avm_data_type == 'last_caller_incoming':
-                        if call_from:
-                            name = self._callback(call_from)
-                            if name:
-                                item(name, self._plugin_instance.get_fullname())
-                            else:
-                                item(call_from, self._plugin_instance.get_fullname())
-                        else:
-                            item('Unbekannt', self._plugin_instance.get_fullname())
-                    elif avm_data_type == 'last_call_date_incoming':
-                        if self.debug_log:
-                            self.logger.debug(f'Setting last_call_date_incoming: {time}')
-                        item(str(dt), self._plugin_instance.get_fullname())
-                    elif avm_data_type == 'call_event_incoming':
-                        if self.debug_log:
-                            self.logger.debug(f'Setting call_event_incoming: {event.lower()}')
-                        item(event.lower(), self._plugin_instance.get_fullname())
-                    elif avm_data_type == 'last_number_incoming':
-                        if self.debug_log:
-                            self.logger.debug(f'Setting last_number_incoming: {call_from}')
-                        item(call_from, self._plugin_instance.get_fullname())
-                    elif avm_data_type == 'last_called_number_incoming':
-                        if self.debug_log:
-                            self.logger.debug(f'Setting last_called_number_incoming: {call_to}')
-                        item(call_to, self._plugin_instance.get_fullname())
-
-        # handle outgoing call
         elif event == 'CALL':
-            # set call id for outgoing call
-            self._call_outgoing_cid = callid
+            self._set_items({'call_direction': 'outgoing'})
+            self._handle_new_call('outgoing', call_from, call_to, dt, callid, event)
 
-            # reset duration for outgoing calls
-            duration_item = self.duration_item_out()
-            if duration_item is not None:
-                duration_item(0, self._plugin_instance.get_fullname())
+        elif callid in self._calls:
+            self._handle_current_call(callid, event, duration)
 
-            # process items specific to outgoing calls
-            for item in self.item_list_outgoing():
-                item_config = self._plugin_instance.get_item_config(item)
-                avm_data_type = item_config['avm_data_type']
+    def _set_trigger_items(self, call_from: str, call_to: str):
+        """Set the trigger items matching both numbers of an incoming call, reset the other ones"""
+        for item in self._get_items('monitor_trigger'):
+            item_config = self._plugin_instance.get_item_config(item)
+            item(0, self._plugin_instance.get_fullname())
+            if item_config['avm_incoming_allowed'] == call_from and item_config['avm_target_number'] == call_to:
+                item(1, self._plugin_instance.get_fullname())
 
-                if avm_data_type == 'is_call_outgoing':
-                    item(True, self._plugin_instance.get_fullname())
-                elif avm_data_type == 'last_caller_outgoing':
-                    name = self._callback(call_to)
-                    if name:
-                        item(name, self._plugin_instance.get_fullname())
-                    else:
-                        item(call_to, self._plugin_instance.get_fullname())
-                elif avm_data_type == 'last_call_date_outgoing':
-                    item(str(dt), self._plugin_instance.get_fullname())
-                elif avm_data_type == 'call_event_outgoing':
-                    item(event.lower(), self._plugin_instance.get_fullname())
-                elif avm_data_type == 'last_number_outgoing':
-                    item(call_from, self._plugin_instance.get_fullname())
-                elif avm_data_type == 'last_called_number_outgoing':
-                    item(call_to, self._plugin_instance.get_fullname())
+    def _handle_new_call(self, direction: str, call_from: str, call_to: str, dt: str, callid: str, event: str):
+        """Handle RING and CALL"""
+        self._calls[callid] = direction
+        self._connected.pop(callid, None)
+        partner = call_from if direction == 'incoming' else call_to
+        # keep the duration of a connected call, which is still running
+        values = {} if self._get_connected_call(direction) else {f'call_duration_{direction}': 0}
+        self._set_items(
+            {
+                **values,
+                f'is_call_{direction}': True,
+                f'last_call_date_{direction}': dt,
+                f'call_event_{direction}': event.lower(),
+                f'last_number_{direction}': call_from,
+                f'last_called_number_{direction}': call_to,
+                # last one, because it needs a request to the phone book
+                f'last_caller_{direction}': lambda: self._get_contact_name(partner) if partner else 'Unbekannt',
+            }
+        )
 
-        # handle established connection
-        elif event == 'CONNECT':
-            # handle OUTGOING calls
-            if callid == self._call_outgoing_cid:
-                if (
-                    self.duration_item_out() is not None
-                ):  # start counter thread only if duration item set and call is outgoing
-                    self._stop_counter('outgoing')  # stop potential running counter for parallel (older) outgoing call
-                    self._start_counter('outgoing')
-                for item in self.item_list_outgoing():
-                    item_config = self._plugin_instance.get_item_config(item)
-                    avm_data_type = item_config['avm_data_type']
+    def _get_connected_call(self, direction: str) -> Union[str, None]:
+        """Return the ID of the latest connected call of the direction, whose duration is shown"""
+        connected = [callid for callid in self._connected if self._calls.get(callid) == direction]
+        return max(connected, key=self._connected.__getitem__, default=None)
 
-                    if avm_data_type == 'call_event_outgoing':
-                        item(event.lower(), self._plugin_instance.get_fullname())
-                        break
+    def _handle_current_call(self, callid: str, event: str, duration: str):
+        """Handle CONNECT and DISCONNECT of a current call"""
+        direction = self._calls[callid]
+        if event == 'CONNECT':
+            self._connected[callid] = time.monotonic()
+            self._start_counter(direction, self._connected[callid])
+            self._set_items({f'call_event_{direction}': event.lower()})
+            return
 
-            # handle INCOMING calls
-            elif callid == self._call_incoming_cid:
-                if (
-                    self.duration_item_in() is not None
-                ):  # start counter thread only if duration item set and call is incoming
-                    self._stop_counter('incoming')  # stop potential running counter for parallel (older) incoming call
-                    if self.debug_log:
-                        self.logger.debug('Starting Counter for Call Time')
-                    self._start_counter('incoming')
-                for item in self.item_list_incoming():
-                    item_config = self._plugin_instance.get_item_config(item)
-                    avm_data_type = item_config['avm_data_type']
+        shown = self._get_connected_call(direction) == callid
+        del self._calls[callid]
+        self._connected.pop(callid, None)
+        remaining = self._get_connected_call(direction)
+        if shown:
+            self._stop_counter(direction)
+            if remaining:
+                self._start_counter(direction, self._connected[remaining])
+            elif duration.isdigit():  # exact duration by the device
+                self._set_items({f'call_duration_{direction}': int(duration)})
 
-                    if avm_data_type == 'call_event_incoming':
-                        if self.debug_log:
-                            self.logger.debug(f'Setting call_event_incoming: {event.lower()}')
-                        item(event.lower(), self._plugin_instance.get_fullname())
-
-        # handle ended connection
-        elif event == 'DISCONNECT':
-            # handle OUTGOING calls
-            if callid == self._call_outgoing_cid:
-                for item in self.item_list_outgoing():
-                    item_config = self._plugin_instance.get_item_config(item)
-                    avm_data_type = item_config['avm_data_type']
-
-                    if avm_data_type == 'call_event_outgoing':
-                        item(event.lower(), self._plugin_instance.get_fullname())
-                    elif avm_data_type == 'is_call_outgoing':
-                        item(False, self._plugin_instance.get_fullname())
-                if self.duration_item_out() is not None:  # stop counter threads
-                    self._stop_counter('outgoing')
-                self._call_outgoing_cid = None
-
-            # handle INCOMING calls
-            elif callid == self._call_incoming_cid:
-                for item in self.item_list_incoming():
-                    item_config = self._plugin_instance.get_item_config(item)
-                    avm_data_type = item_config['avm_data_type']
-
-                    if avm_data_type == 'call_event_incoming':
-                        if self.debug_log:
-                            self.logger.debug(f'Setting call_event_incoming: {event.lower()}')
-                        item(event.lower(), self._plugin_instance.get_fullname())
-                    elif avm_data_type == 'is_call_incoming':
-                        if self.debug_log:
-                            self.logger.debug('Setting is_call_incoming: False')
-                        item(False, self._plugin_instance.get_fullname())
-                if self.duration_item_in() is not None:  # stop counter threads
-                    if self.debug_log:
-                        self.logger.debug('Stopping Counter for Call Time')
-                    self._stop_counter('incoming')
-                self._call_incoming_cid = None
+        # there can be another call of this direction, e.g. with call waiting
+        if remaining:
+            self._set_items({f'call_event_{direction}': 'connect'})
+        elif direction in self._calls.values():
+            self._set_items({f'call_event_{direction}': 'ring' if direction == 'incoming' else 'call'})
+        else:
+            self._set_items({f'call_event_{direction}': event.lower(), f'is_call_{direction}': False})
 
 
 class FritzHttpInterfaceError(Exception):
@@ -5296,24 +5803,38 @@ def get_node_value_as_int(elem, node) -> int:
         return 0
 
 
+def get_optional_node_value_as_int(elem, node) -> Union[int, None]:
+    """Return the value or None, if it is not contained or empty"""
+    return get_node_value_as_int(elem, node) if get_node_value(elem, node) else None
+
+
 def get_node_value_as_int_as_bool(elem, node) -> bool:
     value = get_node_value_as_int(elem, node)
     return bool(value)
 
 
-def get_temp_from_node(elem, node) -> float:
-    value = get_node_value_as_int(elem, node)
-    return float(value) / 2
+def get_optional_node_value_as_int_as_bool(elem, node) -> Union[bool, None]:
+    """Return the value or None, if it is not contained or empty"""
+    value = get_optional_node_value_as_int(elem, node)
+    return None if value is None else bool(value)
 
 
-def get_node_value_as_float_1000(elem, node) -> float:
-    value = get_node_value_as_int(elem, node)
-    return float(value) / 1000
+def get_temp_from_node(elem, node) -> Union[float, None]:
+    """Return the temperature of a thermostat value or None, if it is not contained or empty"""
+    value = get_optional_node_value_as_int(elem, node)
+    return None if value is None else value / 2
 
 
-def get_node_value_as_float_10(elem, node) -> float:
-    value = get_node_value_as_int(elem, node)
-    return float(value) / 10
+def get_node_value_as_float_1000(elem, node) -> Union[float, None]:
+    """Return the value divided by 1000 or None, if it is not contained or empty"""
+    value = get_optional_node_value_as_int(elem, node)
+    return None if value is None else value / 1000
+
+
+def get_node_value_as_float_10(elem, node) -> Union[float, None]:
+    """Return the value divided by 10 or None, if it is not contained or empty"""
+    value = get_optional_node_value_as_int(elem, node)
+    return None if value is None else value / 10
 
 
 def lxml_element_to_dict(node):
@@ -5338,6 +5859,19 @@ def lxml_element_to_dict(node):
         else:
             result[key] = value
     return result
+
+
+def deflection_list_to_dict(deflection_list: str) -> dict:
+    """Return the deflections of the XML list by their id"""
+    if not deflection_list.strip():
+        return {}
+
+    xmlparser = ET.XMLParser(resolve_entities='internal')
+    deflections = {}
+    for entry in ET.fromstring(deflection_list.encode('utf-8'), parser=xmlparser).iter('Item'):
+        values = {element.tag: element.text or '' for element in entry}
+        deflections[to_int(values.pop('DeflectionId', len(deflections)))] = values
+    return deflections
 
 
 def request_response_to_xml(request):

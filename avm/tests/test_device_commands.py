@@ -1,11 +1,13 @@
 """Requests sent to the Fritz!Box via TR-064 and AHA-HTTP interface."""
 
+import datetime
 import logging
 import unittest
 from types import SimpleNamespace
 from unittest import mock
+from xml.etree import ElementTree
 
-from plugins.avm import FritzDevice, FritzHome
+from plugins.avm import AHA_STATS_ATTRIBUTES, FritzBoxConnector, FritzDevice, FritzHome
 
 
 class TestTr064Commands(unittest.TestCase):
@@ -82,7 +84,7 @@ class TestTr064Commands(unittest.TestCase):
         self.assertEqual(self.calls, ['terminated'])
 
     def test_wol_addresses_lan_device(self):
-        hosts = SimpleNamespace(X_AVM_DE_GetAutoWakeOnLANByMACAddress=lambda **kwargs: self.calls.append(kwargs))
+        hosts = SimpleNamespace(X_AVM_DE_WakeOnLANByMACAddress=lambda **kwargs: self.calls.append(kwargs))
         client = SimpleNamespace(LANDevice=SimpleNamespace(Hosts=hosts))
 
         with mock.patch.object(self.device, 'client', client):
@@ -145,22 +147,89 @@ class TestTr064Commands(unittest.TestCase):
         guest_time.assert_not_called()
 
 
+class TestDeviceStatistics(unittest.TestCase):
+    SOCKET = """<devicestats>
+        <temperature><stats count="3" grid="900" datatime="10000">245,-,250</stats></temperature>
+        <voltage><stats count="2" grid="10" datatime="10000">228615,229040</stats></voltage>
+        <power><stats count="2" grid="10" datatime="10000">1067,0</stats></power>
+        <energy><stats count="1" grid="2678400" datatime="10000">413</stats>
+            <stats count="3" grid="86400" datatime="1000000">41,0,126</stats></energy>
+    </devicestats>"""
+    SENSOR = """<devicestats>
+        <temperature><stats count="1" grid="900" datatime="10000">200</stats></temperature>
+        <humidity><stats count="1" grid="900" datatime="10000">55</stats></humidity>
+    </devicestats>"""
+
+    def setUp(self):
+        self.home = object.__new__(FritzHome)
+        self.home.logger = logging.getLogger(__name__)
+        self.home.device_statistics_min_grid = 0
+        self.responses = {'socket': self.SOCKET, 'sensor': self.SENSOR, 'unused': self.SENSOR, 'offline': None}
+        self.devices = {ain: SimpleNamespace(ain=ain) for ain in self.responses}
+        self.home.get_devices = lambda: list(self.devices.values())
+        self.home.aha_request = mock.Mock(side_effect=self.get_response)
+
+        configs = [{'avm_data_type': name, 'index': ain} for name in AHA_STATS_ATTRIBUTES for ain in self.responses]
+        configs = [config for config in configs if config['index'] != 'unused']
+        configs.append({'avm_data_type': 'power', 'index': 'unused'})
+        self.home._plugin_instance = SimpleNamespace(
+            get_smarthome_items=lambda: configs, get_item_config=lambda config: config
+        )
+
+    def get_response(self, command, ain):
+        response = self.responses[ain]
+        return None if response is None else ElementTree.fromstring(response)
+
+    def test_all_statistics_of_a_device(self):
+        self.home.add_device_statistics_to_devices()
+        socket = self.devices['socket']
+        self.assertEqual(socket.statistics_temp, [[8200, 25.0], [10000, 24.5]])
+        self.assertEqual(socket.statistics_voltage, [[9990, 229.04], [10000, 228.615]])
+        self.assertEqual(socket.statistics_power, [[9990, 0.0], [10000, 10.67]])
+        self.assertEqual(socket.statistics_energy, [[10000, 413]])
+        self.assertEqual(socket.statistics_energy_daily, [[827200, 126], [913600, 0], [1000000, 41]])
+        self.assertFalse(hasattr(socket, 'statistics_hum'))
+        self.assertEqual(self.devices['sensor'].statistics_temp, [[10000, 20.0]])
+        self.assertEqual(self.devices['sensor'].statistics_hum, [[10000, 55]])
+        self.assertFalse(hasattr(self.devices['sensor'], 'statistics_energy_daily'))
+        self.assertEqual(self.home.device_statistics_min_grid, 10)
+
+    def test_monthly_statistics_use_calendar_months(self):
+        def timestamp(*date):
+            return int(datetime.datetime(*date, 12, 30).timestamp())
+
+        newest = timestamp(2026, 3, 31)
+        self.responses['socket'] = f"""<devicestats><energy>
+            <stats count="5" grid="2678400" datatime="{newest}">5,4,3,-,1</stats></energy></devicestats>"""
+        self.assertEqual(
+            self.home.get_device_statistics_series('socket')['statistics_energy'],
+            [[timestamp(2025, 11, 30), 1], [timestamp(2026, 1, 31), 3], [timestamp(2026, 2, 28), 4], [newest, 5]],
+        )
+
+    def test_one_request_for_devices_used_by_items(self):
+        self.home.add_device_statistics_to_devices()
+        requested = [call.kwargs['ain'] for call in self.home.aha_request.call_args_list]
+        self.assertEqual(sorted(requested), ['offline', 'sensor', 'socket'])
+
+    def test_statistics_match_item_attributes(self):
+        self.assertEqual(set(FritzHome.STATISTICS), set(AHA_STATS_ATTRIBUTES))
+
+
 class TestAhaRequests(unittest.TestCase):
     def setUp(self):
         self.home = object.__new__(FritzHome)
         self.home.logger = logging.getLogger(__name__)
-        self.home.verify = False
-        self.home._sid = '1234567890abcdef'
+        self.home.connector = FritzBoxConnector('fritz.box', False, False, 'user', 'password', self.home.logger)
+        self.home.connector.sid = '1234567890abcdef'
         self.home._timeout = 10
         self.home.get_state = lambda ain: True
 
     def test_request_passes_timeout(self):
         session = mock.MagicMock()
-        session.__enter__.return_value = session
         session.get.return_value = SimpleNamespace(
             status_code=200, headers={'content-type': 'text/plain; charset=utf-8'}, text='1'
         )
-        self.home._session = session
+        self.home.connector.session = session
 
         self.home._request('http://fritz.box', {})
 
