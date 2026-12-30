@@ -113,6 +113,7 @@ class KNX(SmartPlugin):
         self._init_ga = []
         self._init_awaiting = set()  # group addresses with a knx_init read whose response is still due
         self._cache_ga = []  # group addresses which should be initalized by the knxd cache
+        self._initialized_ga = []  # knx_cache and knx_init group addresses requested once, refreshed on reconnect
         self._warned_no_group_cache = False  # warn only once about knxd rejecting cache requests
         self._cache_reads = CacheReadTracker(KNXD_CACHEREAD_RETRY_DELAYS)  # group addresses without a cache value yet
         self._cache_ga_response_no_value = []  # group adresses for which a response from knxd did not provide a value
@@ -370,9 +371,12 @@ class KNX(SmartPlugin):
             item = kwargs[ITEM]
         else:
             item = 'unknown item'
+        if not self.alive:
+            # a job which was already running while the plugin was stopped must not schedule itself again
+            return
         if 'ga' in kwargs:
             self.groupread(kwargs['ga'])
-            if self._log_own_packets is True and self.alive:
+            if self._log_own_packets is True:
                 self._busmonitor(self._bm_format_poll.format(self.get_instance_name(), 'POLL', kwargs['ga']))
         else:
             self.logger.warning(self.translate('problem polling {}, no known ga').format(item))
@@ -424,12 +428,16 @@ class KNX(SmartPlugin):
         # set next kind of data to expect from connection
         self._frames.reset()
 
-        # if this is the first connect after init of plugin then read the
-        # group addresses from knxd which have the knx_cache attribute
+        # values may have changed on the bus while there was no connection
+        self._refresh_from_cache()
+
+        # read the group addresses with the knx_cache attribute which have not been
+        # requested yet: all on first connect, later those of new or changed items
         if self._cache_ga != []:
             if self.logger.isEnabledFor(logging.DEBUG):
                 self.logger.debug(self.translate('reading knxd cache'))
             self._cacheread_all(self._cache_reads.start(self._cache_ga))
+            self._mark_initialized(self._cache_ga)
             self._cache_ga = []
             if self.logger.isEnabledFor(logging.DEBUG):
                 self.logger.debug(self.translate('finished reading knxd cache'))
@@ -450,9 +458,27 @@ class KNX(SmartPlugin):
                 self._init_awaiting.update(self._init_ga)
                 for ga in self._init_ga:
                     self.groupread(ga)
+                self._mark_initialized(self._init_ga)
                 self._init_ga = []
                 if self.logger.isEnabledFor(logging.DEBUG):
                     self.logger.debug(self.translate('finished knxd init read'))
+
+    def _mark_initialized(self, gas):
+        """Remember group addresses whose initial value was requested, to refresh them on the next connect"""
+        self._initialized_ga = list(dict.fromkeys(self._initialized_ga + gas))
+
+    def _refresh_from_cache(self):
+        """
+        Look up the group addresses requested on an earlier connect in the knxd cache again, without bus reads
+
+        Has to be called before the group connection is opened. Addresses knxd has no value for keep their value.
+        """
+        for ga in self._initialized_ga:
+            if ga in self._cache_ga or ga in self._init_ga:
+                continue  # is about to be read anyway
+            pkt = self._cacheread_request(ga, KNXD.CACHE_READ_NOWAIT)
+            if pkt is not None:
+                self._send(pkt)
 
     def encode(self, data, dpt):
         return dpts.encode[str(dpt)](data)
@@ -539,6 +565,11 @@ class KNX(SmartPlugin):
         if len(knx_data) < 6:
             if is_cache_reply and len(knx_data) == 4:
                 dst = self.decode(knx_data[2:4], 'ga')
+                if knxd_msg_type == KNXD.CACHE_READ_NOWAIT and dst not in self._cache_reads.pending:
+                    # refresh after a reconnect, the items keep their values
+                    if self.logger.isEnabledFor(logging.DEBUG):
+                        self.logger.debug(f'cache refresh: knxd has no value for ga {dst}')
+                    return
                 self._cache_ga_response_no_value.append(dst)
                 self.logger.log(self._cache_problem_loglevel(), f'cache miss: knxd has no value for ga {dst}')
             else:
@@ -603,12 +634,13 @@ class KNX(SmartPlugin):
 
         # further inspect what to do next
         if flg == 'write' or flg == 'response':
-            if dst not in self.gal:  # update item/logic
+            listeners = self.gal.get(dst)
+            if listeners is None:  # neither item nor logic to update
                 self._busmonitor(
                     self._bm_format.format(self.get_instance_name(), src, dst, binascii.hexlify(payload).decode())
                 )
                 return
-            dpt = self.gal[dst][DPT]
+            dpt = listeners[DPT]
             try:
                 val = self.decode(payload, dpt)
             except Exception as e:
@@ -627,6 +659,8 @@ class KNX(SmartPlugin):
                 # print "out:{0}".format(out)
 
                 was_waiting_for_cache = self._cache_reads.answered(dst)
+                # a cache value nobody waits for is a refresh after a reconnect: no news if the item has it already
+                is_refresh = knxd_msg_type == KNXD.CACHE_READ_NOWAIT and not was_waiting_for_cache
                 is_init_response = flg == 'response' and dst in self._init_awaiting
                 self._init_awaiting.discard(dst)
                 is_initial_value = (
@@ -647,8 +681,10 @@ class KNX(SmartPlugin):
                 src_wrk += src + ':ga=' + dst
                 if is_initial_value:
                     src_wrk += f':{KNX_SOURCE_INIT}'
-                for item in self.gal[dst][ITEMS]:
+                for item in listeners[ITEMS]:
                     item_val = self._dpt2_from_bus(val, dpt, item)
+                    if is_refresh and item() == item_val:
+                        continue
                     if self.logger.isEnabledFor(logging.DEBUG):
                         self.logger.debug(
                             "Set Item '{}' to value '{}' caller='{}', source='{}', dest='{}'".format(
@@ -656,7 +692,7 @@ class KNX(SmartPlugin):
                             )
                         )
                     item(item_val, self.get_shortname(), src_wrk, dst)
-                for logic in self.gal[dst][LOGICS]:
+                for logic in [] if is_refresh else listeners[LOGICS]:
                     if self.logger.isEnabledFor(logging.DEBUG):
                         self.logger.debug(
                             "Trigger Logic '{}' from caller='{}', source='{}', value '{}', dest='{}'".format(
@@ -680,19 +716,20 @@ class KNX(SmartPlugin):
                 self.logger.debug("Device with physical address '{}' requests read for ga '{}'".format(src, dst))
             if self.enable_stats:
                 self.stats_last_read = self.shtime.now()
-            if dst in self.gar:  # read item
-                if self.gar[dst][ITEM] is not None:
-                    item = self.gar[dst][ITEM]
+            replier = self.gar.get(dst)
+            if replier is not None:  # read item
+                if replier[ITEM] is not None:
+                    item = replier[ITEM]
                     dpt = self.get_iattr_value(item.conf, KNX_DPT)
                     val = self._dpt2_to_bus(item(), dpt, item)
                     if self.logger.isEnabledFor(logging.DEBUG):
                         self.logger.debug(
-                            "groupwrite value '{}' to ga '{}' as DPT '{}' as response".format(dst, val, dpt)
+                            "groupwrite value '{}' to ga '{}' as DPT '{}' as response".format(val, dst, dpt)
                         )
                     if self._log_own_packets is True:
                         self._busmonitor(self._bm_format.format(self.get_instance_name(), src, dst, val))
                     self.groupwrite(dst, val, dpt, 'response')
-                if self.gar[dst][LOGIC] is not None:
+                if replier[LOGIC] is not None:
                     src_wrk = self.get_instance_name()
                     if src_wrk != '':
                         src_wrk += ':'
@@ -700,10 +737,10 @@ class KNX(SmartPlugin):
                     if self.logger.isEnabledFor(logging.DEBUG):
                         self.logger.debug(
                             "Trigger Logic '{}' from caller='{}', source='{}', dest='{}'".format(
-                                self.gar[dst][LOGIC], self.get_shortname(), src_wrk, dst
+                                replier[LOGIC], self.get_shortname(), src_wrk, dst
                             )
                         )
-                    self.gar[dst][LOGIC].trigger(self.get_shortname(), src_wrk, None, dst)
+                    replier[LOGIC].trigger(self.get_shortname(), src_wrk, None, dst)
 
     def handle_other_knxd_messages(self, knxd_msg_type, data):
         """to approach a two way communication we need to know more about the other messages"""
@@ -760,11 +797,7 @@ class KNX(SmartPlugin):
         if self.logger.isEnabledFor(logging.DEBUG):
             self.logger.debug("Plugin '{}': stop method called".format(self.get_fullname()))
         self.alive = False
-        if self.scheduler_get(self._cacheread_retry_jobname()):
-            self.scheduler_remove(self._cacheread_retry_jobname())
-        # added to effect better cleanup on stop
-        if self.scheduler_get(f'KNX[{self.get_instance_name()}] time'):
-            self.scheduler_remove(f'KNX[{self.get_instance_name()}] time')
+        self.scheduler_remove_all()
         self._client.close()
 
     def parse_item(self, item):
@@ -795,6 +828,7 @@ class KNX(SmartPlugin):
             or self.has_iattr(item.conf, KNX_LISTEN)
             or self.has_iattr(item.conf, KNX_INIT)
             or self.has_iattr(item.conf, KNX_CACHE)
+            or self.has_iattr(item.conf, KNX_POLL)
         ):
             self.logger.warning('Ignoring {}: please add knx_dpt.'.format(item))
             return None
@@ -802,6 +836,8 @@ class KNX(SmartPlugin):
             return None
         if self.logger.isEnabledFor(logging.DEBUG):
             self.logger.debug('Item {} is mapped to KNX Instance {}'.format(item, self.get_instance_name()))
+        # the core calls unparse_item() only for registered items
+        self.add_item(item, config_data_dict={KNX_DPT: dpt})
 
         if self.has_iattr(item.conf, KNX_LISTEN):
             knx_listen = self.get_iattr_value(item.conf, KNX_LISTEN)
@@ -898,10 +934,44 @@ class KNX(SmartPlugin):
 
         return None
 
+    def unparse_item(self, item):
+        """
+        Forget all group addresses of an item, called when the item is removed or before it is parsed again
+
+        :param item: The item to forget.
+        """
+        self._forget(ITEM, ITEMS, lambda known: known is item)
+        self._startup_polling.pop(item, None)
+
+        self._init_ga = [ga for ga in self._init_ga if ga in self.gal]
+        self._cache_ga = [ga for ga in self._cache_ga if ga in self.gal]
+        self._initialized_ga = [ga for ga in self._initialized_ga if ga in self.gal]
+
+    def _forget(self, single, multiple, matches):
+        """
+        Remove an item or a logic from the group addresses to listen and to reply to
+
+        The lists are replaced and not changed, because a telegram may be handled in another thread meanwhile.
+
+        :param single: key of the object in ``self.gar``, ITEM or LOGIC
+        :param multiple: key of the objects in ``self.gal``, ITEMS or LOGICS
+        :param matches: function telling if a known object is the one to remove
+        """
+        for ga, listeners in list(self.gal.items()):
+            if any(matches(known) for known in listeners[multiple]):
+                listeners[multiple] = [known for known in listeners[multiple] if not matches(known)]
+                if not listeners[ITEMS] and not listeners[LOGICS]:
+                    del self.gal[ga]
+        for ga, replier in list(self.gar.items()):
+            if replier[single] is not None and matches(replier[single]):
+                del self.gar[ga]
+
     def parse_logic(self, logic):
         """
-        Plugin parse_logic method
+        Plugin parse_logic method, is called again with a new object when a logic is reloaded
         """
+        self._forget(LOGIC, LOGICS, lambda known: known.name == logic.name)
+
         if KNX_DPT in logic.conf:
             dpt = logic.conf[KNX_DPT]
             if dpt not in dpts.decode:
@@ -933,7 +1003,7 @@ class KNX(SmartPlugin):
                 if self.logger.isEnabledFor(logging.DEBUG):
                     self.logger.debug('{} reply to {}'.format(logic, ga))
                 if ga in self.gar:
-                    if self.gar[ga][LOGIC] is False:
+                    if self.gar[ga][LOGIC] is None:
                         obj = self.gar[ga][ITEM]
                     else:
                         obj = self.gar[ga][LOGIC]
@@ -994,15 +1064,10 @@ class KNX(SmartPlugin):
     - adresses that can't satisfy cache requests
     """
 
-    def enable_stats(self):
-        """
-        Enables the tracking of KNX telegrams during runtime of SmartHomeNG
-        """
-        self.enable_stats = True
-
     def disable_stats(self):
         """
-        Disables the tracking of KNX telegrams during runtime of SmartHomeNG
+        Disables the tracking of KNX telegrams during runtime of SmartHomeNG,
+        setting the attribute ``enable_stats`` to True enables it again.
         It might be a good idea to clear your stats afterwards with clear_stats()
         """
         self.enable_stats = False

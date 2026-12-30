@@ -226,6 +226,11 @@ Funktionsweise des Cache-Lesens
   Cache-Anfrage alle Gruppentelegramme ablehnt. Das Plugin sendet dort deshalb nur die Cache-Anfragen der Startphase.
 - Gruppenadressen, die danach noch ohne Wert sind, werden mit dem Loglevel aus dem Parameter
   ``loglevel_knxd_cache_problems`` protokolliert und im Webinterface rot markiert.
+- Nach einer Unterbrechung der Verbindung zum knxd und nach jedem Stoppen und Starten des Plugins (z.B. weil ein Item
+  geändert wurde) fragt das Plugin alle bereits eingelesenen Gruppenadressen aus ``knx_cache`` und ``knx_init`` erneut
+  ab. Das geschieht nur im Cache und erzeugt keine Lesetelegramme auf dem Bus. Es werden nur Items gesetzt, deren Wert
+  sich geändert hat, Logiken werden dabei nicht ausgelöst. Wurde der knxd selbst neu gestartet, ist sein Cache leer und
+  die Items behalten ihren Wert bis zum nächsten Telegramm.
 - Werte, die ein Item beim Start initialisieren, tragen im Source den Suffix ``:init``, z.B.
   ``knx:1.1.5:ga=1/1/1:init``. Das betrifft die Antworten des knxd-Caches (``knx_cache``), die verspätete Antwort des
   Busses auf eine vom knxd gestellte Leseanforderung und die erste Antwort auf ein ``knx_init``. Schreibtelegramme
@@ -286,6 +291,9 @@ Der zweite Tab zeigt Statistiken zu den Gruppenadressen:
    Taucht die Gruppenadresse dort auf, wird der Eintrag rot eingefärbt als Hinweis das die Konfiguration überprüft werden sollte.
    Oftmals haben knx Geräte für eine Gruppenadresse die mit knx_cache ausgelesen werden soll kein Leseflag in der ETS gesetzt bekommen.
    Es ist möglich den Loglevel mit dem diese fehlerhaften Rückmeldungen geloggt werden in der Plugin Konfiguration festzulegen.
+
+Die Statistik wird mit dem Parameter ``enable_stats`` eingeschaltet. Zur Laufzeit lässt sie sich, z.B. in einer Logik, mit
+``sh.plugins.knx.enable_stats = True`` ein- und mit ``sh.plugins.knx.disable_stats()`` ausschalten.
 
 Der dritte Tab zeigt Statistiken zu den physikalischen Adressen:
 
