@@ -3068,7 +3068,7 @@ class Sonos(SmartPlugin):
     Main class of the Plugin. Does all plugin specific stuff
     """
 
-    PLUGIN_VERSION = '1.8.14'
+    PLUGIN_VERSION = '1.8.15'
 
     def __init__(self, sh):
         """Initializes the plugin."""
@@ -3085,7 +3085,6 @@ class Sonos(SmartPlugin):
         webservice_ip = self.get_parameter_value('webservice_ip')
         webservice_port = self.get_parameter_value('webservice_port')
         speaker_ips = self.get_parameter_value('speaker_ips')
-        self._pause_item_path = self.get_parameter_value('pause_item')
 
         # define further properties
         self.zero_zone = False  # sometimes a discovery scan fails, so try it two times; we need to save the state
@@ -3097,7 +3096,6 @@ class Sonos(SmartPlugin):
         self.zones = {}  # dict to hold zone information via soco objects
         self.alive = False  # plugin alive property
         self.webservice = None  # webservice thread
-        self._pause_item = None
 
         # handle fixed speaker ips
         if speaker_ips:
@@ -3125,10 +3123,6 @@ class Sonos(SmartPlugin):
     def run(self):
         self.logger.debug('Run method called')
 
-        # let the plugin change the state of pause_item
-        if self._pause_item:
-            self._pause_item(False, self.get_fullname())
-
         # the TTS webservice is closed by stop(), so it is created here
         if self._tts and self.webservice is None:
             self._init_webservice()
@@ -3153,10 +3147,6 @@ class Sonos(SmartPlugin):
         self.logger.dbghigh(self.translate("Methode '{method}' aufgerufen", {'method': 'stop()'}))
         self.alive = False
 
-        # let the plugin change the state of pause_item
-        if self._pause_item:
-            self._pause_item(True, self.get_fullname())
-
         if self.webservice:
             self.webservice.stop()
             self.webservice = None
@@ -3174,12 +3164,6 @@ class Sonos(SmartPlugin):
         :param item: item to parse
         :return: update function or None
         """
-
-        if item.property.path == self._pause_item_path:
-            self.logger.debug(f'pause item {item.property.path} registered')
-            self._pause_item = item
-            self.add_item(item, updating=True)
-            return self.update_item
 
         item_config = dict()
 
@@ -3588,9 +3572,6 @@ class Sonos(SmartPlugin):
         :param source: if given it represents the source
         :param dest: if given it represents the dest
         """
-
-        if self._handle_pause_item(item, caller):
-            return
 
         # check for sonos item
         if self.alive and caller != self.get_fullname():

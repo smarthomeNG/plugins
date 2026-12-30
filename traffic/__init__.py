@@ -199,7 +199,7 @@ class Traffic(SmartPlugin):
     Logics can query any route with :meth:`get_route_info`.
     """
 
-    PLUGIN_VERSION = '2.0.1'
+    PLUGIN_VERSION = '2.0.2'
     ALLOW_MULTIINSTANCE = False
 
     _STOP_TIMEOUT = 15
@@ -211,7 +211,6 @@ class Traffic(SmartPlugin):
         self._apikey: str = self.get_parameter_value('apikey')
         self._language: str = self.get_parameter_value('language')
         self._timeout: float = self.get_parameter_value('timeout')
-        self._pause_item_path = self.get_parameter_value('pause_item')
 
         self._session = requests.Session()
         self._session_lock = threading.Lock()
@@ -250,11 +249,8 @@ class Traffic(SmartPlugin):
         Register a route (item with ``traffic_origin`` or ``traffic_destination``) and the items with ``traffic_value``.
 
         :param item: item to check
-        :return: :meth:`update_item` for the pause item and the items starting a query, else None
+        :return: :meth:`update_item` for the items starting a query, else None
         """
-        if item.property.path == self._pause_item_path:
-            return super().parse_item(item)
-
         value = self.get_iattr_value(item.conf, 'traffic_value')
         if value is not None and value not in VALUES:
             self.logger.warning(f'Item {item}: traffic_value {value!r} unknown, item ignored')
@@ -346,8 +342,6 @@ class Traffic(SmartPlugin):
         self, item: Item, caller: str | None = None, source: str | None = None, dest: str | None = None
     ) -> None:
         """Query the route when an item with ``traffic_value: update`` is set to True."""
-        if self._handle_pause_item(item, caller):
-            return
         if not self.alive or caller == self.get_fullname():
             return
         path = self.get_item_mapping(item)
