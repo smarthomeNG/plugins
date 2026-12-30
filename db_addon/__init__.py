@@ -117,7 +117,6 @@ class DatabaseAddOn(SmartPlugin):
         self.default_net_read_timeout = 60
 
         # define variables from plugin parameters
-        self._pause_item_path = self.get_parameter_value('pause_item')
         self.db_configname = self.get_parameter_value('database_plugin_config')
         self.startup_run_delay = self.get_parameter_value('startup_run_delay')
         self.ignore_0 = self.get_parameter_value('ignore_0')
@@ -189,10 +188,6 @@ class DatabaseAddOn(SmartPlugin):
         # consumption/meter reading items need raw data native retention may drop
         self._warn_about_native_retention()
 
-        # let the plugin change the state of pause_item
-        if self._pause_item:
-            self._pause_item(False, self.get_fullname())
-
         # a suspend item may have kept its state over the restart
         if any(item() for item in self._suspend_items()):
             self.suspend(True)
@@ -218,10 +213,6 @@ class DatabaseAddOn(SmartPlugin):
         if self._work_loop and self._work_loop is not threading.current_thread():
             self.item_queue.put(None)
             self._work_loop.join(10)
-
-        # let the plugin change the state of pause_item
-        if self._pause_item:
-            self._pause_item(True, self.get_fullname())
 
         # this stops all schedulers the plugin has started.
         # self.scheduler_remove('cyclic')
@@ -674,13 +665,6 @@ class DatabaseAddOn(SmartPlugin):
 
             return db_addon_ignore_value_list_optimized
 
-        # check for pause item
-        if item.property.path == self._pause_item_path:
-            self.logger.debug(f'pause item {item.property.path} registered')
-            self._pause_item = item
-            self.add_item(item, updating=True)
-            return self.update_item
-
         # handle all items with db_addon_fct
         if self.has_iattr(item.conf, 'db_addon_fct'):
             if self.debug_log.parse:
@@ -869,9 +853,6 @@ class DatabaseAddOn(SmartPlugin):
         :param source: if given it represents the source
         :param dest: if given it represents the dest
         """
-
-        if self._handle_pause_item(item, caller):
-            return
 
         if self.alive and caller != self.get_fullname():
             # handle database items
