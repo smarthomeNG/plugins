@@ -25,63 +25,34 @@
 #
 #########################################################################
 
-
-import urllib
-import time
 import datetime
-import random
-import pprint
 import json
 import logging
 import os
-
-from lib.item import Items
-from lib.model.smartplugin import SmartPluginWebIf
-from lib.model.smartplugin import SmartPlugin
-
-
-# ------------------------------------------
-#    Webinterface of the plugin
-# ------------------------------------------
+import pprint
+import random
+import threading
+import time
+import uuid
+from typing import Any
 
 import cherrypy
-import csv
-from jinja2 import Environment, FileSystemLoader
 
-import sys
+import lib.env
+from lib.item import Items
+from lib.model.smartplugin import SmartPlugin, SmartPluginWebIf
+from lib.module import Modules
+from lib.shtime import Shtime
 
+from ..runner import BackgroundRun
 
-class PrintCapture:
-    """this class overwrites stdout and stderr temporarily to capture output"""
-
-    def __init__(self):
-        self.data = []
-
-    def write(self, s):
-        self.data.append(s)
-
-    def __enter__(self):
-        sys.stdout = self
-        sys.stderr = self
-        return self
-
-    def __exit__(self, ext_type, exc_value, traceback):
-        sys.stdout = sys.__stdout__
-        sys.stderr = sys.__stderr__
-
-
-class Stub:
-    def __init__(self, *args, **kwargs):
-        print(args)
-        print(kwargs)
-        for k, v in kwargs.items():
-            setattr(self, k, v)
-
-
-# e.g. logger = Stub(warning=print, info=print, debug=print)
+EXAMPLES = 'examples/'  # prefix of the names of the scripts shipped with the plugin
+KEPT_RUNS = 10  # finished runs whose output can still be read
 
 
 class WebInterface(SmartPluginWebIf):
+    """Web interface of the plugin: edit, store and execute Python code."""
+
     def __init__(self, webif_dir, plugin):
         """
         Initialization of instance of class WebInterface
@@ -95,6 +66,8 @@ class WebInterface(SmartPluginWebIf):
         self.webif_dir = webif_dir
         self.plugin = plugin
         self.items = Items.get_instance()
+        self._runs: dict[str, BackgroundRun] = {}
+        self._runs_lock = threading.Lock()
 
         self.tplenv = self.init_template_environment()
 
@@ -107,243 +80,246 @@ class WebInterface(SmartPluginWebIf):
 
         :return: contents of the template after beeing rendered
         """
-        tmpl = self.tplenv.get_template('index.html')
-        # Setting pagelength (max. number of table entries per page) for web interface
-        try:
-            pagelength = self.plugin.webif_pagelength
-        except Exception:
-            pagelength = 100
-        # add values to be passed to the Jinja2 template eg: tmpl.render(p=self.plugin, interface=interface, ...)
-        return tmpl.render(
-            p=self.plugin,
-            webif_pagelength=pagelength,
-            items=sorted(self.items.return_items(), key=lambda k: str.lower(k['_path'])),
-            item_count=0,
-        )
+        return self.tplenv.get_template('index.html').render(p=self.plugin)
 
     @cherrypy.expose
     def get_data_html(self, dataSet=None):
         """
-        Return data to update the webpage
-
-        For the standard update mechanism of the web interface, the dataSet to return the data for is None
+        Return data to update the webpage: nothing, the page has no values that change by themselves
 
         :param dataSet: Dataset for which the data should be returned (standard: None)
-        :return: dict with the data needed to update the web page.
+        :return: empty dict
         """
-        if dataSet is None:
-            # get the new data
-            pass
-
-            # data['item'] = {}
-            # for i in self.plugin.items:
-            #     data['item'][i]['value'] = self.plugin.getitemvalue(i)
-            #
-            # return it as json the the web page
-            # try:
-            #     return json.dumps(data)
-            # except Exception as e:
-            #     self.logger.error("get_data_html exception: {}".format(e))
         return {}
 
-    """
-    According to SmartHomeNG documentation the following modules are loaded for the
-    logic environment:
-    - sys
-    - os
-    - time
-    - datetime
-    - random
-    - ephem
-    - Queue
-    - subprocess
-
-    The usage of sys and os is a potential risk for eval and exec as they can remove files in reach of SmartHomeNG user.
-    There should be however no need for ephem, Queue or subprocess
-    """
+    # The code can do everything SmartHomeNG can do, so the login of the http module is the only protection.
 
     @cherrypy.expose
-    def eval_statement(self, eline, path, reload=None):
+    @cherrypy.tools.allow(methods=['POST'])
+    def eval_statement(self, eline='', path=''):
         """
-        evaluate expression in eline and return the result
+        Evaluate the expression in eline and return the result
 
+        :param eline: expression to evaluate
+        :param path: path of the item relative item paths in the expression refer to (optional)
         :return: result of the evaluation
         """
-        result = ''
-
-        g = {}
-        loc = {'sh': self.plugin.get_sh()}
-        self.logger.debug(f'eval {eline} (raw) for item path {path}')
-        eline = urllib.parse.unquote(eline)
-        if path != '':
-            try:
-                path = self.items.return_item(path)
-                eline = path.get_stringwithabsolutepathes(eline, 'sh.', '(')
-                eline = path.get_stringwithabsolutepathes(eline, 'sh.', '.property')
-                self.logger.debug(f'eval {eline} (unquoted) for item path {path}')
-            except Exception as e:
-                res = f"Error '{e}' while evaluating"
-                result = f'{res}'
-                return result
-
+        self._check_origin()
         try:
-            if eline:
-                res = eval(eline, g, loc)
-            else:
-                res = 'Nothing to do'
+            if path:
+                item = self.items.return_item(path)
+                if item is None:
+                    raise ValueError(f"item '{path}' not found")
+                eline = item.get_stringwithabsolutepathes(eline, 'sh.', '(')
+                eline = item.get_stringwithabsolutepathes(eline, 'sh.', '.property')
+            return str(eval(eline, self._namespace())) if eline else 'Nothing to do'
         except Exception as e:
-            res = f"Error '{e}' while evaluating"
-
-        result = f'{res}'
-        self.logger.debug(f'{result=}')
-        return result
+            return f"Error '{e}' while evaluating"
 
     @cherrypy.expose
-    def exec_code(self, eline, reload=None):
+    @cherrypy.tools.allow(methods=['POST'])
+    @cherrypy.tools.json_out()
+    def exec_code(self, eline='') -> dict[str, Any]:
         """
-        evaluate a whole python block in eline
+        Start the execution of a whole python block
 
-        :return: result of the evaluation
+        :param eline: code to execute
+        :return: dict with ``id``, to read the output with get_output()
         """
-        result = ''
-        stub_logger = Stub(
-            warning=print,
-            info=print,
-            debug=print,
-            error=print,
-            criticl=print,
-            notice=print,
-            dbghigh=print,
-            dbgmed=print,
-            dbglow=print,
-        )
+        self._check_origin()
+        self.logger.debug(f'executing {len(eline)} characters of code')
+        run_id = uuid.uuid4().hex
+        with self._runs_lock:
+            finished = [key for key, run in self._runs.items() if run.finished]
+            for key in finished[: max(0, len(finished) - KEPT_RUNS + 1)]:
+                del self._runs[key]
+            self._runs[run_id] = BackgroundRun(eline, self._namespace(), f'plugins.{self.plugin.get_fullname()}.run')
+        return {'id': run_id}
 
-        g = {}
-        loc = {
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def get_output(self, run_id='', offset='0') -> dict[str, Any]:
+        """
+        Return the output of a started code, also while it is still running
+
+        :param run_id: ``id`` returned by exec_code()
+        :param offset: ``offset`` of the previous answer, 0 for the first call
+        :return: dict with ``ok`` and the values of BackgroundRun.read() or ``message``
+        """
+        run = self._runs.get(run_id)
+        if run is None:
+            return {'ok': False, 'message': 'output is no longer available'}
+        return {'ok': True, **run.read(max(0, int(offset)))}
+
+    @cherrypy.expose
+    @cherrypy.tools.allow(methods=['POST'])
+    @cherrypy.tools.json_out()
+    def cancel_code(self, run_id='') -> dict[str, bool]:
+        """
+        Cancel a started code. It ends when the call it is just waiting for returns.
+
+        :param run_id: ``id`` returned by exec_code()
+        :return: dict with ``ok``, False if the code is not running
+        """
+        self._check_origin()
+        run = self._runs.get(run_id)
+        return {'ok': run is not None and run.cancel()}
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def get_code(self, filename='') -> dict[str, Any]:
+        """
+        Load a script
+
+        :param filename: name of the script as returned by get_filelist()
+        :return: dict with ``ok`` and ``code`` or ``message``
+        """
+        try:
+            with open(self._script_path(filename), encoding='utf-8') as code_file:
+                return {'ok': True, 'code': code_file.read()}
+        except (OSError, ValueError) as e:
+            return self._failed(f'{filename} could not be read: {e}')
+
+    @cherrypy.expose
+    @cherrypy.tools.allow(methods=['POST'])
+    @cherrypy.tools.json_out()
+    def save_code(self, filename='', code='') -> dict[str, Any]:
+        """
+        Save code as a script in the script directory
+
+        :param filename: name of the script, ``.py`` is appended if missing
+        :param code: content of the script
+        :return: dict with ``ok`` and ``filename`` or ``message``
+        """
+        self._check_origin()
+        if filename and not filename.endswith('.py'):
+            filename += '.py'
+        try:
+            if filename.startswith(EXAMPLES):
+                raise ValueError('examples cannot be changed')
+            with open(self._script_path(filename), 'w', encoding='utf-8', newline='\n') as code_file:
+                code_file.write(code.replace('\r\n', '\n'))
+        except (OSError, ValueError) as e:
+            return self._failed(f'{filename} could not be saved: {e}')
+        return {'ok': True, 'filename': filename}
+
+    @cherrypy.expose
+    @cherrypy.tools.allow(methods=['POST'])
+    @cherrypy.tools.json_out()
+    def delete_file(self, filename='') -> dict[str, Any]:
+        """
+        Delete a script from the script directory
+
+        :param filename: name of the script
+        :return: dict with ``ok`` and, if it failed, ``message``
+        """
+        self._check_origin()
+        try:
+            if filename.startswith(EXAMPLES):
+                raise ValueError('examples cannot be deleted')
+            os.remove(self._script_path(filename))
+        except (OSError, ValueError) as e:
+            return self._failed(f'{filename} could not be deleted: {e}')
+        return {'ok': True}
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def get_filelist(self) -> dict[str, list[dict[str, Any]]]:
+        """
+        Return the available scripts
+
+        :return: dict with the lists ``scripts`` (of the user) and ``examples``, each entry with ``name``
+                 and ``mtime`` (time of the last change)
+        """
+        return {
+            'scripts': self._list_scripts(self.plugin.executor_scripts),
+            'examples': self._list_scripts(self._examples_dir(), EXAMPLES),
+        }
+
+    @cherrypy.expose
+    @cherrypy.tools.json_out()
+    def get_autocomplete(self) -> dict[str, list[str]]:
+        """
+        Return the suggestions for the editor
+
+        :return: dict with the lists ``items`` and ``plugins`` (functions of the plugins)
+        """
+        plugin_list = []
+        for plugin in self.plugin.get_sh().plugins.return_plugins():
+            if isinstance(plugin, SmartPlugin) and plugin.metadata is not None:
+                functions = plugin.metadata.get_plugin_function_defstrings(with_type=True, with_default=True)
+                plugin_list += [f'sh.{plugin.get_configname()}.{function}' for function in functions or []]
+        return {'items': [f'sh.{item.property.path}()' for item in self.items.return_items()], 'plugins': plugin_list}
+
+    def _check_origin(self) -> None:
+        """
+        Accept only requests sent by a script of this page. Browsers do not let other web pages set the header.
+
+        :raises cherrypy.HTTPError: 403 without the header
+        """
+        if cherrypy.request.headers.get('X-Requested-With') != 'XMLHttpRequest':
+            raise cherrypy.HTTPError(403, 'only allowed from the web interface of the plugin')
+
+    def _namespace(self) -> dict[str, Any]:
+        """Return the names available to the executed code: those of a logic and some modules."""
+        try:
+            mqtt = Modules.get_instance().get_module('mqtt')
+        except Exception:
+            mqtt = None
+        return {
             'sh': self.plugin.get_sh(),
+            'items': self.items,
+            'shtime': Shtime.get_instance(),
+            'env': lib.env,
+            'mqtt': mqtt,
+            'trigger': {'by': 'Executor', 'source': None, 'source_details': None, 'dest': None, 'value': None},
             'time': time,
             'datetime': datetime,
             'random': random,
             'json': json,
             'pprint': pprint,
-            'logger': stub_logger,
             'logging': logging,
         }
-        self.logger.debug(f'Got request to evaluate {eline} (raw)')
-        eline = urllib.parse.unquote(eline)
-        self.logger.debug(f'Got request to evaluate {eline} (unquoted)')
-        with PrintCapture() as p:
-            try:
-                if eline:
-                    exec(eline, g, loc)
-                res = ''
-            except Exception as e:
-                res = f"Error '{e}' while evaluating"
 
-        result = ''.join(p.data) + res
-        self.logger.debug(f'{result=}')
-        return result
+    def _failed(self, message: str) -> dict[str, Any]:
+        """Log why a request failed and return the answer for the page."""
+        self.logger.warning(message)
+        return {'ok': False, 'message': message}
 
-    @cherrypy.expose
-    def get_code(self, filename=''):
-        """loads and returns the given filename from the defined script path"""
-        self.logger.debug(f'get_code called with {filename=}')
+    def _examples_dir(self) -> str:
+        """Return the directory of the scripts shipped with the plugin."""
+        return os.path.join(self.plugin.get_plugin_dir(), 'examples')
+
+    def _script_path(self, filename: str) -> str:
+        """
+        Return the path of a script
+
+        :param filename: name of the script, with the prefix ``examples/`` for the shipped ones
+        :return: path of the file, which need not exist
+        :raises ValueError: if the name is not that of a script or leads out of the directory
+        """
+        directory = self.plugin.executor_scripts
+        name = filename
+        if filename.startswith(EXAMPLES):
+            directory = self._examples_dir()
+            name = filename[len(EXAMPLES) :]
+        if directory is None:
+            raise ValueError('script directory is not accessible')
+        if any(char in name for char in '/\\:\0') or name.startswith('.') or not name.endswith('.py'):
+            raise ValueError('invalid file name')
+        return os.path.join(directory, name)
+
+    def _list_scripts(self, directory: str | None, prefix: str = '') -> list[dict[str, Any]]:
+        """Return name and time of the last change of the scripts in a directory."""
+        if directory is None:
+            return []
         try:
-            if (self.plugin.executor_scripts is not None and filename != '') or filename.startswith('examples/'):
-                if filename.startswith('examples/'):
-                    filepath = os.path.join(self.plugin.get_plugin_dir(), filename)
-                    self.logger.debug(f'Getting file from example path {filepath=}')
-                else:
-                    filepath = os.path.join(self.plugin.executor_scripts, filename)
-                    self.logger.debug(f'Getting file from script path {filepath=}')
-                code_file = open(filepath)
-                data = code_file.read()
-                code_file.close()
-                return data
-        except Exception as e:
-            self.logger.error(f'{filepath} could not be read: {e}')
-        return f'### {filename} could not be read ###'
-
-    @cherrypy.expose
-    def save_code(self, filename='', code=''):
-        """save the given code at filename from the defined script path"""
-        self.logger.debug(f'save_code called with {filename=}')
-        try:
-            if self.plugin.executor_scripts is not None and filename != '' and code != '':
-                if '/' in filename or '\\' in filename or '..' in filename:
-                    raise ValueError('Special Characters not allowed in filename')
-                if filename[-3:] != '.py':
-                    filename += '.py'
-                filepath = os.path.join(self.plugin.executor_scripts, filename)
-                self.logger.debug(f'{filepath=}')
-                with open(filepath, 'w') as code_file:
-                    code_file.write(code)
-                return f'{filename} was saved'
-        except Exception as e:
-            self.logger.error(f'{filepath} could not be saved, {e}')
-        return f'{filename} could not be saved'
-
-    @cherrypy.expose
-    def delete_file(self, filename=''):
-        """deletes the file with given filename from the defined script path"""
-        self.logger.debug(f'delete_file called with {filename=}')
-        try:
-            if self.plugin.executor_scripts is not None and filename != '':
-                filepath = os.path.join(self.plugin.executor_scripts, filename)
-                if os.path.exists(filepath) and os.path.isfile(filepath):
-                    os.remove(filepath)
-                    self.logger.debug(f'{filepath} successfully deleted')
-                    return f'{filepath} successfully deleted'
-                else:
-                    self.logger.debug(f'{filepath} was not deleted')
-        except Exception as e:
-            self.logger.error(f'{e}: {filepath} could not be deleted')
-        return f'### {filename} could not be deleted ###'
-
-    @cherrypy.expose
-    def get_filelist(self):
-        """returns all filenames from the defined script path with suffix ``.py``, newest first"""
-        files = []
-        files2 = []
-        subdir = '{}/examples'.format(self.plugin.get_plugin_dir())
-        self.logger.debug(f'list files in plugin examples {subdir}')
-
-        def mtime(f):
-            return os.stat(os.path.join(subdir, f)).st_mtime
-
-        files = list(reversed(sorted(os.listdir(subdir), key=mtime)))
-        files = [f for f in files if os.path.isfile(os.path.join(subdir, f))]
-        files = ['examples/{}'.format(f) for f in files if f.endswith('.py')]
-        # files = '\n'.join(f for f in files)
-        self.logger.debug(f'Examples Scripts {files}')
-        if self.plugin.executor_scripts is not None:
-            subdir = self.plugin.executor_scripts
-            self.logger.debug(f'list files in {subdir}')
-            files2 = list(reversed(sorted(os.listdir(subdir), key=mtime)))
-            files2 = [f for f in files2 if os.path.isfile(os.path.join(subdir, f))]
-            files2 = [f for f in files2 if f.endswith('.py')]
-            # files = '\n'.join(f for f in files)
-            self.logger.debug(f'User scripts {files2}')
-
-        return json.dumps(files2 + files)
-
-    @cherrypy.expose
-    def get_autocomplete(self):
-        _sh = self.plugin.get_sh()
-        plugins = _sh.plugins.get_instance()
-        plugin_list = []
-        for x in plugins.return_plugins():
-            if isinstance(x, SmartPlugin):
-                plugin_config_name = x.get_configname()
-                if x.metadata is not None:
-                    api = x.metadata.get_plugin_function_defstrings(with_type=True, with_default=True)
-                    if api is not None:
-                        for function in api:
-                            plugin_list.append('sh.' + plugin_config_name + '.' + function)
-
-        myItems = _sh.items.return_items()
-        itemList = []
-        for item in myItems:
-            itemList.append('sh.' + str(item.property.path) + '()')
-        retValue = {'items': itemList, 'plugins': plugin_list}
-        return json.dumps(retValue)
+            with os.scandir(directory) as entries:
+                return [
+                    {'name': prefix + entry.name, 'mtime': entry.stat().st_mtime}
+                    for entry in entries
+                    if entry.name.endswith('.py') and not entry.name.startswith('.') and entry.is_file()
+                ]
+        except OSError as e:
+            self.logger.warning(f'could not list {directory}: {e}')
+            return []

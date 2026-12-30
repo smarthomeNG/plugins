@@ -1,10 +1,39 @@
 # translations for the web interface
 plugin_translations:
     # Translations for the plugin specially for the web interface
-    'Zeile zum Ausführen in Python eingeben:':          {'de': '=', 'en': 'Command to execute in python'}
-    'Ausführen!':                                       {'de': '=', 'en': 'Execute!'}
+    'Ausführen':                                        {'de': '=', 'en': 'Run'}
+    'Abbrechen':                                        {'de': '=', 'en': 'Cancel'}
+    'Wird abgebrochen':                                 {'de': '=', 'en': 'Cancelling'}
+    'Abgebrochen':                                      {'de': '=', 'en': 'Cancelled'}
     'Ergebnis':                                         {'de': '=', 'en': 'Result'}
-    'Python Code':                                      {'de': '=', 'en': '='}
-    'Evalausdruck eingeben:':                           {'de': '=', 'en': 'Eval term to execute:'}
-    'Eval Ausdruck':                                    {'de': '=', 'en': 'Eval term'}
-    'Itempfad angeben (optional zum Testen relativer Itemangaben):': {'de': '=', 'en': 'Item path (optional to check relative item evaluation)'}
+    'Neu':                                              {'de': '=', 'en': 'New'}
+    'Speichern':                                        {'de': '=', 'en': 'Save'}
+    'Löschen':                                          {'de': '=', 'en': 'Delete'}
+    'Kopieren':                                         {'de': '=', 'en': 'Copy'}
+    'Dateiname':                                        {'de': '=', 'en': 'File name'}
+    'Strg+Enter':                                       {'de': '=', 'en': 'Ctrl+Enter'}
+    'Strg+S':                                           {'de': '=', 'en': 'Ctrl+S'}
+    'Gespeicherte Skripte':                             {'de': '=', 'en': 'Saved scripts'}
+    'Beispiele':                                        {'de': '=', 'en': 'Examples'}
+    'Skripte suchen':                                   {'de': '=', 'en': 'Search scripts'}
+    'Sortierung':                                       {'de': '=', 'en': 'Order'}
+    'Neueste zuerst':                                   {'de': '=', 'en': 'Newest first'}
+    'Älteste zuerst':                                   {'de': '=', 'en': 'Oldest first'}
+    'Name A-Z':                                         {'de': '=', 'en': '='}
+    'Name Z-A':                                         {'de': '=', 'en': '='}
+    'Höhe des Ergebnisses ändern':                      {'de': '=', 'en': 'Change the height of the result'}
+    'Nicht gespeicherte Änderungen':                    {'de': '=', 'en': 'Unsaved changes'}
+    'Nicht gespeicherte Änderungen verwerfen?':         {'de': '=', 'en': 'Discard unsaved changes?'}
+    'Datei existiert bereits. Überschreiben?':          {'de': '=', 'en': 'File already exists. Overwrite?'}
+    'Datei wirklich löschen?':                          {'de': '=', 'en': 'Really delete this file?'}
+    'Code wird ausgeführt':                             {'de': '=', 'en': 'Code is running'}
+    'Fertig':                                           {'de': '=', 'en': 'Done'}
+    'Fehler':                                           {'de': '=', 'en': 'Error'}
+    'Zeile':                                            {'de': '=', 'en': 'Line'}
+    'Gespeichert':                                      {'de': '=', 'en': 'Saved'}
+    'Gelöscht':                                         {'de': '=', 'en': 'Deleted'}
+    'Kopiert':                                          {'de': '=', 'en': 'Copied'}
+    'Keine Ausgabe':                                    {'de': '=', 'en': 'No output'}
+    'Keine Skripte gefunden':                           {'de': '=', 'en': 'No scripts found'}
+    'Bitte einen Dateinamen angeben':                   {'de': '=', 'en': 'Please enter a file name'}
+    'Keine Antwort von SmartHomeNG':                    {'de': '=', 'en': 'No answer from SmartHomeNG'}

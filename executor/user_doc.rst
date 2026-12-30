@@ -28,26 +28,52 @@ Das executor Plugin kann genutzt werden, um **Python Code** (z.B. für **Logiken
 Konfiguration
 =============
 
-Das Aktivieren des Plugins ist ausreichend. Optional kann noch ein Verzeichnis für Skripte konfiguriert werden
-über das Attribut ``executor_scripts`` in der ``plugin.yaml``.
-Damit wird dem Plugin eine relative Pfadangabe unterhalb *var* angegeben wo Skripte für das Executor Plugin abgelegt werden.
+Das Aktivieren des Plugins ist ausreichend. Optional kann mit dem Parameter ``scripts`` in der ``etc/plugin.yaml``
+ein Verzeichnis für Skripte angegeben werden, relativ zum Verzeichnis *var*. Ohne Angabe ist das ``executor_scripts``.
+
+Der Parameter ``script_entries`` hat keine Funktion mehr, da sich die Skriptliste dem verfügbaren Platz anpasst.
+Er darf in bestehenden Konfigurationen stehen bleiben.
 
 Webinterface
 ============
 
-Im Webinterface findet sich eine Listbox mit den auf dem Rechner gespeicherten Skripten.
-Um das Skript in den Editor zu laden, entweder ein Skript in der Liste einfach anklicken und auf *aus Datei laden* klicken oder
-direkt in der Liste einen Doppelklick auf die gewünschte Datei ausführen.
+Links stehen die gespeicherten Skripte und die mitgelieferten Beispiele. Die Liste lässt sich durchsuchen und sortieren.
+Ein Klick auf einen Eintrag lädt das Skript in den Editor. Beispiele können geladen, aber nicht geändert oder gelöscht werden.
+Beim Speichern eines Beispiels entsteht eine Kopie im Skriptverzeichnis.
 
-Der Dateiname wird entsprechend der gewählten Datei gesetzt. Mit Klick auf *aktuellen Code speichern* wird der Code im konfigurierten
-Skript Verzeichnis unter dem aktuell in der Eingabebox vorgegebenem Dateinamen abgespeichert.
+*Speichern* oder Strg+S legt den Code unter dem angegebenen Dateinamen im Skriptverzeichnis ab. Ein Punkt neben dem Dateinamen
+zeigt nicht gespeicherte Änderungen an. Vor dem Überschreiben einer anderen Datei, vor dem Löschen und vor dem Verwerfen von
+Änderungen fragt das Webinterface nach.
 
-Mit einem Klick auf *Code ausführen!* oder der Kombination Ctrl+Return wird der Code an SmartHomeNG gesendet und ausgeführt.
-Das kann gerade bei Datenbank Abfragen recht lange dauern. Es kann keine Rückmeldung von SmartHomeNG abgefragt werden wie weit der Code derzeit ist.
-Das Ergebnis wird unten angezeigt. Solange kein Ergebnis vorliegt, steht im Ergebniskasten **... processing ...**
+*Ausführen* oder Strg+Enter sendet den Code an SmartHomeNG und führt ihn dort aus. Das kann gerade bei Datenbankabfragen
+recht lange dauern. Ausgaben mit ``print`` und ``logger`` erscheinen unten, während der Code noch läuft. So lässt sich mit eigenen
+Ausgaben der Fortschritt verfolgen. Der Code läuft auch weiter, wenn die Seite geschlossen wird. Am Ende wird die Laufzeit angezeigt, bei einem Fehler außerdem der Traceback, und
+die Zeile wird im Editor markiert.
 
-Mit einem Klick auf *Datei löschen* wird versucht, die unter Dateiname angezeigte Datei ohne Rückfrage zu löschen.
-Anschliessend wird die Liste der Skripte aktualisiert.
+*Abbrechen* beendet den laufenden Code vor der nächsten Python-Anweisung. Wartet der Code gerade, zum Beispiel auf
+eine Datenbankabfrage oder mit ``time.sleep()``, endet er erst danach. Bis dahin steht dort *Wird abgebrochen*. Bereits ausgeführte Schritte
+werden nicht rückgängig gemacht, und selbst gestartete Threads laufen weiter. ``finally`` Blöcke werden noch ausgeführt.
+
+Weitere Tasten im Editor:
+
+- Strg+Leertaste: Items und Pluginfunktionen vorschlagen, die den Text vor dem Cursor enthalten
+- Strg+/: Zeilen aus- oder einkommentieren
+- Strg+Q: Block ein- oder ausklappen
+
+Umgebung des Codes
+==================
+
+Der Code läuft wie eine Logik in einem gemeinsamen Namensraum. Wie in einer Logik stehen ``sh``, ``items``, ``shtime``, ``env``,
+``mqtt``, ``logger`` und ``trigger`` bereit, außerdem die Module ``time``, ``datetime``, ``random``, ``json``, ``pprint`` und ``logging``.
+``exit()`` beendet den Code.
+
+Unterschiede zu einer Logik:
+
+- ``logic`` und ``logics`` gibt es nicht.
+- ``logger`` schreibt in das Ergebnis und nicht in die Logdateien. Es werden alle Level angezeigt.
+- ``trigger`` enthält nur feste Werte, ``trigger['by']`` ist ``Executor``.
+- Ausgaben mit ``print`` aus selbst gestarteten Threads erscheinen nicht im Ergebnis, Ausgaben mit ``logger`` schon,
+  solange der Code noch läuft.
 
 Beispiel Python Code
 ====================
@@ -64,7 +90,7 @@ Loggertest
     logger.warning("Eine Warnung")
     logger.info("Eine Info")
     logger.debug("Eine Debugmeldung")
-    logger.error("Eine Debugmeldung")
+    logger.error("Eine Fehlermeldung")
 
 
 Datenserien für ein Item ausgeben
