@@ -95,6 +95,7 @@ class QueryEngine:
         if sid is None:
             sid = item + '|' + func + '|' + str(start) + '|' + str(end) + '|' + str(count)
         func, expression = self.expression(func)
+        on_fraction = self._on_fraction_expr(item)
         # 'diff'/'differentiate' need LAG(...) OVER (ORDER BY time) computed
         # per raw row before any GROUP BY - mixing a window function with an
         # aggregate GROUP BY in one SELECT (the previous approach) errors
@@ -150,14 +151,10 @@ class QueryEngine:
             'countall': self.time_precision_query('MIN(time)') + ', COUNT(*)',
             'min': self.time_precision_query('MIN(time)') + ', MIN(val_num)',
             'max': self.time_precision_query('MIN(time)') + ', MAX(val_num)',
-            'on': self.time_precision_query('MIN(time)')
-            + ', '
-            + self.precision_query('SUM(val_bool * duration) * 1.0 / NULLIF(SUM(duration), 0)'),
+            'on': self.time_precision_query('MIN(time)') + ', ' + self.precision_query(on_fraction),
             'on.order': 'ORDER BY MIN(time) ASC',
             # 'duty_cycle': same query as 'on' under its more descriptive name - both accepted, kept in sync.
-            'duty_cycle': self.time_precision_query('MIN(time)')
-            + ', '
-            + self.precision_query('SUM(val_bool * duration) * 1.0 / NULLIF(SUM(duration), 0)'),
+            'duty_cycle': self.time_precision_query('MIN(time)') + ', ' + self.precision_query(on_fraction),
             'duty_cycle.order': 'ORDER BY MIN(time) ASC',
             'sum': self.time_precision_query('MIN(time)') + ', SUM(val_num)',
             'raw': self.time_precision_query('time') + ', val_num',
@@ -254,6 +251,7 @@ class QueryEngine:
         """
         plugin = self._plugin
         func, expression = self.expression(func)
+        on_fraction = self._on_fraction_expr(item)
         queries = {
             'avg': self.precision_query('AVG(val_num * duration) / NULLIF(AVG(duration), 0)'),
             'integrate': 'SUM(val_num * duration)',
@@ -262,9 +260,9 @@ class QueryEngine:
             'min': 'MIN(val_num)',
             'max': 'MAX(val_num)',
             'diff': 'MAX(val_num) - MIN(val_num)',
-            'on': self.precision_query('SUM(val_bool * duration) * 1.0 / NULLIF(SUM(duration), 0)'),
+            'on': self.precision_query(on_fraction),
             # 'duty_cycle': same query as 'on' under its more descriptive name - both accepted, kept in sync.
-            'duty_cycle': self.precision_query('SUM(val_bool * duration) * 1.0 / NULLIF(SUM(duration), 0)'),
+            'duty_cycle': self.precision_query(on_fraction),
             'sum': 'SUM(val_num)',
             'raw': 'val_num',
             'raw.order': 'ORDER BY time DESC',
@@ -491,6 +489,18 @@ class QueryEngine:
         if not result or result[0][0] is None:
             return 0
         return int(result[0][0])
+
+    def _on_fraction_expr(self, item):
+        """
+        Return the SQL expression for the share of time an item was on
+
+        :param item: path of the item, None if unknown
+        :return: aggregate expression over log rows
+        """
+        item_obj = self._plugin.items.return_item(item) if item else None
+        # only val_num holds the fraction of a compacted row of a bool item
+        column = 'val_num' if item_obj is not None and item_obj.type() == 'bool' else 'val_bool'
+        return f'SUM({column} * duration) * 1.0 / NULLIF(SUM(duration), 0)'
 
     def expression(self, func):
         expression = {'params': {'op': '!=', 'value': '0'}, 'finalizer': None}

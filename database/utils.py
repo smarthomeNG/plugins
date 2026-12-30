@@ -19,6 +19,8 @@ They are importable and testable in complete isolation.
 import datetime
 import time as _time
 
+from .constants import COMPACTION_CONTINUED
+
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Value encoding / decoding
@@ -139,6 +141,7 @@ def build_where_clause(
     changed_start=None,
     changed_end=None,
     exclude_gaps=False,
+    exclude_continued=False,
 ) -> tuple:
     """Build a parameterised SQL WHERE clause from optional filter criteria.
 
@@ -161,6 +164,8 @@ def build_where_clause(
                           result. Callers that operate on raw rows
                           (delete/find/count) leave this False - a gap
                           marker is still a real row there.
+    :param exclude_continued: If True, exclude rows holding the rest of a value
+                          whose beginning has already been compacted.
     :returns:             ``(where_sql, params_dict)`` tuple ready for use in
                           a parameterised query.
     :rtype:               tuple[str, dict]
@@ -188,5 +193,7 @@ def build_where_clause(
         params['changed_end'] = changed_end
     if exclude_gaps:
         clauses.append('(val_quality IS NULL OR val_quality = 0)')
+    if exclude_continued:
+        clauses.append(f'(compaction IS NULL OR compaction != {COMPACTION_CONTINUED})')
 
     return ' AND '.join(clauses), params

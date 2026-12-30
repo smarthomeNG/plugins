@@ -639,6 +639,31 @@ class TestMaxageAction(TestDatabaseBase):
             plugin.remove_older_than_maxage()
             clean.assert_called_once_with(item)
 
+    def test_only_a_failed_id_lookup_puts_an_item_into_the_backlog(self):
+        plugin = self.plugin()
+        item = self.sh.items.return_item('main.maxage_sum')
+        plugin._maintenance._clean_up_item(item)
+        self.assertEqual([], plugin._maxage_backlog, 'nothing stored yet, so nothing to clean up')
+        with mock.patch.object(plugin._db, 'verify', return_value=0):
+            plugin._maintenance._clean_up_item(item)
+        self.assertEqual([], plugin._maxage_backlog, 'connected again')
+        with mock.patch.object(plugin._db, 'fetchone', side_effect=ConnectionError('lost')):
+            plugin._maintenance._clean_up_item(item)
+        self.assertEqual([item], plugin._maxage_backlog)
+
+    def test_compaction_does_not_search_the_compacted_rows_again_for_every_interval(self):
+        hour = 3600 * 1000
+        plugin = self.plugin()
+        item = self.sh.items.return_item('main.maxage_sum')
+        item_id = self.create_item(plugin, 'main.maxage_sum')
+        start = self._old_bucket_start(hour)
+        for offset in range(3):
+            plugin.insertLog(item_id, time=start + offset * hour, duration=1000, val=5.0, it='num')
+        store = plugin._log_store
+        with mock.patch.object(store, 'oldest_uncompacted_time', wraps=store.oldest_uncompacted_time) as oldest:
+            plugin._compact_maxage(item, item_id, 'main.maxage_sum', plugin.get_maxage_ts(item), 'sum')
+        self.assertEqual([None] + [start + n * hour for n in (1, 2, 3)], [c.args[2] for c in oldest.call_args_list])
+
     def test_refill_leaves_out_the_item_just_cleaned_up(self):
         plugin = self.plugin()
         first, second = (self.sh.items.return_item(f'main.maxage_{name}') for name in ('sum', 'min'))
@@ -660,7 +685,9 @@ class TestMaxageAction(TestDatabaseBase):
 
         plugin._maxage_backlog = []
         plugin.max_aggregate_intervals = 1
-        with mock.patch.object(plugin._log_store, 'oldest_time', wraps=plugin._log_store.oldest_time) as oldest:
+        with mock.patch.object(
+            plugin._log_store, 'oldest_uncompacted_time', wraps=plugin._log_store.oldest_uncompacted_time
+        ) as oldest:
             plugin._compact_maxage(item, item_id, 'main.maxage_sum', time_end, 'sum')
             self.assertEqual(2, oldest.call_count)
             plugin._compact_maxage(item, item_id, 'main.maxage_sum', time_end, 'sum')
@@ -744,7 +771,7 @@ class TestMaxageAction(TestDatabaseBase):
                 plugin._compact_maxage(item, item_id, 'main.maxage_avg', plugin.get_maxage_ts(item), 'avg')
         rows = sorted(plugin.readLogs(item_id), key=lambda r: r[COL_LOG_TIME])
         self.assertEqual(
-            [(midnight, 24 * hour, 1.0), (midnight + 25 * hour, 24 * hour, 3.0)],
+            [(midnight, 25 * hour, 1.0), (midnight + 25 * hour, 24 * hour, 3.0)],
             [(r[COL_LOG_TIME], r[COL_LOG_DURATION], r[COL_LOG_VAL_NUM]) for r in rows],
         )
         self.assertNotIn(item, plugin._maxage_backlog)
@@ -1016,7 +1043,11 @@ class TestActiveValueAfterRestart(TestDatabaseBase):
                 plugin.max_aggregate_intervals = 200
                 rows = self.compact(plugin, item, item_id, action)
                 self.assert_active_row_kept(plugin, item, rows)
-                self.assertGreater(len(rows), 70)
+                if action in plugin._maxage._MAXAGE_ONCE_ACTIONS:
+                    # the value counts in the interval it began in, the following ones have nothing to count
+                    self.assertEqual([self.start], [r[COL_LOG_TIME] for r in rows[:-1]])
+                else:
+                    self.assertGreater(len(rows), 70)
 
     def test_open_row_moved_before_the_restart_survives(self):
         # The item table keeps the time of the value's last change, only the log row was moved.

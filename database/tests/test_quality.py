@@ -94,7 +94,7 @@ class TestQualityStoreLevel(unittest.TestCase):
                 c.execute(
                     'CREATE TABLE log (time BIGINT, item_id INTEGER,'
                     ' duration BIGINT, val_str TEXT, val_num REAL,'
-                    ' val_bool BOOLEAN, changed BIGINT, val_quality TINYINT DEFAULT 0)'
+                    ' val_bool BOOLEAN, changed BIGINT, val_quality TINYINT DEFAULT 0, compaction BIGINT)'
                 )
                 self._conn.commit()
 

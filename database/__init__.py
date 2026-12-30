@@ -84,7 +84,7 @@ class Database(SmartPlugin):
     """
 
     ALLOW_MULTIINSTANCE = True
-    PLUGIN_VERSION = '2.0.5'
+    PLUGIN_VERSION = '2.1.0'
 
     # SQL queries: {item} = item table name, {log} = log table name
     # time, item_id, val_str, val_num, val_bool, changed
@@ -200,6 +200,11 @@ class Database(SmartPlugin):
             ],
             '10': [name_drop_index, 'CREATE INDEX {item}_name ON {item} (name);'],
             '11': [name_recreate_index, 'DROP INDEX {item}_name;'],
+            '12': [
+                # without a default, so that existing rows keep NULL and large tables need no rewrite
+                'ALTER TABLE {log} ADD COLUMN compaction BIGINT;',
+                '/* compaction column cannot be removed via ALTER TABLE on SQLite <3.35 */',
+            ],
         }
 
     def __init__(self, sh, *args, **kwargs):
@@ -1783,7 +1788,7 @@ class Database(SmartPlugin):
         :param cur: A database cursor object if available (optional)
         :param with_commit: Deprecated, without effect: the change is committed on its own without *cur*,
             and left to the caller's transaction with it
-        :return:
+        :raises Exception: if the change could not be written, also for a lost connection
         """
         self._log_store.set_quality(id, QUALITY_INVALID, time=time, changed=changed, cur=cur)
 
@@ -1799,7 +1804,7 @@ class Database(SmartPlugin):
         :param cur: A database cursor object if available (optional)
         :param with_commit: Deprecated, without effect: the change is committed on its own without *cur*,
             and left to the caller's transaction with it
-        :return:
+        :raises Exception: if the change could not be written, also for a lost connection
         """
         self._log_store.set_quality(id, QUALITY_VALID, time=time, changed=changed, cur=cur)
 

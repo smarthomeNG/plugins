@@ -70,6 +70,19 @@ any non-zero val_quality the same way."""
 
 
 # ──────────────────────────────────────────────────────────────────────────────
+# Origin of a log row  (stored in the compaction column added in schema v12)
+#
+# NULL: written before schema v12. Such a row counts as compacted if its duration is exactly one interval.
+# > 0:  compacted with an interval of that many milliseconds. The duration of the row can differ from it.
+# ──────────────────────────────────────────────────────────────────────────────
+COMPACTION_RAW = 0
+"""Value change recorded as it happened."""
+
+COMPACTION_CONTINUED = -1
+"""Rest of a value whose beginning has already been compacted, so it isn't a value change of its own."""
+
+
+# ──────────────────────────────────────────────────────────────────────────────
 # Write buffer entry
 # ──────────────────────────────────────────────────────────────────────────────
 class BufferEntry(NamedTuple):
@@ -89,12 +102,15 @@ class BufferEntry(NamedTuple):
     :param quality:  Data-quality flag.  ``QUALITY_VALID`` (0) for a normal
                      measurement, ``QUALITY_NO_DATA`` (1) for a gap caused by
                      source unavailability.
+    :param compaction: Origin of the row: ``COMPACTION_RAW``, ``COMPACTION_CONTINUED``
+                     or the interval in milliseconds it was compacted with.
     """
 
     time: int
     duration: 'int | None'
     value: object
     quality: int = QUALITY_VALID
+    compaction: int = COMPACTION_RAW
 
 
 class LogHead(NamedTuple):

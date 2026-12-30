@@ -19,6 +19,21 @@ doc/dev/database/database.md §2 for the split's overall rationale).
 """
 
 import datetime
+from typing import NamedTuple
+
+
+class Interval(NamedTuple):
+    """One compaction interval of an item.
+
+    :param start: Inclusive start in milliseconds since epoch.
+    :param end:   Exclusive end in milliseconds since epoch.
+    :param width: Configured interval width in milliseconds. A day with a change to or from daylight saving time
+                  is an hour shorter or longer.
+    """
+
+    start: int
+    end: int
+    width: int
 
 
 class MaxageResolver:
@@ -50,9 +65,10 @@ class MaxageResolver:
         'sum': 'SUM(val_num)',
         'min': 'MIN(val_num)',
         'max': 'MAX(val_num)',
-        'integrate': 'SUM(val_num * duration)',
-        'duty_cycle': 'SUM(val_bool * duration) * 1.0 / NULLIF(SUM(duration), 0)',
-        'countall': 'COUNT(*)',
+        'integrate': 'SUM(CASE WHEN compaction > 0 THEN val_num ELSE val_num * duration END)',
+        # val_num, as val_bool can't hold the fraction of a row that is already compacted
+        'duty_cycle': 'SUM(val_num * duration) * 1.0 / NULLIF(SUM(duration), 0)',
+        'countall': 'SUM(CASE WHEN compaction > 0 THEN COALESCE(val_num, 1) ELSE 1 END)',
     }
 
     # 'first'/'last': keep the oldest/newest raw value in the interval as-is
@@ -61,7 +77,7 @@ class MaxageResolver:
     _MAXAGE_EDGE_ACTIONS = {'first': 'ASC', 'last': 'DESC'}
 
     # used instead when no row of an interval lasted any time, so that there is nothing to weight with
-    _MAXAGE_UNWEIGHTED_EXPR = {'avg': 'AVG(val_num)', 'duty_cycle': 'AVG(val_bool)'}
+    _MAXAGE_UNWEIGHTED_EXPR = {'avg': 'AVG(val_num)', 'duty_cycle': 'AVG(val_num)'}
 
     # actions weighting by duration, for which an interval may only count the part of a duration inside it
     _MAXAGE_CLIPPED_ACTIONS = ('avg', 'duty_cycle')
@@ -69,6 +85,9 @@ class MaxageResolver:
     # actions for which a value lasting beyond its interval also counts in the following ones. Not
     # sum/countall/integrate (it would count more than once) and not first (documented as the first raw value).
     _MAXAGE_CARRY_ACTIONS = ('avg', 'duty_cycle', 'min', 'max', 'last')
+
+    # actions for which a value only counts in the interval it began in, also the active one
+    _MAXAGE_ONCE_ACTIONS = ('sum', 'countall', 'first')
 
     # item types each database_maxage_action is valid for. None = any type.
     # Grounded in utils.encode_value(): val_num is populated for 'num' and

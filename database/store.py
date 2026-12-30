@@ -27,7 +27,7 @@ import logging
 from time import sleep
 
 from lib.db import NO_CURSOR
-from .constants import COL_ITEM_ID, COL_LOG_TIME, BufferEntry, LogHead, QUALITY_VALID
+from .constants import COL_ITEM_ID, COL_LOG_TIME, COMPACTION_CONTINUED, BufferEntry, LogHead, QUALITY_VALID
 from .utils import encode_value, apply_table_names, build_where_clause
 
 
@@ -343,13 +343,14 @@ class LogStore:
             'duration': entry.duration,
             'changed': changed,
             'quality': entry.quality,
+            'compaction': entry.compaction,
         }
         params.update(encode_value(item_type, entry.value))
         stmt = (
             'INSERT INTO {log}(item_id, time, val_str, val_num, val_bool,'
-            ' duration, changed, val_quality)'
+            ' duration, changed, val_quality, compaction)'
             ' VALUES(:id, :time, :val_str, :val_num, :val_bool,'
-            '        :duration, :changed, :quality);'
+            '        :duration, :changed, :quality, :compaction);'
         )
         if cur is not NO_CURSOR:
             self._execute(stmt, params, cur=cur)
@@ -358,7 +359,7 @@ class LogStore:
             self._execute(stmt, params, cur=tcur)
 
     def update(self, item_id: int, entry: BufferEntry, item_type: str, changed: int, cur=NO_CURSOR) -> None:
-        """Update an existing log row matching ``(item_id, time)``.
+        """Update an existing log row matching ``(item_id, time)``; its ``compaction`` stays as it is.
 
         :param item_id:   Database item ID.
         :param entry:     Buffer entry containing the new duration / value.
@@ -601,7 +602,16 @@ class LogStore:
             page = f' AND time {beyond} :last_time'
             params['last_time'] = rows[-1][COL_LOG_TIME]
 
-    def count(self, item_id: int, *, time_start=None, time_end=None, exclude_gaps=False, cur=NO_CURSOR) -> int:
+    def count(
+        self,
+        item_id: int,
+        *,
+        time_start=None,
+        time_end=None,
+        exclude_gaps=False,
+        exclude_continued=False,
+        cur=NO_CURSOR,
+    ) -> int:
         """Return the number of log rows for *item_id* in the given range.
 
         :param item_id:    Database item ID.
@@ -609,10 +619,17 @@ class LogStore:
         :param time_end:   Upper bound on ``time`` (exclusive, optional).
         :param exclude_gaps: If True, count only valid-quality rows (see
                            build_where_clause).
+        :param exclude_continued: See build_where_clause.
         :param cur:        Optional cursor.
         :rtype:            int
         """
-        where, params = build_where_clause(item_id, time_start=time_start, time_end=time_end, exclude_gaps=exclude_gaps)
+        where, params = build_where_clause(
+            item_id,
+            time_start=time_start,
+            time_end=time_end,
+            exclude_gaps=exclude_gaps,
+            exclude_continued=exclude_continued,
+        )
         result = self._fetchall('SELECT count(*) FROM {log} WHERE ' + where + ';', params, cur=cur)
         if not result:
             return 0
@@ -631,29 +648,64 @@ class LogStore:
         result = self._fetchall('SELECT count(*) FROM {log};', cur=cur)
         return result[0][0] if result else 0
 
-    def oldest_time(self, item_id: int, exclude_duration: 'int | None' = None, cur=NO_CURSOR) -> 'int | None':
+    def oldest_time(self, item_id: int, cur=NO_CURSOR) -> 'int | None':
         """Return the earliest ``time`` value for *item_id*, or ``None``.
 
         :param item_id: Database item ID.
-        :param exclude_duration: If given, ignore rows whose ``duration``
-            equals this value (but never the still-open row, ``duration``
-            ``NULL``) - lets a caller skip rows it recognizes as its own
-            prior output by their exact duration, without a schema change
-            or persisted state. See _compact_maxage()'s own use of this.
         :param cur:     Optional cursor.
         :rtype:         int | None
         """
-        if exclude_duration is None:
-            rows = self._fetchall('SELECT min(time) FROM {log} WHERE item_id=:id;', {'id': item_id}, cur=cur)
-        else:
-            # not min(time): MariaDB then reads every row of the item, as duration is not indexed
-            rows = self._fetchall(
-                'SELECT time FROM {log} WHERE item_id=:id AND (duration IS NULL OR duration != :exclude_duration)'
-                ' ORDER BY time LIMIT 1;',
-                {'id': item_id, 'exclude_duration': exclude_duration},
-                cur=cur,
-            )
+        rows = self._fetchall('SELECT min(time) FROM {log} WHERE item_id=:id;', {'id': item_id}, cur=cur)
         return rows[0][0] if rows else None
+
+    def oldest_uncompacted_time(
+        self, item_id: int, interval_ms: int, time_start: 'int | None' = None, cur=NO_CURSOR
+    ) -> 'int | None':
+        """Return the ``time`` of the oldest row of *item_id* that compaction with *interval_ms* has to work on.
+
+        That is every row but those already compacted with this interval or a wider one. A row without a value in
+        ``compaction`` counts as compacted if it lasts exactly *interval_ms*.
+
+        :param item_id:     Database item ID.
+        :param interval_ms: Compaction interval in milliseconds.
+        :param time_start:  Inclusive lower bound on ``time`` (optional), saves reading the compacted rows before it.
+        :param cur:         Optional cursor.
+        :rtype:             int | None
+        """
+        params = {'id': item_id, 'interval': interval_ms}
+        lower_bound = ''
+        if time_start is not None:
+            lower_bound = ' AND time >= :time_start'
+            params['time_start'] = time_start
+        # not min(time): MariaDB then reads every row of the item, as neither column is indexed
+        rows = self._fetchall(
+            'SELECT time FROM {log} WHERE item_id=:id' + lower_bound + ' AND (compaction < :interval'
+            ' OR (compaction IS NULL AND (duration IS NULL OR duration != :interval))) ORDER BY time LIMIT 1;',
+            params,
+            cur=cur,
+        )
+        return rows[0][0] if rows else None
+
+    def compacted_until(self, item_id: int, interval_ms: int, before: int, cur=NO_CURSOR) -> 'int | None':
+        """Return the end of the newest row of *item_id* before *before* if it is a compacted one, else ``None``.
+
+        :param item_id:     Database item ID.
+        :param interval_ms: Compaction interval in milliseconds, see :meth:`oldest_uncompacted_time`.
+        :param before:      Exclusive upper bound on ``time``.
+        :param cur:         Optional cursor.
+        :rtype:             int | None
+        """
+        rows = self._fetchall(
+            'SELECT time, duration, compaction FROM {log} WHERE item_id=:id AND time < :before'
+            ' ORDER BY time DESC LIMIT 1;',
+            {'id': item_id, 'before': before},
+            cur=cur,
+        )
+        if not rows:
+            return None
+        time, duration, compaction = rows[0]
+        compacted = duration == interval_ms if compaction is None else compaction > 0
+        return time + duration if compacted else None
 
     def latest_time(self, item_id: int, before: 'int | None' = None, cur=NO_CURSOR) -> 'int | None':
         """Return the most recent ``time`` value for *item_id*, or ``None``.
@@ -809,8 +861,8 @@ class LogStore:
 
         Used by maxage compaction to carry a long-open row past an
         interval it has just been partially aggregated into, without
-        deleting it - the row keeps its value/quality, only its "open
-        since" marker advances. Guarded by ``duration IS NULL`` so this
+        deleting it - the row keeps its value/quality and is marked as
+        continued. Guarded by ``duration IS NULL`` so this
         can never touch a closed row even under a stale *old_time*.
 
         :param item_id:  Database item ID.
@@ -818,15 +870,20 @@ class LogStore:
         :param new_time: The ``time`` to move it to.
         :param cur:      Optional cursor.
         """
-        stmt = 'UPDATE {log} SET time=:new_time WHERE item_id=:id AND time=:old_time AND duration IS NULL;'
-        params = {'id': item_id, 'old_time': old_time, 'new_time': new_time}
+        stmt = (
+            'UPDATE {log} SET time=:new_time, compaction=:continued'
+            ' WHERE item_id=:id AND time=:old_time AND duration IS NULL;'
+        )
+        params = {'id': item_id, 'old_time': old_time, 'new_time': new_time, 'continued': COMPACTION_CONTINUED}
         if cur is not NO_CURSOR:
             self._execute(stmt, params, cur=cur)
             return
         with _self_healing_transaction(self._db) as tcur:
             self._execute(stmt, params, cur=tcur)
 
-    def edge_value(self, item_id: int, order: str, *, time_start=None, time_end=None, cur=NO_CURSOR):
+    def edge_value(
+        self, item_id: int, order: str, *, time_start=None, time_end=None, exclude_continued=False, cur=NO_CURSOR
+    ):
         """Return the raw ``(val_str, val_num, val_bool)`` tuple of the
         first or last row (by ``time``) for *item_id* in the given range.
 
@@ -842,12 +899,15 @@ class LogStore:
                         the last (newest) row in the range.
         :param time_start: Exclusive lower bound on ``time`` (optional).
         :param time_end:   Exclusive upper bound on ``time`` (optional).
+        :param exclude_continued: See build_where_clause.
         :param cur:        Optional cursor.
         :returns:          ``(val_str, val_num, val_bool)`` tuple, or ``None``
                            if the range is empty (or contains only no-data
                            gap rows - see build_where_clause's exclude_gaps).
         """
-        where, params = build_where_clause(item_id, time_start=time_start, time_end=time_end, exclude_gaps=True)
+        where, params = build_where_clause(
+            item_id, time_start=time_start, time_end=time_end, exclude_gaps=True, exclude_continued=exclude_continued
+        )
         result = self._fetchall(
             'SELECT val_str, val_num, val_bool FROM {log} WHERE ' + where + f' ORDER BY time {order} LIMIT 1;',
             params,
@@ -855,7 +915,9 @@ class LogStore:
         )
         return result[0] if result else None
 
-    def aggregate(self, item_id: int, expr: str, *, time_start=None, time_end=None, cur=NO_CURSOR):
+    def aggregate(
+        self, item_id: int, expr: str, *, time_start=None, time_end=None, exclude_continued=False, cur=NO_CURSOR
+    ):
         """Return one aggregate value for *item_id* in the given range.
 
         *expr* must be a caller-controlled SQL aggregate expression (e.g.
@@ -867,11 +929,14 @@ class LogStore:
         :param expr:       SQL aggregate expression over ``val_num``/``val_bool``/``duration``.
         :param time_start: Exclusive lower bound on ``time`` (optional).
         :param time_end:   Exclusive upper bound on ``time`` (optional).
+        :param exclude_continued: See build_where_clause.
         :param cur:        Optional cursor.
         :returns:          The aggregate result, or ``None`` if the range is empty
                            (or the aggregate itself evaluates to NULL).
         """
-        where, params = build_where_clause(item_id, time_start=time_start, time_end=time_end, exclude_gaps=True)
+        where, params = build_where_clause(
+            item_id, time_start=time_start, time_end=time_end, exclude_gaps=True, exclude_continued=exclude_continued
+        )
         result = self._fetchall(f'SELECT {expr} FROM {{log}} WHERE ' + where + ';', params, cur=cur)
         if not result:
             return None

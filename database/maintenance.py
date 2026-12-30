@@ -18,11 +18,13 @@ img/compacting_pruning_flow.svg for the full call sequence including every reque
 failure branch.
 """
 
+import contextlib
 import datetime
 import threading
 import time
 
-from .constants import COL_ITEM_ID, COL_ITEM_NAME, BufferEntry, QUALITY_VALID
+from .constants import COL_ITEM_ID, COL_ITEM_NAME, COL_LOG_VAL_BOOL, COL_LOG_VAL_STR, COMPACTION_CONTINUED, BufferEntry
+from .maxage import Interval
 
 
 class MaintenanceManager:
@@ -38,6 +40,8 @@ class MaintenanceManager:
     level, predating this module's existence, and a direct sibling call would silently
     bypass those mocks (found the hard way while extracting timescale.py).
     """
+
+    dump_lock_timeout = 60  # seconds to wait for a running dump before an interval is compacted
 
     def __init__(self, plugin):
         self._plugin = plugin
@@ -433,29 +437,20 @@ class MaintenanceManager:
         is not 'delete').
 
         No persisted resume cursor is kept: the next interval to compact is
-        always simply the oldest remaining raw data for this item
-        (self._log_store.oldest_time - an index walk over the already
-        compacted rows that stops at the first raw one).
-        Compaction always proceeds oldest-first and only deletes an
-        interval's raw rows in the same transaction as writing its
-        aggregate, so this is self-healing across restarts/crashes by
-        construction - there is no separate state file to get out of sync.
+        always the one holding the item's oldest row that isn't compacted yet
+        (LogStore.oldest_uncompacted_time()). Compaction proceeds oldest-first
+        and only deletes an interval's raw rows in the same transaction as
+        writing its aggregate, so it can be interrupted at any point.
 
-        Bounded by self.max_aggregate_intervals per call (the aggregate-mode
+        Bounded by plugin.max_aggregate_intervals per call (the aggregate-mode
         analogue of max_delete_logentries' row-count bound - one interval's
         aggregate query can still cover an arbitrary number of raw rows for
         a hot item, so the bound here is on intervals, not rows).
 
-        Changing an item's database_maxage_interval after some data is
-        already compacted is safe for avg/min/max/sum/integrate/duty_cycle -
-        an old aggregate row swept into a differently-sized new interval
-        still combines correctly (the schema's uniform (time,duration,value)
-        shape makes AVG(x)/AVG(y) reduce to SUM(x)/SUM(y) regardless of row
-        count, and MIN/MAX/SUM are trivially associative). It is NOT safe
-        for countall: an old aggregate row representing N original raw rows
-        counts as 1 row, silently undercounting. Accepted as-is - this only
-        happens on a deliberate config change, not spontaneously, and is not
-        worth a schema change to detect for one action's edge case.
+        A wider database_maxage_interval combines rows that are already
+        compacted, a narrower one leaves them as they are. Rows compacted
+        before the schema had the compaction column can't be told apart from
+        raw ones then, which makes 'countall' and 'integrate' wrong for them.
 
         :param item: the item being compacted
         :param item_id: database id of item
@@ -466,20 +461,17 @@ class MaintenanceManager:
             via _maxage_action_for - never 'delete' here)
         """
         plugin = self._plugin
-        edge_order = plugin._maxage._MAXAGE_EDGE_ACTIONS.get(action)
-        expr = None if edge_order else plugin._maxage._MAXAGE_AGGREGATE_EXPR[action]
         interval_ms = plugin._maxage.interval_seconds_for(item) * 1000
         cutoff_ms = plugin._timestamp(time_end)
-        item_type = item.type()
 
         intervals_done = 0
         requeue = False
+        search_from = None
         while True:
             try:
-                # exclude_duration=interval_ms: without it, oldest_time() can't tell this row apart from raw data and loops forever.
                 # With a cursor, as a lost connection must raise here instead of passing for "nothing left".
                 with plugin._db.transaction(timeout=300) as cur:
-                    oldest = plugin._log_store.oldest_time(item_id, exclude_duration=interval_ms, cur=cur)
+                    oldest = plugin._log_store.oldest_uncompacted_time(item_id, interval_ms, search_from, cur=cur)
             except Exception as e:
                 # same self-healing case as the transaction() except below - requeue rather than retry inline.
                 plugin._log_db_exception(
@@ -492,118 +484,22 @@ class MaintenanceManager:
             if oldest is None:
                 break  # nothing left to compact
 
-            interval_start, interval_end = plugin._maxage.interval_bounds(oldest, interval_ms)
-            if interval_end > cutoff_ms:
+            interval = Interval(*plugin._maxage.interval_bounds(oldest, interval_ms), interval_ms)
+            if interval.end > cutoff_ms:
                 break  # this interval isn't entirely past the cutoff yet - leave it raw
             if intervals_done >= plugin.max_aggregate_intervals:
                 requeue = True
                 break
 
-            closed_expr = expr
-            if action in plugin._maxage._MAXAGE_CLIPPED_ACTIONS:
-                rest = f'{interval_end} - time'
-                closed_expr = expr.replace('duration', f'CASE WHEN duration > {rest} THEN {rest} ELSE duration END')
-
-            # transaction() ensures a failure here (e.g. a protocol
-            # desync/dropped connection mid-statement) triggers a rollback
-            # before the lock releases - without it, self._conn's broken
-            # state is left uncleaned for the next caller to inherit.
-            # timeout=300 preserves the original hardcoded value (still
-            # independent of db_query_timeout - a separate, already-
-            # documented issue). The value read (edge/aggregate) happens
-            # inside this same transaction(), not before it - _dump() runs
-            # under a different lock (_dump_lock, not self._db._fdb_lock)
-            # and could otherwise write a new row into this exact interval
-            # between an earlier read and this delete, which would then be
-            # deleted without ever having contributed to the value just
-            # computed.
             try:
-                with plugin._db.transaction(timeout=300) as cur:
-                    open_time = plugin._log_store.find_open(item_id, interval_start, interval_end, cur=cur)
-                    open_is_live = open_time is not None and plugin._recovery.is_active_row(
-                        item, item_id, open_time, cur
-                    )
-
-                    closed_all = open_time is None or plugin._recovery.close_stale_between(
-                        item_id, interval_start, interval_end, open_time if open_is_live else None, cur
-                    )
-
-                    if edge_order:
-                        # 'first'/'last': keep the actual oldest/newest raw
-                        # value as-is (works for str too - encode_value/
-                        # decode_value round-trip it via val_str, unlike the
-                        # val_num-based aggregate expressions).
-                        edge = plugin._log_store.edge_value(
-                            item_id, edge_order, time_start=interval_start - 1, time_end=interval_end, cur=cur
-                        )
-                        value = plugin._item_value_tuple_rev(item_type, edge) if edge else None
-                    elif not closed_all and action in ('avg', 'integrate', 'duty_cycle'):
-                        value = None  # the item's last row, without anything telling how long it was valid
-                    elif open_is_live and action in ('avg', 'integrate', 'duty_cycle'):
-                        # Clipped to interval_end, not "now" - a provable bound (still open, so
-                        # certainly still this value then), same technique as _series()'s duration_now.
-                        clipped_expr = closed_expr.replace('duration', f'COALESCE(duration, {interval_end} - time)')
-                        value = plugin._log_store.aggregate(
-                            item_id, clipped_expr, time_start=interval_start - 1, time_end=interval_end, cur=cur
-                        )
-                    else:
-                        value = plugin._log_store.aggregate(
-                            item_id, closed_expr, time_start=interval_start - 1, time_end=interval_end, cur=cur
-                        )
-
-                    if value is None and closed_all and action in plugin._maxage._MAXAGE_UNWEIGHTED_EXPR:
-                        value = plugin._log_store.aggregate(
-                            item_id,
-                            plugin._maxage._MAXAGE_UNWEIGHTED_EXPR[action],
-                            time_start=interval_start - 1,
-                            time_end=interval_end,
-                            cur=cur,
-                        )
-
-                    if value is None:
-                        # Valid rows may remain unrepresented (e.g. a crash orphan) - leave the
-                        # interval raw rather than delete without writing anything; gap-only
-                        # intervals are still cleaned up.
-                        valid_rows = plugin._log_store.count(
-                            item_id, time_start=interval_start - 1, time_end=interval_end, exclude_gaps=True, cur=cur
-                        )
-                        if valid_rows:
-                            plugin.logger.warning(
-                                f'remove_older_: {itempath} interval at {interval_start} has {valid_rows} '
-                                f"valid rows but action '{action}' produced no value (end of the last value unknown?) - "
-                                f'leaving interval raw'
-                            )
-                            # not requeued: the interval blocks everything behind it
-                            break
-
-                    # Re-anchor before delete: moving to interval_end makes the delete below
-                    # (time < interval_end) naturally skip it - value/quality untouched.
-                    if open_is_live:
-                        plugin._log_store.reanchor_open(item_id, open_time, interval_end, cur=cur)
-
-                    carried = None
-                    if action in plugin._maxage._MAXAGE_CARRY_ACTIONS:
-                        carried = self._carried_entry(item_id, item_type, interval_start, interval_end, cur)
-
-                    # delete before insert: interval_start is derived from
-                    # the oldest raw row's own timestamp, so a raw row can
-                    # legally sit at exactly that timestamp - inserting
-                    # the aggregate there first would collide with the
-                    # (item_id, time) unique constraint. Both statements
-                    # still share one transaction, so a crash between them
-                    # can never leave a duplicate aggregate behind on the
-                    # next run's self-healing resume.
-                    plugin._log_store.delete_range(
-                        item_id, time_start=interval_start - 1, time_end=interval_end, cur=cur
-                    )
-                    if value is not None:
-                        now_ms = plugin._timestamp(plugin.shtime.now())
-                        entry = BufferEntry(
-                            time=interval_start, duration=interval_ms, value=value, quality=QUALITY_VALID
-                        )
-                        plugin._log_store.insert(item_id, entry, item_type, now_ms, cur=cur)
-                        if carried is not None:
-                            plugin._log_store.insert(item_id, carried, item_type, now_ms, cur=cur)
+                with self._dump_paused():
+                    # A failure rolls back before the lock is released, the interval then stays raw. The value is
+                    # read inside the same transaction, so that no row can be deleted without having contributed.
+                    # timeout=300 is independent of db_query_timeout.
+                    with plugin._db.transaction(timeout=300) as cur:
+                        compacted, moved_row = self._compact_interval(item, item_id, action, interval, cur)
+                    if moved_row is not None:
+                        plugin._buffer_mgr.move_open_row(item, moved_row, interval.end)
             except TimeoutError:
                 plugin.logger.info(
                     f'remove_older_: {itempath} could not acquire database lock, giving up this compaction cycle'
@@ -612,22 +508,16 @@ class MaintenanceManager:
                 requeue = True
                 break
             except Exception as e:
-                # transaction() already rolled back and reset connection
-                # state - the interval stays raw, exactly like the
-                # TimeoutError case above, and the next cycle's oldest_time()
-                # picks it back up unchanged. A connection error here is the
-                # same self-healing case _dump() already handles quietly;
-                # anything else is a real bug worth the loud ERROR - same
-                # exc_info=True traceback _dump() already gives that case,
-                # since this runs on every scheduler cycle just as often.
+                # A connection error is the same self-healing case _dump() handles quietly, anything else is a bug.
                 plugin._log_db_exception(
                     e, f'remove_older_: {itempath} compaction failed, giving up this cycle: {e}', exc_info=True
                 )
                 requeue = True
                 break
-
-            if open_is_live:
-                plugin._buffer_mgr.move_open_row(item, open_time, interval_end)
+            if not compacted:
+                # not requeued: the interval blocks everything behind it
+                break
+            search_from = interval.end
             intervals_done += 1
 
         if intervals_done:
@@ -637,6 +527,131 @@ class MaintenanceManager:
 
         if requeue:
             plugin._maxage_backlog.append(item)
+
+    @contextlib.contextmanager
+    def _dump_paused(self):
+        """
+        Keep _dump() from running, as entries it has taken out of the buffer can't follow a moved row
+
+        :raises TimeoutError: if a running dump doesn't end within dump_lock_timeout
+        """
+        lock = self._plugin._dump_lock
+        if not lock.acquire(timeout=self.dump_lock_timeout):
+            raise TimeoutError('dump still running')
+        try:
+            yield
+        finally:
+            lock.release()
+
+    def _compact_interval(self, item, item_id, action, interval, cur):
+        """
+        Replace the rows of one interval by their aggregate value
+
+        :param item: the item being compacted
+        :param item_id: database id of item
+        :param action: resolved database_maxage_action
+        :param interval: Interval to compact
+        :param cur: cursor of the running transaction
+        :return: tuple of: False if the interval had to stay raw, else True; the row holding the item's active
+            value as it was before it was moved to the end of the interval, None if there is none
+        :rtype: tuple[bool, BufferEntry | None]
+        """
+        plugin = self._plugin
+        store = plugin._log_store
+        resolver = plugin._maxage
+        open_time = store.find_open(item_id, interval.start, interval.end, cur=cur)
+        if open_time is not None and not plugin._recovery.is_active_row(item, item_id, open_time, cur):
+            open_time = None
+        closed_all = plugin._recovery.close_stale_between(item_id, interval.start, interval.end, open_time, cur)
+
+        value = self._interval_value(item, item_id, action, interval, open_time is not None, closed_all, cur)
+        if value is None:
+            # Valid rows may remain unrepresented (e.g. a crash orphan) - leave the interval raw rather than
+            # delete without writing anything; intervals with nothing to count are still cleaned up.
+            valid_rows = store.count(
+                item_id,
+                time_start=interval.start - 1,
+                time_end=interval.end,
+                exclude_gaps=True,
+                exclude_continued=action in resolver._MAXAGE_ONCE_ACTIONS,
+                cur=cur,
+            )
+            if valid_rows:
+                plugin.logger.warning(
+                    f'remove_older_: {item.property.path} interval at {interval.start} has {valid_rows} '
+                    f"valid rows but action '{action}' produced no value (end of the last value unknown?) - "
+                    f'leaving interval raw'
+                )
+                return False, None
+
+        # Moved before the delete below, which then doesn't cover it.
+        moved_row = None
+        if open_time is not None:
+            row = store.find(item_id, open_time, cur=cur)[0]
+            row_value = plugin._item_value_tuple_rev(item.type(), row[COL_LOG_VAL_STR : COL_LOG_VAL_BOOL + 1])
+            moved_row = BufferEntry(open_time, None, row_value)
+            store.reanchor_open(item_id, open_time, interval.end, cur=cur)
+
+        carried = None
+        if action in resolver._MAXAGE_CARRY_ACTIONS:
+            carried = self._carried_entry(item_id, item.type(), interval.start, interval.end, cur)
+
+        # delete before insert: a raw row can sit at exactly the start of the interval - inserting the aggregate
+        # there first would collide with the (item_id, time) unique constraint.
+        store.delete_range(item_id, time_start=interval.start - 1, time_end=interval.end, cur=cur)
+        if value is not None:
+            now_ms = plugin._timestamp(plugin.shtime.now())
+            start = interval.start
+            compacted_until = store.compacted_until(item_id, interval.width, interval.start, cur=cur)
+            if compacted_until is not None and start < compacted_until < interval.end:
+                start = compacted_until  # compacted with other bounds, e.g. at UTC instead of local time
+            entry = BufferEntry(time=start, duration=interval.end - start, value=value, compaction=interval.width)
+            store.insert(item_id, entry, item.type(), now_ms, cur=cur)
+            if carried is not None:
+                store.insert(item_id, carried, item.type(), now_ms, cur=cur)
+        return True, moved_row
+
+    def _interval_value(self, item, item_id, action, interval, has_active_row, closed_all, cur):
+        """
+        Compute the value replacing the rows of one interval
+
+        :param item: the item being compacted
+        :param item_id: database id of item
+        :param action: resolved database_maxage_action
+        :param interval: Interval to compact
+        :param has_active_row: True if the open row of the item's active value is in the interval
+        :param closed_all: False if a stale row is open, so that nothing tells how long its value was valid
+        :param cur: cursor of the running transaction
+        :return: the value, or None if there is nothing to compute it from
+        """
+        plugin = self._plugin
+        resolver = plugin._maxage
+        rows = {
+            'time_start': interval.start - 1,
+            'time_end': interval.end,
+            'exclude_continued': action in resolver._MAXAGE_ONCE_ACTIONS,
+            'cur': cur,
+        }
+        edge_order = resolver._MAXAGE_EDGE_ACTIONS.get(action)
+        if edge_order:
+            # keeps the raw value as it is, so it works for str too, unlike the expressions over val_num
+            edge = plugin._log_store.edge_value(item_id, edge_order, **rows)
+            return plugin._item_value_tuple_rev(item.type(), edge) if edge else None
+
+        if action in ('avg', 'integrate', 'duty_cycle') and not closed_all:
+            return None
+
+        expr = resolver._MAXAGE_AGGREGATE_EXPR[action]
+        rest = f'{interval.end} - time'
+        if action in resolver._MAXAGE_CLIPPED_ACTIONS:
+            expr = expr.replace('duration', f'CASE WHEN duration > {rest} THEN {rest} ELSE duration END')
+        if has_active_row:
+            # up to the end of the interval, not "now", as the row still holds the value then
+            expr = expr.replace('duration', f'COALESCE(duration, {rest})')
+        value = plugin._log_store.aggregate(item_id, expr, **rows)
+        if value is None and action in resolver._MAXAGE_UNWEIGHTED_EXPR:
+            value = plugin._log_store.aggregate(item_id, resolver._MAXAGE_UNWEIGHTED_EXPR[action], **rows)
+        return value
 
     def _carried_entry(self, item_id, item_type, interval_start, interval_end, cur):
         """
@@ -662,7 +677,9 @@ class MaintenanceManager:
         if value_end <= interval_end:
             return None
         value = plugin._item_value_tuple_rev(item_type, values)
-        return BufferEntry(time=interval_end, duration=value_end - interval_end, value=value, quality=QUALITY_VALID)
+        return BufferEntry(
+            time=interval_end, duration=value_end - interval_end, value=value, compaction=COMPACTION_CONTINUED
+        )
 
     def remove_older_than_maxage(self):
         """
@@ -727,6 +744,21 @@ class MaintenanceManager:
         except IndexError:
             return None
 
+    def _lacks_item_row(self, itempath):
+        """
+        Tell whether the database has no entry for an item, as plugin.id() returns None for a failed lookup, too
+
+        :param itempath: path of the item
+        :return: True if there is none, False if there is one or the lookup failed
+        """
+        plugin = self._plugin
+        try:
+            with plugin._db.transaction(timeout=5) as cur:
+                return plugin.readItem(itempath, cur=cur) is None
+        except Exception as e:
+            plugin._log_db_exception(e, f'remove_older_: looking up {itempath} failed: {e}')
+            return False
+
     def _clean_up_item(self, item):
         """
         Delete or compact one cycle's share of an item's log entries older than maxage
@@ -738,9 +770,10 @@ class MaintenanceManager:
         if item not in plugin._handled_items:
             return  # removed meanwhile
 
-        # plugin.id() returns None on failure rather than raising, so a stuck DB must be checked for explicitly here.
         item_id = plugin.id(item, create=False)
         if item_id is None:
+            if self._lacks_item_row(itempath):
+                return  # nothing stored yet
             plugin.logger.info(f'remove_older_: no id for item {itempath}, retrying next cycle')
             plugin._maxage_backlog.append(item)
             return

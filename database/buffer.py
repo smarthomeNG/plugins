@@ -105,16 +105,6 @@ class BufferManager:
         with self._lock:
             self._open_rows[item] = entry
 
-    def adopt_open_row(self, item, entry: BufferEntry) -> None:
-        """Record *entry* like :meth:`set_open_row`, unless a buffered or flushed entry of *item* is known already.
-
-        :param item:  SmartHomeNG item object.
-        :param entry: The row's content, with ``duration=None``.
-        """
-        with self._lock:
-            if not self._buffer.get(item):
-                self._open_rows.setdefault(item, entry)
-
     def open_row(self, item) -> 'BufferEntry | None':
         """Return the item's last flushed entry if it was open then, or ``None``.
 
@@ -124,19 +114,41 @@ class BufferManager:
         with self._lock:
             return self._open_rows.get(item)
 
-    def move_open_row(self, item, old_time: int, new_time: int) -> None:
+    def move_open_row(self, item, row: BufferEntry, new_time: int) -> None:
         """Follow a change of the open row's start time in the database (maxage compaction).
 
-        Does nothing if the open row of *item* does not start at *old_time*.
+        Covers the open row itself and an entry that is buffered to update it. If neither is known, the row is
+        recorded as the open row, unless newer entries are buffered.
 
         :param item:     SmartHomeNG item object.
-        :param old_time: Start time of the row so far (milliseconds).
+        :param row:      The row's content before the move, with ``duration=None``.
         :param new_time: New start time (milliseconds).
         """
         with self._lock:
-            entry = self._open_rows.get(item)
-            if entry is not None and entry.time == old_time:
-                self._open_rows[item] = entry._replace(time=new_time)
+            open_row = self._open_rows.get(item)
+            buf = self._buffer.get(item, [])
+            if open_row is None and not buf:
+                open_row = row
+            if open_row is not None and open_row.time == row.time:
+                self._open_rows[item] = open_row._replace(time=new_time)
+            for index, entry in enumerate(buf):
+                if entry.time == row.time:
+                    duration = entry.duration
+                    if duration is not None:
+                        duration = max(0, duration - (new_time - row.time))
+                    buf[index] = entry._replace(time=new_time, duration=duration)
+
+    def holds_row(self, item, time: int) -> bool:
+        """Tell whether the log row of *item* starting at *time* is its open row or has a buffered update.
+
+        :param item: SmartHomeNG item object.
+        :param time: Start time of the row (milliseconds).
+        """
+        with self._lock:
+            open_row = self._open_rows.get(item)
+            if open_row is not None and open_row.time == time:
+                return True
+            return any(entry.time == time for entry in self._buffer.get(item, []))
 
     # ── writing ───────────────────────────────────────────────────────────────
 

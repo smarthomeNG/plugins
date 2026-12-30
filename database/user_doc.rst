@@ -87,6 +87,7 @@ Die Informationen zur Konfiguration des Plugins sind unter :doc:`/plugins_doc/co
    - Beim ersten Start nach einem Update kann die Schema-Migration auf Version 7 (neue Spalte
      ``val_quality``) auf MariaDB vor 10.3 lange dauern, da die komplette Log-Tabelle neu
      aufgebaut wird.
+     Dasselbe gilt für die Migration auf Version 12 (neue Spalte ``compaction``).
    - Die Auswertungsfunktionen ``diff`` und ``differentiate`` benötigen Window-Funktionen:
      MariaDB ab 10.2, MySQL ab 8.0, SQLite ab 3.25. PostgreSQL unterstützt Window-Funktionen
      bereits seit Version 8.4 (2009) - hier ist keine Mindestversion zu beachten.
@@ -206,14 +207,16 @@ Item Attribute :redsup:`neu`
     ``default_maxage_interval``. Intervalle von mehreren ganzen Stunden beginnen nach Ortszeit, ``24h``
     also um Mitternacht. Die übrigen richten sich nach UTC.
 
-    Ein verdichteter Eintrag wird an seiner Dauer erkannt, sie ist deshalb immer genau ein Intervall. Eine nach
-    Dauer gewichtete Auswertung weicht dadurch an den Tagen der Zeitumstellung um eine Stunde ab. Mit einer
-    Version vor 2.0.4 nach UTC verdichtete Einträge können sich einmalig um wenige Stunden mit dem ersten nach
-    Ortszeit verdichteten überschneiden.
+    An den Tagen der Zeitumstellung dauert ein Intervall von ``24h`` 23 bzw. 25 Stunden, der verdichtete Eintrag
+    ebenso.
 
-    Der aktuelle Wert eines Items zählt bei ``sum`` und ``countall`` in jedem verdichteten Intervall mit, in dem er
-    gilt, also mehrfach, wenn er länger als ``database_maxage`` unverändert ist. Bei ``first`` ist er dann auch der
-    erste Wert der folgenden Intervalle.
+    Wird das Intervall später vergrößert, werden auch bereits verdichtete Einträge zu den größeren Intervallen
+    zusammengefasst. Wird es verkleinert, bleiben sie unverändert. Bei Einträgen, die eine Version vor 2.1.0
+    verdichtet hat, werden ``countall`` und ``integrate`` durch ein Vergrößern oder Verkleinern falsch, bei
+    ``str``-Items gilt das für ``countall`` nach dem Vergrößern immer.
+
+    Bei ``sum``, ``countall`` und ``first`` zählt ein Wert nur in dem Intervall, in dem er begonnen hat, auch wenn er
+    noch aktuell ist. Ein Intervall, in dem kein neuer Wert begonnen hat, erhält dann keinen Eintrag.
 
 Beide Attribute haben bewusst **keinen** Standardwert direkt am Item-Attribut, damit die
 Plugin-Parameter ``default_maxage_action``/``default_maxage_interval`` als Fallback greifen können,

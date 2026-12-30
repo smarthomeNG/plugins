@@ -52,7 +52,7 @@ class _MockDB:
         c.execute(
             'CREATE TABLE log (time BIGINT, item_id INTEGER, duration BIGINT,'
             ' val_str TEXT, val_num REAL, val_bool BOOLEAN, changed BIGINT,'
-            ' val_quality TINYINT DEFAULT 0)'
+            ' val_quality TINYINT DEFAULT 0, compaction BIGINT)'
         )
         self._conn.commit()
         c.close()
@@ -420,7 +420,7 @@ class _LegacyMockDB(_MockDB):
         c.execute(
             'CREATE TABLE log (time BIGINT, item_id INTEGER, duration BIGINT,'
             ' val_str TEXT, val_num REAL, val_bool BOOLEAN, changed BIGINT,'
-            ' val_quality TINYINT DEFAULT 0)'
+            ' val_quality TINYINT DEFAULT 0, compaction BIGINT)'
         )
         self._conn.commit()
         c.close()
@@ -567,14 +567,15 @@ class TestLogStore(unittest.TestCase):
         self.assertEqual(self.log_store.oldest_time(self.item_id), 100)
         self.assertEqual(self.log_store.latest_time(self.item_id), 300)
 
-    def test_oldest_time_skips_rows_with_excluded_duration(self):
-        for t, d in ((100, 50), (200, 50), (400, None), (300, 7)):
-            self.log_store.insert(self.item_id, self._entry(t, d), 'num', t)
-        self.assertEqual(300, self.log_store.oldest_time(self.item_id, exclude_duration=50))
-        self.log_store.delete_range(self.item_id, time_start=250, time_end=350)
-        self.assertEqual(400, self.log_store.oldest_time(self.item_id, exclude_duration=50), 'open row counts')
-        self.log_store.delete_range(self.item_id, time_start=350)
-        self.assertIsNone(self.log_store.oldest_time(self.item_id, exclude_duration=50))
+    def test_oldest_uncompacted_time_skips_compacted_rows(self):
+        for t, d, compaction in ((100, 50, 50), (150, 60, 50), (200, 50, None), (400, None, 0), (300, 50, 0)):
+            entry = BufferEntry(time=t, duration=d, value=1.0, compaction=compaction)
+            self.log_store.insert(self.item_id, entry, 'num', t)
+        oldest = self.log_store.oldest_uncompacted_time
+        self.assertEqual(300, oldest(self.item_id, 50), 'a raw row counts, however long it lasts')
+        self.assertEqual(400, oldest(self.item_id, 50, 350), 'open row counts')
+        self.assertIsNone(oldest(self.item_id, 50, 450))
+        self.assertEqual(100, oldest(self.item_id, 70), 'narrower interval')
 
     def test_find_open_only_within_the_given_interval(self):
         self.log_store.insert(self.item_id, self._entry(100, None, None, QUALITY_NO_DATA), 'num', 100)

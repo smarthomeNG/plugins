@@ -24,16 +24,7 @@ Two parts, sharing one rule for where an open row ends (:meth:`CrashRecovery._cl
 
 import time
 
-from .constants import (
-    COL_ITEM_ID,
-    COL_ITEM_TIME,
-    COL_LOG_VAL_BOOL,
-    COL_LOG_VAL_STR,
-    QUALITY_NO_DATA,
-    QUALITY_VALID,
-    BufferEntry,
-    LogHead,
-)
+from .constants import COL_ITEM_ID, COL_ITEM_TIME, QUALITY_NO_DATA, QUALITY_VALID, BufferEntry, LogHead
 
 
 class CrashRecovery:
@@ -112,24 +103,16 @@ class CrashRecovery:
     def is_active_row(self, item, item_id: int, open_time: int, cur) -> bool:
         """Tell whether the open row at *open_time* holds *item*'s active value rather than being left by a crash.
 
-        A row the buffer does not know yet, e.g. after a restart, is made known to it, so that the row is still
-        recognized once compaction has moved it.
+        The buffer knows the row, or has an entry waiting to close it, unless the value is unchanged since a restart.
 
         :param item: item the row belongs to
         :param item_id: database id of the item
         :param open_time: ``time`` of the open row
         :param cur: cursor of the running transaction
         """
-        plugin = self._plugin
-        known = plugin._buffer_mgr.open_row(item)
-        if known is not None:
-            return open_time in (known.time, plugin._timestamp(item.last_change()))
-        if not self._holds_active_value(item, item_id, open_time, cur):
-            return False
-        row = plugin._log_store.find(item_id, open_time, cur=cur)[0]
-        value = plugin._item_value_tuple_rev(item.type(), row[COL_LOG_VAL_STR : COL_LOG_VAL_BOOL + 1])
-        plugin._buffer_mgr.adopt_open_row(item, BufferEntry(open_time, None, value))
-        return True
+        if self._plugin._buffer_mgr.holds_row(item, open_time):
+            return True
+        return self._holds_active_value(item, item_id, open_time, cur)
 
     def close_startup_orphans(self) -> int:
         """Close the open last log row of every registered item at the last time any item was flushed.
