@@ -4,9 +4,5 @@ plugin_translations:
     'Wert':         {'de': '=', 'en': 'Value'}
     'Aktualisiert': {'de': '=', 'en': 'Updated'}
     'Pfad': {'de': '=', 'en': 'Directory'}
-
-    # Alternative format for translations of longer texts:
-    'Hier kommt der Inhalt des Webinterfaces hin.':
-        de: '='
-        en: 'Here goes the content of the web interface.'
-
+    'Wollen Sie die Sensoren aktualisieren?': {'de': '=', 'en': 'Read the sensors now?'}
+    'Update Sensors': {'de': 'Sensoren aktualisieren', 'en': '='}

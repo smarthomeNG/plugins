@@ -76,6 +76,9 @@ Die Konfigruation des Plugins erfolgt über das Admin-Interface. Dafür stehen d
 
 - `dirname`: Verzeichnis des Onewire, in dem der RPi die Werte der 1-wire Sensoren hält
 - `cycle`: Zeitabstand in Sekunden in dem die Sensoren abgefragt werden
+- `pause_item`: bool-Item, das das Plugin anhält (``True``) und wieder startet (``False``)
+
+Liefert ein Sensor keinen gültigen Wert, behält das Item seinen bisherigen Wert. Im Log steht dazu eine Warnung.
 
 
 Item Konfiguration
@@ -104,10 +107,10 @@ Zusätzlich steht das Attribut ``rpi1wire_sys`` mit den möglichen Werten ``list
             type: num
             visu_acl: ro
         someupdate:
-            rpi1wire: update
+            rpi1wire_sys: update
             name: Update Sensors
             type: bool
-            inital_value: 0
+            initial_value: 0
             visu_acl: rw
 
 
@@ -134,7 +137,6 @@ Beispiel 2
 
     someroom:
          mytemperature:
-            name: my Name
             name: Wohnzimmer Raumtemperatur
             type: num
             visu_acl: ro
@@ -142,7 +144,7 @@ Beispiel 2
             database: yes
 
     rpi1wire:
-         update:
+        update:
             name: Update Sensor-List
             type: bool
             rpi1wire_sys: update
