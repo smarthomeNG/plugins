@@ -4,6 +4,7 @@
 import contextlib
 import types
 import unittest
+from unittest import mock
 import sqlite3
 import time
 
@@ -15,6 +16,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 from lib.db import NO_CURSOR
 from plugins.database.store import ItemStore, LogStore
 from plugins.database.constants import COL_ITEM_ID, BufferEntry, QUALITY_VALID, QUALITY_NO_DATA, QUALITY_INVALID
+from plugins.database.tests.base import TestDatabaseBase
 from plugins.database.utils import to_timestamp
 
 
@@ -375,7 +377,11 @@ class TestItemStoreInsertOnPsycopg(unittest.TestCase):
 
         self.db.transaction = spy_transaction
         self.store.delete(item_id)
-        self.assertEqual(1, len(calls), 'delete() without cur= must go through self._db.transaction() exactly once')
+        self.assertEqual(
+            2,
+            len(calls),
+            'delete() without cur= must go through self._db.transaction() once for the log rows and once for the item',
+        )
 
     def test_delete_with_explicit_cur_never_calls_commit_directly(self):
         # delete()/delete_range() must not call self._db.commit()
@@ -561,6 +567,22 @@ class TestLogStore(unittest.TestCase):
         self.assertEqual(self.log_store.oldest_time(self.item_id), 100)
         self.assertEqual(self.log_store.latest_time(self.item_id), 300)
 
+    def test_oldest_time_skips_rows_with_excluded_duration(self):
+        for t, d in ((100, 50), (200, 50), (400, None), (300, 7)):
+            self.log_store.insert(self.item_id, self._entry(t, d), 'num', t)
+        self.assertEqual(300, self.log_store.oldest_time(self.item_id, exclude_duration=50))
+        self.log_store.delete_range(self.item_id, time_start=250, time_end=350)
+        self.assertEqual(400, self.log_store.oldest_time(self.item_id, exclude_duration=50), 'open row counts')
+        self.log_store.delete_range(self.item_id, time_start=350)
+        self.assertIsNone(self.log_store.oldest_time(self.item_id, exclude_duration=50))
+
+    def test_find_open_only_within_the_given_interval(self):
+        self.log_store.insert(self.item_id, self._entry(100, None, None, QUALITY_NO_DATA), 'num', 100)
+        self.log_store.insert(self.item_id, self._entry(200), 'num', 200)
+        self.assertEqual(200, self.log_store.find_open(self.item_id, 200, 300), 'start is inclusive')
+        self.assertIsNone(self.log_store.find_open(self.item_id, 100, 200), 'end is exclusive, gaps are not open')
+        self.assertIsNone(self.log_store.find_open(self.item_id, 201, 300))
+
     def test_delete_range_all(self):
         for t in (100, 200, 300):
             self.log_store.insert(self.item_id, self._entry(t, 50, 1.0), 'num', t)
@@ -684,6 +706,29 @@ class TestLogStore(unittest.TestCase):
         self.assertAlmostEqual(rows[0][1], 42.0)  # val_num preserved
         self.assertEqual(rows[0][2], 500)  # duration preserved
 
+    def test_delete_range_in_chunks_respects_its_bounds(self):
+        self.log_store.delete_chunk_rows = 3
+        self.log_store.delete_chunk_pause = 0
+        for rows, left in ((10, 2), (3, 2), (1, 1)):
+            with self.subTest(rows=rows):
+                self.log_store.delete_range(self.item_id)
+                for t in range(rows):
+                    self.log_store.insert(self.item_id, self._entry(t, 1), 'num', 0)
+                self.log_store.delete_range(self.item_id, time_end=rows - left)
+                times = [r[0] for r in self.log_store.find_range(self.item_id)]
+                self.assertEqual(list(range(rows - left, rows)), sorted(times))
+
+    def test_delete_range_commits_every_chunk_on_its_own(self):
+        self.log_store.delete_chunk_rows = 3
+        self.log_store.delete_chunk_pause = 0
+        for t in range(7):
+            self.log_store.insert(self.item_id, self._entry(t, 1), 'num', 0)
+        transaction = self.db.transaction
+        with mock.patch.object(self.db, 'transaction', side_effect=transaction) as patched:
+            self.log_store.delete_range(self.item_id)
+        self.assertEqual(3, patched.call_count)
+        self.assertEqual(0, self.log_store.count(self.item_id))
+
     def test_set_quality_is_reversible(self):
         e = self._entry(5000, 500, 7.5, QUALITY_VALID)
         self.log_store.insert(self.item_id, e, 'num', changed=5500)
@@ -710,3 +755,20 @@ class TestLogStore(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
+
+
+class TestIterRange(TestDatabaseBase):
+    def test_reads_in_chunks_in_either_direction(self):
+        plugin = self.plugin()
+        item_id = self.create_item(plugin, 'main.num')
+        for start in (3000, 1000, 5000, 2000, 4000):
+            plugin.insertLog(item_id, time=start, duration=1, val=1.0, it='num')
+        store = plugin._log_store
+        for chunk in (1, 2, 5, 10):
+            store.read_chunk_rows = chunk
+            with self.subTest(chunk=chunk):
+                self.assertEqual([1000, 2000, 3000, 4000, 5000], [row[0] for row in store.iter_range(item_id)])
+                self.assertEqual(
+                    [4000, 3000, 2000],
+                    [row[0] for row in store.iter_range(item_id, time_start=1000, time_end=5000, newest_first=True)],
+                )

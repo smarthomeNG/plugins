@@ -27,6 +27,7 @@
 import datetime
 import time
 import os
+import tempfile
 import json
 
 from lib.item import Items
@@ -87,27 +88,15 @@ class WebInterface(SmartPluginWebIf):
         return datetime.datetime.fromtimestamp(ms / 1000, tz=tzinfo or self.plugin.shtime.tzinfo())
 
     @cherrypy.expose
-    def index(
-        self,
-        reload=None,
-        action=None,
-        item_id=None,
-        item_path=None,
-        time_end=None,
-        day=None,
-        month=None,
-        year=None,
-        time_orig=None,
-        changed_orig=None,
-    ):
+    def index(self, reload=None, action=None, item_id=None, item_path=None, day=None, month=None, year=None):
         """Build index.html for cherrypy - thin wrapper, see _index()."""
         try:
-            return self._index(reload, action, item_id, item_path, time_end, day, month, year, time_orig, changed_orig)
+            return self._index(reload, action, item_id, item_path, day, month, year)
         except Exception as e:
             self._log_webif_error('database webif index', e)
             return 'Database temporarily unavailable, please try again shortly.'
 
-    def _index(self, reload, action, item_id, item_path, time_end, day, month, year, time_orig, changed_orig):
+    def _index(self, reload, action, item_id, item_path, day, month, year):
         """
         Build index.html for cherrypy
 
@@ -117,33 +106,14 @@ class WebInterface(SmartPluginWebIf):
         """
         # try to get the webif pagelength from the module.yaml configuration
         pagelength = self.plugin.get_parameter_value('webif_pagelength')
-        if item_path is not None:
+        if action is not None and item_id is not None:
+            # both end up in the page, so neither is taken over as sent
+            item_id = int(item_id)
             item = self.plugin.items.return_item(item_path)
-        delete_triggered = False
-        invalidate_triggered = False
-        restore_triggered = False
+            if item is None or self.plugin.id(item, create=False) != item_id:
+                return 'Unknown item.'
+            item_path = item.property.path
         if action is not None:
-            # Single-row deletion was replaced with a reversible invalidate/restore
-            # toggle (see markLogInvalid/markLogValid) - hard-deleting one entry
-            # corrupted duration-based aggregations for its neighbors. The bulk
-            # "clear entire item history" action (no time_orig/changed_orig) is
-            # unaffected and still a real delete.
-            if (
-                action == 'invalidate_log'
-                and item_id is not None
-                and time_orig is not None
-                and changed_orig is not None
-            ):
-                self.plugin.markLogInvalid(item_id, time=time_orig, changed=changed_orig)
-                action = 'item_details'
-                invalidate_triggered = True
-            if action == 'restore_log' and item_id is not None and time_orig is not None and changed_orig is not None:
-                self.plugin.markLogValid(item_id, time=time_orig, changed=changed_orig)
-                action = 'item_details'
-                restore_triggered = True
-            if action == 'delete_log' and item_id is not None:
-                self.plugin.deleteLog(item_id, time_end=time_end)
-                delete_triggered = True
             if action == 'item_details' and item_id is not None:
                 if day is not None and month is not None and year is not None:
                     time_start = (
@@ -201,7 +171,6 @@ class WebInterface(SmartPluginWebIf):
                 return tmpl.render(
                     p=self.plugin,
                     webif_pagelength=pagelength,
-                    items=sorted(self.items.return_items(), key=lambda k: str.lower(k['_path']), reverse=False),
                     item=item,
                     tabcount=2,
                     action=action,
@@ -215,9 +184,6 @@ class WebInterface(SmartPluginWebIf):
                     year=year,
                     csv_time_start=int(time_start),
                     csv_time_end=int(time_end),
-                    delete_triggered=delete_triggered,
-                    invalidate_triggered=invalidate_triggered,
-                    restore_triggered=restore_triggered,
                     quality_invalid=QUALITY_INVALID,
                     chart_data=json.dumps(chart_data),
                 )
@@ -229,15 +195,57 @@ class WebInterface(SmartPluginWebIf):
         return tmpl.render(
             p=self.plugin,
             webif_pagelength=pagelength,
-            items=sorted(self.items.return_items(), key=lambda k: str.lower(k['_path']), reverse=False),
             tabcount=2,
             action=action,
             item_id=item_id,
-            delete_triggered=delete_triggered,
             language=self.plugin.get_sh().get_defaultlanguage(),
             unbounded_items=unbounded_items,
             silent_delete_items=silent_delete_items,
         )
+
+    def _is_page_request(self):
+        """
+        Tell whether the current request was sent by a script of this web interface
+
+        A link or a form on another page can't set the header, which jQuery adds to every request of its own.
+        """
+        request = cherrypy.request
+        if request.method == 'POST' and request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+            return True
+        cherrypy.response.status = 403
+        return False
+
+    @cherrypy.expose
+    def delete_log(self, item_id=None):
+        """Delete the entire history of an item"""
+        if not self._is_page_request():
+            return
+        try:
+            deleted = self.plugin.deleteLog(int(item_id))
+        except Exception as e:
+            self._log_webif_error(f'database webif delete_log (item_id={item_id!r})', e)
+            deleted = False
+        return json.dumps({'operation': 'request', 'result': 'success' if deleted else 'error'})
+
+    @cherrypy.expose
+    def mark_log(self, item_id=None, time_orig=None, quality=None):
+        """
+        Mark a single log entry as invalid or valid
+
+        Reversible on purpose: deleting one entry would corrupt duration-based aggregations for its neighbors.
+
+        :param time_orig: time of the entry, epoch ms
+        :param quality: 'invalid' or 'valid'
+        """
+        if not self._is_page_request():
+            return
+        try:
+            mark = {'invalid': self.plugin.markLogInvalid, 'valid': self.plugin.markLogValid}[quality]
+            mark(int(item_id), time=int(time_orig))
+        except Exception as e:
+            self.logger.error(f'Changing the quality of log entry {time_orig!r} of item id {item_id!r} failed: {e}')
+            return json.dumps({'operation': 'request', 'result': 'error'})
+        return json.dumps({'operation': 'request', 'result': 'success'})
 
     @cherrypy.expose
     def reassign(self):
@@ -374,7 +382,7 @@ class WebInterface(SmartPluginWebIf):
             return self._item_csv(item_id, time_start=time_start, time_end=time_end, tz=tz)
         except Exception as e:
             self._log_webif_error(f'database webif item_csv (item_id={item_id!r})', e)
-            return None
+            return 'Database temporarily unavailable, please try again shortly.'
 
     def _item_csv(self, item_id, time_start=None, time_end=None, tz='local'):
         """
@@ -404,46 +412,41 @@ class WebInterface(SmartPluginWebIf):
             time_start = _parse_ms(time_start, 'time_start')
             time_end = _parse_ms(time_end, 'time_end')
             tzinfo = datetime.timezone.utc if tz == 'utc' else self.plugin.shtime.tzinfo()
-            rows = self.plugin.readLogs(item_id, time_start=time_start, time_end=time_end)
-            log_array = []
-            if rows is None:
-                reversed_arr = []
-            else:
-                for row in rows:
-                    value_dict = {}
-                    for key in [
-                        COL_LOG_TIME,
-                        COL_LOG_ITEM_ID,
-                        COL_LOG_DURATION,
-                        COL_LOG_VAL_STR,
-                        COL_LOG_VAL_NUM,
-                        COL_LOG_VAL_BOOL,
-                        COL_LOG_CHANGED,
-                        COL_LOG_VAL_QUALITY,
-                    ]:
-                        dt = (
-                            self._ms_to_datetime(row[key], tzinfo=tzinfo)
-                            if key in (COL_LOG_TIME, COL_LOG_CHANGED)
-                            else None
-                        )
-                        value_dict[key] = dt.isoformat(sep=' ', timespec='milliseconds') if dt is not None else row[key]
-                    log_array.append(value_dict)
-                reversed_arr = log_array[::-1]
-            csv_file_path = os.path.join(
-                self.plugin.get_sh().get_vardir(), 'db', f'{self.plugin.get_instance_name()}_item_{item_id}.csv'
+
+            def _format_ms(ms):
+                dt = self._ms_to_datetime(ms, tzinfo=tzinfo)
+                return None if dt is None else dt.isoformat(sep=' ', timespec='milliseconds')
+
+            name = f'{self.plugin.get_instance_name()}_item_{item_id}'
+            # a file of its own per request, as several can run at the same time
+            handle, csv_file_path = tempfile.mkstemp(
+                prefix=f'{name}_', suffix='.csv', dir=os.path.join(self.plugin.get_sh().get_vardir(), 'db')
             )
 
-            with open(csv_file_path, 'w', encoding='utf-8') as f:
+            with open(handle, 'w', encoding='utf-8', newline='') as f:
+                cherrypy.request.fileName = csv_file_path
+                cherrypy.request.hooks.attach('on_end_request', self.download_complete)
                 writer = csv.writer(f, dialect='excel')
                 writer.writerow(
                     ['time', 'item_id', 'duration', 'val_str', 'val_num', 'val_bool', 'changed', 'val_quality']
                 )
-                for data in reversed_arr:
-                    writer.writerow([data[0], data[1], data[2], data[3], data[4], data[5], data[6], data[7]])
+                for row in self.plugin._log_store.iter_range(
+                    item_id, time_start=time_start, time_end=time_end, newest_first=True
+                ):
+                    writer.writerow(
+                        [
+                            _format_ms(row[COL_LOG_TIME]),
+                            row[COL_LOG_ITEM_ID],
+                            row[COL_LOG_DURATION],
+                            row[COL_LOG_VAL_STR],
+                            row[COL_LOG_VAL_NUM],
+                            row[COL_LOG_VAL_BOOL],
+                            _format_ms(row[COL_LOG_CHANGED]),
+                            row[COL_LOG_VAL_QUALITY],
+                        ]
+                    )
 
-            cherrypy.request.fileName = csv_file_path
-            cherrypy.request.hooks.attach('on_end_request', self.download_complete)
-            return cherrypy.lib.static.serve_download(csv_file_path)
+            return cherrypy.lib.static.serve_download(csv_file_path, name=f'{name}.csv')
 
     def download_complete(self):
         os.unlink(cherrypy.request.fileName)
@@ -504,7 +507,8 @@ class WebInterface(SmartPluginWebIf):
 
     @cherrypy.expose
     def cleanup(self):
-        self.plugin.cleanup()
+        if self._is_page_request():
+            self.plugin.cleanup()
 
     @cherrypy.expose
     @cherrypy.tools.json_out()

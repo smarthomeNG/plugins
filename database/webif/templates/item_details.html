@@ -10,11 +10,34 @@
 
 {% block bodytab1 %}
 <script type="text/javascript" language="javascript">
-function confirmDelete(url, text) {
-	if (confirm(text)) {
-		window.location.href=url;
+function markLog(itemId, time, quality) {
+	const invalid = quality === 'invalid';
+	if (invalid && !confirm({{ _('Wollen Sie diesen Datensatz als ungültig markieren? Er wird dadurch von Berechnungen ausgeschlossen, kann aber jederzeit wiederhergestellt werden.')|tojson }})) {
+		return;
 	}
-	return false;
+	function failed() {
+		alert({{ (_('Der Wert konnte nicht geändert werden.') ~ ' ' ~ _('Die Datenbank ist gerade belegt oder nicht erreichbar. Einzelheiten stehen im Log.'))|tojson }});
+	}
+	$.ajax({
+		type: "POST",
+		url: "mark_log",
+		data: {item_id: itemId, time_orig: time, quality: quality},
+		dataType: 'json',
+		error: failed,
+		success: function(response) {
+			if (response.result !== 'success') {
+				failed();
+				return;
+			}
+			alert(invalid
+				? {{ (_('Der Wert wurde als ungültig markiert.') ~ ' ' ~ _('Er ist ab sofort von Mittelwert-/Summen-/Integral-Berechnungen ausgeschlossen und kann jederzeit wiederhergestellt werden.'))|tojson }}
+				: {{ (_('Der Wert wurde wiederhergestellt.') ~ ' ' ~ _('Er wird wieder in Mittelwert-/Summen-/Integral-Berechnungen berücksichtigt.'))|tojson }});
+			window.location.reload();
+		}
+	});
+}
+function escapeHtml(text) {
+	return $('<div>').text(text).html();
 }
 function checkDate() {
 	var today = new Date();
@@ -36,42 +59,6 @@ function checkDate() {
 checkDate();
 
 </script>
-{% if action == 'delete_log' %}
-	<div class="mb-2 alert alert-success alert-dismissible fade show" role="alert">
-		<strong>{{ _('Löschauftrag in der Tabelle "log" wurde erfolgreich initiiert!') }}</strong><br/>
-		{{ _('Das Löschen kann noch kurze Zeit dauern, da die DELETE Anfrage erst nach Abschluß der bestehenden Transaktionen erfolgen kann.') }}
-		<button type="button" class="close" data-dismiss="alert" aria-label="Close">
-			<span aria-hidden="true">&times;</span>
-		</button>
-	</div>
-{% endif %}
-{% if delete_triggered %}
-	<div class="mb-2 alert alert-success alert-dismissible fade show" role="alert">
-		<strong>{{ _('Löschauftrag in der Tabelle "log" wurde erfolgreich initiiert!') }}</strong><br/>
-		{{ _('Das Löschen kann noch kurze Zeit dauern, da die Ausführung des Delete Queries erst nach Abschluß der bestehenden Transaktionen erfolgen kann.') }}
-		<button type="button" class="close" data-dismiss="alert" aria-label="Close">
-			<span aria-hidden="true">&times;</span>
-		</button>
-	</div>
-{% endif %}
-{% if invalidate_triggered %}
-	<div class="mb-2 alert alert-success alert-dismissible fade show" role="alert">
-		<strong>{{ _('Der Wert wurde als ungültig markiert.') }}</strong><br/>
-		{{ _('Er ist ab sofort von Mittelwert-/Summen-/Integral-Berechnungen ausgeschlossen und kann jederzeit wiederhergestellt werden.') }}
-		<button type="button" class="close" data-dismiss="alert" aria-label="Close">
-			<span aria-hidden="true">&times;</span>
-		</button>
-	</div>
-{% endif %}
-{% if restore_triggered %}
-	<div class="mb-2 alert alert-success alert-dismissible fade show" role="alert">
-		<strong>{{ _('Der Wert wurde wiederhergestellt.') }}</strong><br/>
-		{{ _('Er wird wieder in Mittelwert-/Summen-/Integral-Berechnungen berücksichtigt.') }}
-		<button type="button" class="close" data-dismiss="alert" aria-label="Close">
-			<span aria-hidden="true">&times;</span>
-		</button>
-	</div>
-{% endif %}
 <div class="mb-2">
 	{{ _('Die folgenden Einträge entstammen der log Tabelle mit historischen Daten für das Item') }}
 	<strong id="item_path">{{ item_path }}</strong> {{ _('am') }} <strong>
@@ -88,7 +75,7 @@ checkDate();
 		{% endif %}
 	{% endif %}
 	</strong>
-	<br/>( {{_('Datenbank-ID') }}: {{ item_id }}, {{ _('Typ') }}: {{ item.type() }}, {{ log_array | length }} {{_('Datensätze')}}, {{_('Aktueller Wert')}}: {{ item() }}  -  {{_('Gesamt')}}: <strong>{{ p.readLogCount(item_id) }} {{_('Datensätze')}}</strong>, {{_('ältester Wert')}}: <strong>{% if p.readLogCount(item_id) >0 %}{{ p._datetime(p.readOldestLog(item_id)).strftime('%d.%m.%Y %H:%M:%S') }}{% else %}-{% endif %}</strong> )
+	<br/>( {{_('Datenbank-ID') }}: {{ item_id }}, {{ _('Typ') }}: {{ item.type() }}, {{ log_array | length }} {{_('Datensätze')}}, {{_('Aktueller Wert')}}: {{ item()|e }}  -  {{_('Gesamt')}}: <strong>{{ p.readLogCount(item_id) }} {{_('Datensätze')}}</strong>, {{_('ältester Wert')}}: <strong>{% if p.readLogCount(item_id) >0 %}{{ p._datetime(p.readOldestLog(item_id)).strftime('%d.%m.%Y %H:%M:%S') }}{% else %}-{% endif %}</strong> )
 	<br/>
 	<button type="button" class="btn btn-shng btn-sm" title="{{ _('CSV Export der Werte dieses Tages') }}" onclick="exportItemDayCsv()">CSV</button>
 	<label class="form-check-label" style="margin-left: 0.5em;">
@@ -251,8 +238,8 @@ renderItemChart(chartPointsFromInitial({{ chart_data }}));
 			    <td id="{{ data[0] }}_{{ data[2] }}_duration">{% if p._seconds(data[2]) == none %}{{ p._seconds(data[2]) }}{% else %}{{ ("%.2f"|format(p._seconds(data[2])|float)).rstrip('0').rstrip('.') }}{% endif %}</td>
 			    {% if item.property.type == 'num' %}<td class="py-1{% if is_invalid %} text-decoration-line-through{% endif %}" id="{{ data[0] }}_{{ data[2] }}_value">{{ ("%.2f"|format(data[4]|float)).rstrip('0').rstrip('.') }}</td>{% endif %}
 			    {% if item.property.type == 'bool' %}<td class="py-1{% if is_invalid %} text-decoration-line-through{% endif %}" id="{{ data[0] }}_{{ data[2] }}_value">{{ data[5] }}</td>{% endif %}
-			    {% if item.property.type == 'str' %}<td class="py-1{% if is_invalid %} text-decoration-line-through{% endif %}" id="{{ data[0] }}_{{ data[2] }}_value">{{ data[3] }}</td>{% endif %}
-			    {% if item.property.type == 'foo' %}<td class="py-1{% if is_invalid %} text-decoration-line-through{% endif %}" id="{{ data[0] }}_{{ data[2] }}_value">{{ data[3] }}</td>{% endif %}
+			    {% if item.property.type == 'str' %}<td class="py-1{% if is_invalid %} text-decoration-line-through{% endif %}" id="{{ data[0] }}_{{ data[2] }}_value">{{ data[3]|e }}</td>{% endif %}
+			    {% if item.property.type == 'foo' %}<td class="py-1{% if is_invalid %} text-decoration-line-through{% endif %}" id="{{ data[0] }}_{{ data[2] }}_value">{{ data[3]|e }}</td>{% endif %}
 			    <td id="{{ data[0] }}_{{ data[2] }}_changed">{% if data[6] %}{% if language == 'en' %}{{ data[6].strftime('%m/%d/%Y %H:%M:%S') }}{% else %}{{ data[6].strftime('%d.%m.%Y %H:%M:%S') }}{% endif %}{% else %}-{% endif %}</td>
 			    <td id="{{ data[0] }}_{{ data[2] }}_buttons">
 			    {% if loop.index < 3 and (day is none or (day+" "+month+" "+year == now.strftime('%d %m %Y'))) %}
@@ -264,12 +251,12 @@ renderItemChart(chartPointsFromInitial({{ chart_data }}));
 			    <button {% if is_disabled %}disabled{% endif %} type="button"
 			    class="btn btn-{% if is_disabled %}secondary{% else %}warning{% endif %} btn-sm"
 			    title="{% if is_disabled %}{{ _('Wiederherstellen für aktuellen Wert nicht verfügbar.') }}{% else %}{{ _('Wert wiederherstellen') }}{% endif %}"
-			    onclick="window.location.href='?action=restore_log&item_id={{ data[1] }}&item_path={{ item_path }}&time_orig={{ data['0_orig'] }}&changed_orig={{ data['6_orig'] }}{% if day and month and year %}&day={{ day }}&month={{ month }}&year={{ year }}{% endif %}'"><i class="fas fa-trash-restore"></i></button></td>
+			    onclick="markLog({{ data[1] }}, {{ data['0_orig'] }}, 'valid')"><i class="fas fa-trash-restore"></i></button></td>
 			    {% else %}
 			    <button {% if is_disabled %}disabled{% endif %} type="button"
 			    class="btn btn-{% if is_disabled %}secondary{% else %}danger{% endif %} btn-sm"
 			    title="{% if is_disabled %}{{ _('Wert ungültig markieren für aktuellen Wert nicht verfügbar.') }}{% else %}{{ _('Wert ungültig markieren') }}{% endif %}"
-			    onclick="confirmDelete('?action=invalidate_log&item_id={{ data[1] }}&item_path={{ item_path }}&time_orig={{ data['0_orig'] }}&changed_orig={{ data['6_orig'] }}{% if day and month and year %}&day={{ day }}&month={{ month }}&year={{ year }}{% endif %}','{{ _('Wollen Sie diesen Datensatz als ungültig markieren? Er wird dadurch von Berechnungen ausgeschlossen, kann aber jederzeit wiederhergestellt werden.') }}')"><i class="fas fa-trash-alt"></i></button></td>
+			    onclick="markLog({{ data[1] }}, {{ data['0_orig'] }}, 'invalid')"><i class="fas fa-trash-alt"></i></button></td>
 			    {% endif %}
 			  </tr>
 			{% endfor %}
@@ -312,7 +299,6 @@ renderItemChart(chartPointsFromInitial({{ chart_data }}));
 				let now_date = now_day + " " + now_month + " " + now_year;
 				for (item in objResponse) {
 					let item_id = objResponse[item][1];
-					let item_path = "{{ item_path }}";
 
 					let date = new Date(Date.parse(objResponse[item][0]));
 					let day = String(date.getDate()).padStart(2, '0');
@@ -346,8 +332,8 @@ renderItemChart(chartPointsFromInitial({{ chart_data }}));
 						value = (Math.round(objResponse[item][4] * tenToN)) / tenToN;
 					{% endif %}
 					{% if item.property.type == 'bool' %} value = objResponse[item][5];{% endif %}
-					{% if item.property.type == 'str' %} value = objResponse[item][3];{% endif %}
-					{% if item.property.type == 'foo' %} value = objResponse[item][3];{% endif %}
+					{% if item.property.type == 'str' %} value = escapeHtml(objResponse[item][3]);{% endif %}
+					{% if item.property.type == 'foo' %} value = escapeHtml(objResponse[item][3]);{% endif %}
 					if (is_invalid) value = "<span class='text-decoration-line-through'>" + value + "</span>";
 					let changed_date_time;
 					if (objResponse[item][6] != null) {
@@ -367,14 +353,12 @@ renderItemChart(chartPointsFromInitial({{ chart_data }}));
 						changed_date_time = "-";
 					}
 					let buttons = "";
-					let day_month_year = "";
-					if (day && month && year) day_month_year = "&day=" + day + "&month=" + month + "&year=" + year;
 					if (is_invalid)
 					{
 						if (is_disabled)
 							buttons = "<button disabled type='button' class='btn btn-secondary btn-sm' title='{{ _('Wiederherstellen für aktuellen Wert nicht verfügbar.') }}'><i class='fas fa-trash-restore'></i></button>";
 						else
-							buttons = "<button type='button' class='btn btn-warning btn-sm' title='{{ _('Wert wiederherstellen') }}' onclick=\"window.location.href='?action=restore_log&item_id=" + item_id + "&item_path=" + item_path + "&time_orig=" + objResponse[item]['0_orig'] + "&changed_orig=" + objResponse[item]['6_orig'] + day_month_year + "'\"><i class='fas fa-trash-restore'></i></button>";
+							buttons = "<button type='button' class='btn btn-warning btn-sm' title='{{ _('Wert wiederherstellen') }}' onclick=\"markLog(" + item_id + ", " + objResponse[item]['0_orig'] + ", 'valid')\"><i class='fas fa-trash-restore'></i></button>";
 					}
 					else if (is_disabled)
 					{
@@ -383,7 +367,7 @@ renderItemChart(chartPointsFromInitial({{ chart_data }}));
 
 					else
 					{
-						buttons = "<button type='button' class='btn btn-danger btn-sm' title='{{ _('Wert ungültig markieren') }}' onclick=\"confirmDelete('?action=invalidate_log&item_id=" + item_id + "&item_path=" + item_path + "&time_orig=" + objResponse[item]['0_orig'] + "&changed_orig=" + objResponse[item]['6_orig'] + day_month_year + "','{{ _('Wollen Sie diesen Datensatz als ungültig markieren? Er wird dadurch von Berechnungen ausgeschlossen, kann aber jederzeit wiederhergestellt werden.') }}')\"><i class='fas fa-trash-alt'></i></button>";
+						buttons = "<button type='button' class='btn btn-danger btn-sm' title='{{ _('Wert ungültig markieren') }}' onclick=\"markLog(" + item_id + ", " + objResponse[item]['0_orig'] + ", 'invalid')\"><i class='fas fa-trash-alt'></i></button>";
 					}
 					let entry_id = objResponse[item][0].replace("T", " ");
 					let newRow = item_details_table.row.add( [ null, item_id, date_time, duration, value, changed_date_time, buttons ] ).draw(false).node();

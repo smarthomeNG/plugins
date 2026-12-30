@@ -296,3 +296,15 @@ class TestDatabaseSeries(TestDatabaseBase):
         self.assertNotIn('ROUND(time / :step)', captured['query'])
         self.assertIn('GROUP BY (time - (time % :step))', captured['query'])
         self.assertTrue(res['series'], 'series must still aggregate normally with the portable grouping')
+
+    def test_series_of_a_str_item_does_not_raise(self):
+        plugin = self.plugin()
+        name = 'main.maxage_last_str'
+        item_id = self.create_item(plugin, name)
+        now = plugin._timestamp(plugin.shtime.now())
+        for age in (3000000, 2000000, 1000000):
+            plugin.insertLog(item_id, time=now - age, duration=1000000, val='text', it='str')
+        self.sh.items.return_item(name).set('text', 'test')
+        for func in ('raw', 'avg', 'countall', 'diff:raw'):
+            with self.subTest(func=func):
+                self.assertIsInstance(plugin._series(func, '1h', item=name)['series'], list)

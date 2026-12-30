@@ -153,6 +153,8 @@ minütlichen Rohdaten irgendwann gelöscht werden.
 Die Kompaktierung läuft im selben Turnus wie das bisherige Löschen (Parameter ``removeold_cycle``)
 und arbeitet sich - genau wie das Löschen - in begrenzten Schritten durch alte Daten (Parameter
 ``max_aggregate_intervals``), um die Datenbank nicht mit einem einzigen großen Durchlauf zu blockieren.
+Items mit einem größeren Rückstand werden dabei zusätzlich zu den übrigen Items bearbeitet, sodass keines
+auf das andere warten muss.
 
 Auf PostgreSQL+TimescaleDB kann diese Kompaktierung alternativ vom Datenbank-Server selbst
 übernommen werden (``timescale_native_aggregation``) - siehe "PostgreSQL+TimescaleDB
@@ -189,6 +191,10 @@ Item Attribute :redsup:`neu`
     Funktionen, die auch für Items vom Typ ``str`` sinnvoll funktionieren (z.B. um den letzten
     Status-Text eines Tages zu behalten, statt nur die Anzahl der Statuswechsel zu zählen).
 
+    Gilt ein Wert über das Ende eines Intervalls hinaus, zählt er bei ``avg``, ``duty_cycle``, ``min``, ``max``
+    und ``last`` auch in den folgenden Intervallen, bei ``avg`` und ``duty_cycle`` jeweils nur mit dem Anteil
+    im Intervall. Ein lange unveränderter Wert ergibt dadurch einen Eintrag je Intervall.
+
     Ist ein Wert für den Typ des Items ungültig (z.B. ``sum`` bei einem ``str``-Item, dessen
     numerische Spalte immer leer ist), wird dies beim Start als Fehler geloggt und für dieses Item
     automatisch auf ``delete`` zurückgefallen.
@@ -197,7 +203,17 @@ Item Attribute :redsup:`neu`
     Größe eines Kompaktierungsintervalls, im gleichen Format wie ``cycle``/``autotimer``
     (z.B. ``24h``, ``30m`` - **kein** ``d``-Suffix für Tage). Nur relevant, wenn
     ``database_maxage_action`` nicht ``delete`` ist. Ohne Angabe gilt der Plugin-Parameter
-    ``default_maxage_interval``.
+    ``default_maxage_interval``. Intervalle von mehreren ganzen Stunden beginnen nach Ortszeit, ``24h``
+    also um Mitternacht. Die übrigen richten sich nach UTC.
+
+    Ein verdichteter Eintrag wird an seiner Dauer erkannt, sie ist deshalb immer genau ein Intervall. Eine nach
+    Dauer gewichtete Auswertung weicht dadurch an den Tagen der Zeitumstellung um eine Stunde ab. Mit einer
+    Version vor 2.0.4 nach UTC verdichtete Einträge können sich einmalig um wenige Stunden mit dem ersten nach
+    Ortszeit verdichteten überschneiden.
+
+    Der aktuelle Wert eines Items zählt bei ``sum`` und ``countall`` in jedem verdichteten Intervall mit, in dem er
+    gilt, also mehrfach, wenn er länger als ``database_maxage`` unverändert ist. Bei ``first`` ist er dann auch der
+    erste Wert der folgenden Intervalle.
 
 Beide Attribute haben bewusst **keinen** Standardwert direkt am Item-Attribut, damit die
 Plugin-Parameter ``default_maxage_action``/``default_maxage_interval`` als Fallback greifen können,

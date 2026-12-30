@@ -6,6 +6,22 @@
 
 {% block pluginstyles %}
 <link rel="stylesheet" href="static/style.css">
+<style>
+	#itemtable th {
+		white-space: nowrap;
+	}
+	/* item and value share the space the other columns leave and are cut off instead of widening the table */
+	@media (min-width: 992px) {
+		#itemtable .item {
+			width: 75%;
+			max-width: 0;
+		}
+		#itemtable .value {
+			width: 25%;
+			max-width: 0;
+		}
+	}
+</style>
 {% endblock pluginstyles %}
 
 {%- block pluginscripts %}
@@ -39,11 +55,28 @@
 
 {% block bodytab1 %}
 <script type="text/javascript" language="javascript">
-	function confirmDelete(url, text) {
-		if (confirm(text)) {
-			window.location.href=url;
+	function deleteHistory(itemId) {
+		if (!confirm('{{ _('Wollen Sie die historischen Daten (Tabelle log) dieses Items wirklich löschen?') }}{% if p._timescale_native_aggregation %} {{ _('Bereits gebildete Aggregate von TimescaleDB bleiben erhalten und werden weiter ausgewertet.') }}{% endif %}')) {
+			return;
 		}
-		return false;
+		function failed() {
+			alert('{{ _('Die Einträge konnten nicht oder nicht vollständig gelöscht werden. Einzelheiten stehen im Log.') }}');
+		}
+		$.ajax({
+			type: "POST",
+			url: "delete_log",
+			data: {item_id: itemId},
+			dataType: 'json',
+			error: failed,
+			success: function(response) {
+				if (response.result !== 'success') {
+					failed();
+					return;
+				}
+				alert('{{ _('Die Einträge wurden gelöscht.') }}');
+				window.location.reload();
+			}
+		})
 	}
 
 	function convertLegacyItemSchema() {
@@ -67,16 +100,6 @@
 		})
 	}
 </script>
-
-{% if delete_triggered %}
-	<div class="mb-2 alert alert-success alert-dismissible fade show" role="alert">
-		<strong>{{ _('Löschauftrag für die Einträge von Item ID {item_id} in der Tabelle "log" wurde erfolgreich initiiert!', vars={'item_id': item_id}) }}</strong><br/>
-		{{ _('Das Löschen kann noch kurze Zeit dauern, da die Ausführung des Delete Queries erst nach Abschluß der bestehenden Transaktionen erfolgen kann.') }}
-		<button type="button" class="close" data-hide="alert" aria-label="Close">
-			<span aria-hidden="true">&times;</span>
-		</button>
-	</div>
-{% endif %}
 
 {% if p.item_table_needs_conversion() %}
 	<div class="mb-2 alert alert-warning" role="alert">
@@ -121,7 +144,7 @@
 		<thead>
 		<tr><th></th>
 			<th>{{ _('Item') }}</th>
-			<th>{{ _('Init') }}</th>
+			<th title="{{ _('Wert des Item-Attributs database') }}">database</th>
 			<th>{{ _('Typ') }}</th>
 			<th>{{ _('Wert') }}</th>
 			<th class="dt-head-right" title="{{ _('Item-ID in der Datenbank') }}">{{ _('DB-ID') }}</th>
@@ -133,57 +156,55 @@
 		</tr>
 		</thead>
 		<tbody>
-		{% for item in items %}
-			{% if p.has_iattr(item.conf, 'database') %}
-				{% set itemid = p.id(item, create=False) %}
-				{% if item.property.type == 'bool' %}
-					{% if item.property.value == 0 %}
-						{% set val = 'False' %}
-					{% else %}
-						{% set val = 'True' %}
-					{% endif %}
+		{% for item in p._handled_items|sort(attribute='property.path') %}
+			{% set itemid = p.id(item, create=False) %}
+			{% if item.property.type == 'bool' %}
+				{% if item.property.value == 0 %}
+					{% set val = 'False' %}
 				{% else %}
-					{% if item.property.type == 'num' %}
-						{% set val = ("%.2f"|format(item.property.value|float)).rstrip('0').rstrip('.')  %}
+					{% set val = 'True' %}
+				{% endif %}
+			{% else %}
+				{% if item.property.type == 'num' %}
+					{% set val = ("%.2f"|format(item.property.value|float)).rstrip('0').rstrip('.')  %}
+				{% else %}
+					{% set val = item.property.value %}
+				{% endif %}
+			{% endif %}
+			<tr>
+				<td></td>
+				<td id="{{ item }}_path">{{ item.property.path }}</td>
+				<td>{{ p.get_iattr_value(item.conf, 'database')|lower|e }}</td>
+				<td id="{{ item }}_type">{{ item.property.type }}</td>
+				<td id="{{ item }}_value">{{ val|e }}</td>
+				<td id="{{ item }}_id">{{ itemid }}</td>
+				{%  if p.count_logentries %}
+					<td id="{{ item }}_logcount">{{ p._item_logcount[itemid] }}</td>
+				{% endif %}
+				{%  if p.get_iattr_value(item.conf, 'database_maxage') %}
+					<td id="{{ item }}_maxage">{{ p.get_iattr_value(item.conf, 'database_maxage') }} {{ _('Tage') }}: {{ p.get_maxage_ts(item).strftime('%d.%m.%Y %H:%M') }}</td>
+				{% else %}
+					{%  if p._default_maxage > 0 %}
+						<td>default: {{ p._default_maxage }} {{ _('Tage') }}</td>
 					{% else %}
-						{% set val = item.property.value %}
+						<td>-</td>
 					{% endif %}
 				{% endif %}
-				<tr>
-					<td></td>
-					<td id="{{ item }}_path">{{ item.property.path }}</td>
-					<td>{{ _('Init') if p.get_iattr_value(item.conf, 'database').lower() == 'init' else '-'}}</td>
-					<td id="{{ item }}_type">{{ item.property.type }}</td>
-					<td id="{{ item }}_value">{{ val }}</td>
-					<td id="{{ item }}_id">{{ itemid }}</td>
-					{%  if p.count_logentries %}
-						<td id="{{ item }}_logcount">{{ p._item_logcount[itemid] }}</td>
-					{% endif %}
-					{%  if p.get_iattr_value(item.conf, 'database_maxage') %}
-						<td id="{{ item }}_maxage">{{ p.get_iattr_value(item.conf, 'database_maxage') }} {{ _('Tage') }}: {{ p.get_maxage_ts(item).strftime('%d.%m.%Y %H:%M') }}</td>
+				<td>
+					{% if itemid == None %}
+						<button type="button" disabled class="btn btn-shng btn-sm" title="{{ _('CSV Export nicht möglich') }}">CSV</button>
 					{% else %}
-						{%  if p._default_maxage > 0 %}
-							<td>default: {{ p._default_maxage }} {{ _('Tage') }}</td>
-						{% else %}
-							<td>-</td>
-						{% endif %}
+						<button type="button" class="btn btn-shng btn-sm" title="{{ _('CSV Export der Werte') }}" onclick="window.open('item.csv?item_id={{ itemid }}')">CSV</button>
 					{% endif %}
-					<td>
-						{% if itemid == None %}
-							<button type="button" disabled class="btn btn-shng btn-sm" title="{{ _('CSV Export nicht möglich') }}">CSV</button>
-						{% else %}
-							<button type="button" class="btn btn-shng btn-sm" title="{{ _('CSV Export der Werte') }}" onclick="window.open('item.csv?item_id={{ itemid }}')">CSV</button>
-						{% endif %}
-						{% if itemid == None %}
-							<button type="button" disabled class="btn btn-shng btn-sm" title="{{ _('Noch keine Datenbank-ID') }}"><i class="fas fa-search"></i></button>
-							<button type="button" disabled class="btn btn-danger btn-sm" title="{{ _('Noch keine Datenbank-ID') }}"><i class="fas fa-history"></i></button>
-						{% else %}
-							<button type="button" class="btn btn-shng btn-sm" title="{{ _('Historische Daten') }}" onclick="location.href='?action=item_details&item_id={{ itemid }}&item_path={{ item.property.path }}';"><i class="fas fa-search"></i></button>
-							<button type="button" class="btn btn-danger btn-sm" title="{{ _('Wertehistorie löschen') }}" onclick="confirmDelete('?action=delete_log&item_id={{ itemid }}&item_path={{ item.property.path }}','{{ _('Wollen Sie die historischen Daten (Tabelle log) dieses Items wirklich löschen?') }}')"><i class="fas fa-history"></i></button>
-						{% endif %}
-					</td>
-				</tr>
-			{% endif %}
+					{% if itemid == None %}
+						<button type="button" disabled class="btn btn-shng btn-sm" title="{{ _('Noch keine Datenbank-ID') }}"><i class="fas fa-search"></i></button>
+						<button type="button" disabled class="btn btn-danger btn-sm" title="{{ _('Noch keine Datenbank-ID') }}"><i class="fas fa-history"></i></button>
+					{% else %}
+						<button type="button" class="btn btn-shng btn-sm" title="{{ _('Historische Daten') }}" onclick="location.href='?action=item_details&item_id={{ itemid }}&item_path={{ item.property.path }}';"><i class="fas fa-search"></i></button>
+						<button type="button" class="btn btn-danger btn-sm" title="{{ _('Wertehistorie löschen') }}" onclick="deleteHistory({{ itemid }})"><i class="fas fa-history"></i></button>
+					{% endif %}
+				</td>
+			</tr>
 		{% endfor %}
 		</tbody>
 	</table>
@@ -343,14 +364,12 @@
 					</tr>
 				</thead>
 				<tbody>
-					{% for newitem in items %}
+					{% for newitem in p._handled_items|sort(attribute='property.path') %}
 						{% set newitemid = p.id(newitem, create=False) %}
-						{% if p.has_iattr(newitem.conf, 'database') %}
-							<tr data-id="{{ newitemid }}" data-path="{{ newitem.property.path|lower }}" onclick="selectReassignTarget(this);">
-								<td>{{ newitem.property.path }}</td>
-								<td class="dt-head-right">{{ newitemid }}</td>
-							</tr>
-						{% endif %}
+						<tr data-id="{{ newitemid }}" data-path="{{ newitem.property.path|lower }}" onclick="selectReassignTarget(this);">
+							<td>{{ newitem.property.path }}</td>
+							<td class="dt-head-right">{{ newitemid }}</td>
+						</tr>
 					{% endfor %}
 				</tbody>
 			</table>
@@ -367,9 +386,9 @@
 		<button type="button" id="orphanBulkReassignBtn" disabled class="btn btn-shng btn-sm" onclick="openReassignModal(selectedOrphans());">{{ _('Ausgewählte neu zuweisen') }}</button>
 		<button type="button" id="orphanBulkDeleteBtn" disabled class="btn btn-danger btn-sm" onclick="deleteOrphansNow(selectedOrphans());">{{ _('Ausgewählte löschen') }}</button>
 		{% if p.remove_orphan or len(p.orphanlist) == 0 %}
-			<button type="button" disabled class="btn btn-shng btn-sm" onclick="if (confirm('{{ _('Wollen Sie alle Datensätze ohne zugehöriges Item wirklich löschen?') }}')) { jQuery.get('cleanup'); $('#cleanup').show();}">{{ _('Alle löschen') }}</button>
+			<button type="button" disabled class="btn btn-shng btn-sm" onclick="if (confirm('{{ _('Wollen Sie alle Datensätze ohne zugehöriges Item wirklich löschen?') }}')) { jQuery.post('cleanup'); $('#cleanup').show();}">{{ _('Alle löschen') }}</button>
 		{% else %}
-			<button type="button" class="btn btn-shng btn-sm" onclick="if (confirm('{{ _('Wollen Sie alle Datensätze ohne zugehöriges Item wirklich löschen?') }}')) { jQuery.get('cleanup').done(function() { window.location.reload(); }); $('#cleanup').show(); }">{{ _('Alle löschen') }}</button>
+			<button type="button" class="btn btn-shng btn-sm" onclick="if (confirm('{{ _('Wollen Sie alle Datensätze ohne zugehöriges Item wirklich löschen?') }}')) { jQuery.post('cleanup').done(function() { window.location.reload(); }); $('#cleanup').show(); }">{{ _('Alle löschen') }}</button>
 		{% endif %}
 	</div>
 

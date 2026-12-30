@@ -204,8 +204,11 @@ class QueryEngine:
             else:
                 tuples = []
             item_change = plugin._timestamp(logs['item'].last_change())
-            if item_change < logs['iend']:
+            try:
                 value = float(logs['item']())
+            except (TypeError, ValueError):
+                value = None  # e.g. a str item: its current value is no number to append
+            if value is not None and item_change < logs['iend']:
                 if item_change < logs['istart']:
                     tuples.append((logs['istart'], value))
                 elif init:
@@ -507,6 +510,8 @@ class QueryEngine:
         if func == 'diff':
             final_tuples = []
             for i in range(1, len(tuples) - 1):
+                if tuples[i][1] is None or tuples[i - 1][1] is None:
+                    continue
                 final_tuples.append((tuples[i][0], tuples[i][1] - tuples[i - 1][1]))
             return final_tuples
         else:

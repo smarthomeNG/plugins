@@ -9,7 +9,7 @@ from unittest import mock
 
 from lib.db import DatabaseSetupError
 from plugins.database import Database
-from plugins.database.constants import BufferEntry
+from plugins.database.constants import QUALITY_INVALID, QUALITY_VALID, BufferEntry
 from plugins.database.tests.base import TestDatabaseBase
 
 
@@ -315,6 +315,59 @@ class TestDatabaseBasic(TestDatabaseBase):
         self.assertEqual(2, res[0][7])  # val_quality column, QUALITY_INVALID
         self.assertEqual(10, res[0][4])  # val_num preserved
         self.assertEqual(3600, res[0][2])  # duration preserved
+
+    def test_markLogInvalid_holds_the_db_lock_until_its_commit(self):
+        plugin = self.plugin()
+        id = self.create_item(plugin, 'main.num')
+        plugin.insertLog(id, time=0, duration=3600, val=10, it='num')
+        held = []
+        commit = plugin._db.commit
+        with mock.patch.object(
+            plugin._db, 'commit', side_effect=lambda: (held.append(plugin._db._fdb_lock.locked()), commit())
+        ):
+            plugin.markLogInvalid(id, time=0)
+        self.assertTrue(held and all(held), held)
+
+    def test_markLogInvalid_with_a_cursor_leaves_the_transaction_to_the_caller(self):
+        plugin = self.plugin()
+        id = self.create_item(plugin, 'main.num')
+        plugin.insertLog(id, time=0, duration=3600, val=10, it='num')
+        with self.assertRaises(RuntimeError):
+            with plugin._db.transaction() as cur:
+                plugin.markLogInvalid(id, time=0, cur=cur)
+                raise RuntimeError('caller rolls back')
+        self.assertEqual(0, plugin.readLog(id, time=0)[0][7])
+
+    def test_delete_orphan_now_deletes_the_item_row_only_after_its_log(self):
+        plugin = self.plugin()
+        id = self.create_item(plugin, 'main.num')
+        plugin.insertLog(id, time=0, duration=3600, val=10, it='num')
+        with mock.patch.object(plugin._log_store, 'delete_range', side_effect=ConnectionError('gone')):
+            with self.assertRaises(ConnectionError):
+                plugin.delete_orphan_now('main.num')
+        self.assertIsNotNone(plugin.readItem(id))
+
+        plugin.delete_orphan_now('main.num')
+        self.assertIsNone(plugin.readItem(id))
+        self.assertEqual(0, plugin.readLogCount(id))
+
+    def test_markLog_still_accepts_with_commit(self):
+        plugin = self.plugin()
+        id = self.create_item(plugin, 'main.num')
+        plugin.insertLog(id, time=0, duration=3600, val=10, it='num')
+        for with_commit in (True, False):
+            plugin.markLogInvalid(id, time=0, with_commit=with_commit)
+            plugin._db.rollback()
+            self.assertEqual(QUALITY_INVALID, plugin.readLog(id, time=0)[0][7])
+            plugin.markLogValid(id, time=0, with_commit=with_commit)
+            plugin._db.rollback()
+            self.assertEqual(QUALITY_VALID, plugin.readLog(id, time=0)[0][7])
+
+    def test_markLogInvalid_raises_a_failure(self):
+        plugin = self.plugin()
+        with mock.patch.object(plugin._log_store, '_execute', side_effect=RuntimeError('db')):
+            with self.assertRaises(RuntimeError):
+                plugin.markLogInvalid(1, time=0)
 
     def test_markLogValid_restores_previously_invalidated_row(self):
         plugin = self.plugin()
@@ -860,3 +913,14 @@ class TestDatabaseBasic(TestDatabaseBase):
 
         # item must survive for a retry on the next cycle, not vanish silently
         self.assertIn('main.nodb', plugin.orphanlist)
+
+
+class TestDatabaseAttribute(TestDatabaseBase):
+    def test_off_is_recognized_in_every_spelling(self):
+        plugin = self.plugin()
+        item = self.sh.items.return_item('main.nodb')
+        for value in ('no', 'No', 'false', 'False', ' FALSE ', False):
+            with self.subTest(value=value):
+                item.conf['database'] = value
+                plugin.parse_item(item)
+                self.assertNotIn(item, plugin._handled_items)

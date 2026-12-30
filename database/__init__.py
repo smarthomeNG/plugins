@@ -84,7 +84,7 @@ class Database(SmartPlugin):
     """
 
     ALLOW_MULTIINSTANCE = True
-    PLUGIN_VERSION = '2.0.3'
+    PLUGIN_VERSION = '2.0.5'
 
     # SQL queries: {item} = item table name, {log} = log table name
     # time, item_id, val_str, val_num, val_bool, changed
@@ -326,6 +326,7 @@ class Database(SmartPlugin):
         self._handled_items = []  # items that have a 'database' attribute set
         self._items_with_maxage = []  # items that have a 'database_maxage' attribute set
         self._maxage_worklist = []  # work copy of self._items_with_maxage
+        self._maxage_backlog = []  # items with more to clean up than one cycle handles, or with a failed attempt
         self._items_with_invalid_after = {}  # item -> configured database_invalid_after, in seconds
         self._item_by_id_cache = {}  # database id -> Item, for readLogCount()'s native-mode cagg routing
         self._item_id_cache = {}  # item path -> database id, id() is a stable 1:1 mapping once assigned
@@ -465,7 +466,9 @@ class Database(SmartPlugin):
                         with the item, caller, source and dest as arguments and in case of the knx plugin the value
                         can be sent to the knx with a knx write function within the knx plugin.
         """
-        if self.has_iattr(item.conf, 'database') and self.get_iattr_value(item.conf, 'database') not in ['no', 'false']:
+        if self.has_iattr(item.conf, 'database') and str(
+            self.get_iattr_value(item.conf, 'database')
+        ).strip().lower() not in ('no', 'false'):
             self._webdata.update({item.property.path: {}})
             self._handled_items.append(item)
             if self.has_iattr(item.conf, 'database_maxage'):
@@ -629,10 +632,14 @@ class Database(SmartPlugin):
             self._handled_items.remove(item)
         except ValueError:
             pass
-        try:
-            self._items_with_maxage.remove(item)
-        except ValueError:
-            pass
+        for items in (self._items_with_maxage, self._maxage_worklist, self._maxage_backlog):
+            try:
+                items.remove(item)
+            except ValueError:
+                pass
+        self._items_with_invalid_after.pop(item, None)
+        for item_id in [i for i, cached in self._item_by_id_cache.items() if cached is item]:
+            self._item_by_id_cache.pop(item_id, None)
 
         return True
 
@@ -1038,10 +1045,9 @@ class Database(SmartPlugin):
         """
         Stop jobs that maintain buffer and database
         """
-        if not self._timescale_native_aggregation and (self._default_maxage > 0 or len(self._items_with_maxage) > 0):
-            self.scheduler_remove('Remove old')
-        if len(self._items_with_invalid_after) > 0:
-            self.scheduler_remove('Check invalid items')
+        # unconditionally: the items these were started for may have been removed since
+        self.scheduler_remove('Remove old')
+        self.scheduler_remove('Check invalid items')
         self.scheduler_remove('Buffer dump')
         self.scheduler_remove('Recover open rows')
         if self.count_logentries:
@@ -1383,7 +1389,7 @@ class Database(SmartPlugin):
         for item in item_ids:
             self.logger.debug('... dumping item {}/{}'.format(item[1], item[0]))
 
-            rows = self.readLogs(
+            rows = self._log_store.iter_range(
                 item[0],
                 time=time,
                 time_start=time_start,
@@ -1729,7 +1735,8 @@ class Database(SmartPlugin):
         :param changed_start: Restrict deletion of records to given start time of changes (optional)
         :param changed_end: Restrict deletion of records to given end time of changes (optional)
         :param cur: A database cursor object if available (optional)
-        :return:
+        :return: True if the records were deleted, False if the database connection was lost
+        :rtype: bool
         """
         try:
             self._log_store.delete_range(
@@ -1750,7 +1757,7 @@ class Database(SmartPlugin):
                 # A caller-supplied cur means the caller owns the
                 # transaction and needs to see this to roll back correctly.
                 self.logger.info(f'deleteLog: {e}')
-                return
+                return False
             raise
 
         try:
@@ -1758,7 +1765,7 @@ class Database(SmartPlugin):
         except Exception as e:
             self._log_db_exception(e, 'Exception in function deleteLog during readLogCount: {}'.format(e))
 
-        return
+        return True
 
     def markLogInvalid(self, id, time=None, changed=None, cur=NO_CURSOR, with_commit=True):
         """
@@ -1774,9 +1781,11 @@ class Database(SmartPlugin):
         :param time: Restrict flagging to given time (optional)
         :param changed: Restrict flagging to given change time (optional)
         :param cur: A database cursor object if available (optional)
+        :param with_commit: Deprecated, without effect: the change is committed on its own without *cur*,
+            and left to the caller's transaction with it
         :return:
         """
-        self._log_store.set_quality(id, QUALITY_INVALID, time=time, changed=changed, cur=cur, commit=with_commit)
+        self._log_store.set_quality(id, QUALITY_INVALID, time=time, changed=changed, cur=cur)
 
     def markLogValid(self, id, time=None, changed=None, cur=NO_CURSOR, with_commit=True):
         """
@@ -1788,9 +1797,11 @@ class Database(SmartPlugin):
         :param time: Restrict restoring to given time (optional)
         :param changed: Restrict restoring to given change time (optional)
         :param cur: A database cursor object if available (optional)
+        :param with_commit: Deprecated, without effect: the change is committed on its own without *cur*,
+            and left to the caller's transaction with it
         :return:
         """
-        self._log_store.set_quality(id, QUALITY_VALID, time=time, changed=changed, cur=cur, commit=with_commit)
+        self._log_store.set_quality(id, QUALITY_VALID, time=time, changed=changed, cur=cur)
 
     def build_orphanlist(self, log_activity=False):
         """See MaintenanceManager.build_orphanlist() (maintenance.py)."""

@@ -18,6 +18,8 @@ config, which is why this lives in its own module rather than any one of them (s
 doc/dev/database/database.md §2 for the split's overall rationale).
 """
 
+import datetime
+
 
 class MaxageResolver:
     """Resolves an item's effective database_maxage_action/database_maxage_interval,
@@ -57,6 +59,16 @@ class MaxageResolver:
     # (via LogStore.edge_value's ORDER BY ... LIMIT 1), instead of computing
     # anything over it. Maps action name -> SQL ORDER BY direction.
     _MAXAGE_EDGE_ACTIONS = {'first': 'ASC', 'last': 'DESC'}
+
+    # used instead when no row of an interval lasted any time, so that there is nothing to weight with
+    _MAXAGE_UNWEIGHTED_EXPR = {'avg': 'AVG(val_num)', 'duty_cycle': 'AVG(val_bool)'}
+
+    # actions weighting by duration, for which an interval may only count the part of a duration inside it
+    _MAXAGE_CLIPPED_ACTIONS = ('avg', 'duty_cycle')
+
+    # actions for which a value lasting beyond its interval also counts in the following ones. Not
+    # sum/countall/integrate (it would count more than once) and not first (documented as the first raw value).
+    _MAXAGE_CARRY_ACTIONS = ('avg', 'duty_cycle', 'min', 'max', 'last')
 
     # item types each database_maxage_action is valid for. None = any type.
     # Grounded in utils.encode_value(): val_num is populated for 'num' and
@@ -118,6 +130,38 @@ class MaxageResolver:
         if not known or (valid_types is not None and item.type() not in valid_types):
             return 'delete'
         return action
+
+    def interval_bounds(self, time_ms, interval_ms):
+        """
+        Return the compaction interval containing *time_ms*
+
+        Intervals of several whole hours start at local time (24h: at local midnight), so one spanning a change to
+        or from daylight saving time is an hour shorter or longer than *interval_ms*. All others are aligned to UTC.
+
+        :param time_ms: timestamp in milliseconds
+        :param interval_ms: interval width in milliseconds
+        :return: tuple of inclusive start and exclusive end in milliseconds
+        """
+        hour_ms = 3600 * 1000
+        if interval_ms <= hour_ms or interval_ms % hour_ms:
+            start = time_ms // interval_ms * interval_ms
+            return start, start + interval_ms
+        tzinfo = self._plugin.shtime.tzinfo()
+        millisecond = datetime.timedelta(milliseconds=1)
+        epoch = datetime.datetime(1970, 1, 1)
+        utc_epoch = epoch.replace(tzinfo=datetime.timezone.utc)
+        local = (utc_epoch + time_ms * millisecond).astimezone(tzinfo).replace(tzinfo=None)
+        wall = (local - epoch) // millisecond // interval_ms * interval_ms
+
+        def to_utc(wall_ms):
+            return ((epoch + wall_ms * millisecond).replace(tzinfo=tzinfo) - utc_epoch) // millisecond
+
+        # a local time that occurs twice is a bound only once, so time_ms can belong to the neighbouring interval
+        while to_utc(wall + interval_ms) <= time_ms:
+            wall += interval_ms
+        while to_utc(wall) > time_ms:
+            wall -= interval_ms
+        return to_utc(wall), to_utc(wall + interval_ms)
 
     def interval_seconds_for(self, item):
         """
