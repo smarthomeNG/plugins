@@ -29,10 +29,13 @@ import datetime
 import time
 import os
 import json
+import shutil
 
 from lib.item import Items
 from lib.model.smartplugin import SmartPluginWebIf
 from ..globals import KNX_CACHE, KNX_DPT, KNX_INIT, KNX_LISTEN, KNX_POLL, KNX_REPLY, KNX_SEND, KNX_STATUS
+
+KNX_ATTRIBUTES = (KNX_DPT, KNX_STATUS, KNX_SEND, KNX_REPLY, KNX_CACHE, KNX_INIT, KNX_LISTEN, KNX_POLL)
 
 
 # ------------------------------------------
@@ -65,7 +68,7 @@ class WebInterface(SmartPluginWebIf):
         self.items = Items.get_instance()
         self.last_upload = ''
 
-        self.tplenv = self.init_template_environment()
+        self.tplenv = self.init_template_environment(autoescape_templates=('index.html',))
         self.knxdaemon = ''
         if os.name != 'nt':
             if self.get_process_info('ps cax|grep eibd') != '':
@@ -97,87 +100,34 @@ class WebInterface(SmartPluginWebIf):
         return str(result, encoding='utf-8', errors='strict')
 
     @cherrypy.expose
-    def index(self, reload=None, knxprojfile=None, password=None):
+    def index(self, reload=None):
         """
         Build index.html for cherrypy
         Render the template and return the html file to be delivered to the browser
         :return: contents of the template after beeing rendered
         """
         pagelength = self.plugin.get_parameter_value('webif_pagelength')
-        if password is not None:
-            if password != '':
-                self.plugin.project_file_password = password
-                self.logger.debug('Set password for knxproj file')
-            else:
-                self.logger.debug('Provided password is empty, will not replace the saved password')
+        rows = self._get_item_rows()
 
-        # if given knxprojfile then this is an upload
-        if self.plugin.use_project_file and knxprojfile is not None:
-            size = 0
-            # ``knxprojfile.file`` is a memory file prepared by cherrypy,
-            # it could however be ``None``` if no valid file was uploaded by html page
-            if knxprojfile.file is not None:
-                with open(self.plugin.projectpath, 'wb') as out:
-                    while True:
-                        data = knxprojfile.file.read(8192)
-                        if not data:
-                            break
-                        out.write(data)
-                        size += len(data)
-                self.last_upload = 'File received.\nFilename: {}\nLength: {}\nMime-type: {}\n'.format(
-                    knxprojfile.filename, size, knxprojfile.content_type
-                )
-                self.logger.debug(f'Uploaded projectfile {knxprojfile.filename} with {size} bytes')
-                self.plugin._parse_projectfile()
-            else:
-                self.logger.error(f'Could not upload projectfile {knxprojfile}')
-
-        plgitems = []
-        for item in self.items.return_items():
-            if any(
-                elem in item.property.attributes
-                for elem in [KNX_DPT, KNX_STATUS, KNX_SEND, KNX_REPLY, KNX_CACHE, KNX_INIT, KNX_LISTEN, KNX_POLL]
-            ):
-                plgitems.append(item)
-
-        # build a dict with groupaddress as key to items and their attributes
-        # ga_usage_by_Item = { '0/1/2' : { ItemA : { attribute1 : True, attribute2 : True },
-        #                                  ItemB : { attribute1 : True, attribute2 : True }}, ...}
-        # ga_usage_by_Attrib={ '0/1/2' : { attribut1 : { ItemA : True, ItemB : True },
-        #                                  attribut2 : { ItemC : True, ItemD : True }}, ...}
+        # build a dict with groupaddress as key to items and the attributes using it
+        # ga_usage_by_Item = { '0/1/2' : { ItemA : [attribute1, attribute2], ItemB : [attribute1] }, ...}
         ga_usage_by_Item = {}
-        ga_usage_by_Attrib = {}
-        for item in plgitems:
-            for elem in [KNX_DPT, KNX_STATUS, KNX_SEND, KNX_REPLY, KNX_CACHE, KNX_INIT, KNX_LISTEN, KNX_POLL]:
-                if elem in item.property.attributes:
-                    value = self.plugin.get_iattr_value(item.conf, elem)
-                    # value might be a list or a string here
-                    if isinstance(value, str):
-                        values = [value]
-                    else:
-                        values = value
-                    if values is not None:
-                        for ga in values:
-                            # create ga_usage_by_Item entries
-                            if ga not in ga_usage_by_Item:
-                                ga_usage_by_Item[ga] = {}
-                            if item not in ga_usage_by_Item[ga]:
-                                ga_usage_by_Item[ga][item] = {}
-                            ga_usage_by_Item[ga][item][elem] = True
-
-                            # create ga_usage_by_Attrib entries
-                            if ga not in ga_usage_by_Attrib:
-                                ga_usage_by_Attrib[ga] = {}
-                            if item not in ga_usage_by_Attrib[ga]:
-                                ga_usage_by_Attrib[ga][elem] = {}
-                            ga_usage_by_Attrib[ga][elem][item] = True
+        for item, attributes in rows:
+            for attribute, values in attributes.items():
+                if attribute == KNX_DPT:
+                    continue
+                if attribute == KNX_POLL:
+                    values = values[:1]  # the second value is the interval
+                for ga in values:
+                    ga_usage_by_Item.setdefault(ga, {}).setdefault(item, []).append(attribute)
 
         tmpl = self.tplenv.get_template('index.html')
         # add values to be passed to the Jinja2 template eg: tmpl.render(p=self.plugin, interface=interface, ...)
         return tmpl.render(
             p=self.plugin,
             webif_pagelength=pagelength,
-            items=sorted(plgitems, key=lambda k: str.lower(k['_path'])),
+            rows=rows,
+            unsatisfied_cache_read_ga=self.plugin.get_unsatisfied_cache_read_ga(),
             knxdaemon=self.knxdaemon,
             stats_ga=self.plugin.get_stats_ga(),
             stats_ga_list=sorted(
@@ -195,55 +145,78 @@ class WebInterface(SmartPluginWebIf):
             ),
             last_upload=self.last_upload,
             ga_usage_by_Item=ga_usage_by_Item,
-            ga_usage_by_Attrib=ga_usage_by_Attrib,
-            knx_attribs=[KNX_DPT, KNX_STATUS, KNX_SEND, KNX_REPLY, KNX_CACHE, KNX_INIT, KNX_LISTEN, KNX_POLL],
         )
+
+    def _get_item_rows(self):
+        """
+        Collect the items with knx attributes for this plugin instance
+
+        :return: list of tuples (item, {attribute: list of values}), sorted by item path
+        """
+        rows = []
+        for item in self.items.return_items():
+            attributes = {}
+            for attribute in KNX_ATTRIBUTES:
+                if self.plugin.has_iattr(item.conf, attribute):
+                    value = self.plugin.get_iattr_value(item.conf, attribute)
+                    attributes[attribute] = list(value) if isinstance(value, (list, tuple)) else [value]
+            if attributes:
+                rows.append((item, attributes))
+        return sorted(rows, key=lambda row: row[0].property.path.lower())
+
+    @cherrypy.expose
+    @cherrypy.tools.allow(methods=['POST'])
+    def upload(self, knxprojfile=None, password=None):
+        """
+        Store a password for project files and an uploaded project file, then show the main page again
+
+        :param knxprojfile: uploaded file as provided by cherrypy
+        :param password: password of the project file, an empty one keeps the stored password
+        """
+        if cherrypy.request.headers.get('Sec-Fetch-Site') == 'cross-site':
+            raise cherrypy.HTTPError(403, 'Request from another site')
+        if not self.plugin.use_project_file:
+            raise cherrypy.HTTPError(403, 'Project files are disabled')
+
+        if password:
+            self.plugin.project_file_password = password
+            self.logger.debug('Set password for knxproj file')
+        else:
+            self.logger.debug('Provided password is empty, will not replace the saved password')
+
+        # ``knxprojfile.file`` is a memory file prepared by cherrypy,
+        # it could however be ``None`` if no valid file was uploaded by html page
+        if getattr(knxprojfile, 'file', None) is not None:
+            with open(self.plugin.projectpath, 'wb') as out:
+                shutil.copyfileobj(knxprojfile.file, out)
+                size = out.tell()
+            self.last_upload = 'File received.\nFilename: {}\nLength: {}\nMime-type: {}\n'.format(
+                knxprojfile.filename, size, knxprojfile.content_type
+            )
+            self.logger.debug(f'Uploaded projectfile {knxprojfile.filename} with {size} bytes')
+            self.plugin._parse_projectfile()
+        else:
+            self.logger.error(f'Could not upload projectfile {knxprojfile}')
+
+        # relative, so that it also works behind a reverse proxy
+        cherrypy.response.status = 303
+        cherrypy.response.headers['Location'] = './'
+        return ''
 
     @cherrypy.expose
     def get_data_html(self, dataSet=None):
         """
         Return data to update the webpage
 
-        For the standard update mechanism of the web interface, the dataSet to return the data for is None
-
-        :param dataSet: Dataset for which the data should be returned (standard: None)
-        :return: dict with the data needed to update the web page.
+        :param dataSet: ``itemtable`` for the item values, ``gatable`` or ``patable`` for the statistics
+        :return: JSON object with the data, empty for any other dataSet
         """
+        data = {}
         if dataSet == 'itemtable':
-            # get the new data
-            data = self.plugin._webdata
-            try:
-                data = json.dumps(data)
-                return data
-            except Exception as e:
-                self.logger.error(f'get_data_html exception: {e}')
-        if dataSet == 'patable':
-            # get the new data
+            data = {item.property.path: item() for item, _ in self._get_item_rows()}
+        elif dataSet == 'patable':
             data = self.plugin.get_stats_pa()
-            try:
-                data = json.dumps(data)
-                return data
-            except Exception as e:
-                self.logger.error(f'get_data_html exception: {e}')
-        if dataSet == 'gatable':
-            # get the new data
+        elif dataSet == 'gatable':
             data = self.plugin.get_stats_ga()
-            try:
-                data = json.dumps(data)
-                return data
-            except Exception as e:
-                self.logger.error(f'get_data_html exception: {e}')
-        if dataSet is None:
-            # get the new data
-            data = {}
-
-            # data['item'] = {}
-            # for i in self.plugin.items:
-            #     data['item'][i]['value'] = self.plugin.getitemvalue(i)
-            #
-            # return it as json the the web page
-            # try:
-            #     return json.dumps(data)
-            # except Exception as e:
-            #     self.logger.error("get_data_html exception: {}".format(e))
-        return {}
+        # datetime objects and other values unknown to JSON are delivered as text
+        return json.dumps(data, default=str)

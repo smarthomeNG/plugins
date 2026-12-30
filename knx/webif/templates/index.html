@@ -112,7 +112,7 @@ $(document).ready(
 				<td class="py-1"></td>
 			</tr>
 			{% if p.use_project_file %}
-                <form method="post" action="index" enctype="multipart/form-data">
+                <form method="post" action="upload" enctype="multipart/form-data">
 				{% if p.projectpath %}
 				<tr>
 					<td class="py-1"><strong>{{ _('Pfad zur KNX Projektdatei') }}</strong></td>
@@ -174,7 +174,7 @@ $(document).ready(
 <!--
 	Content block for the first tab of the Webinterface
 -->
-{% set tab1title = "<strong>" ~ p.get_shortname() ~ " Items</strong> (" ~ items|length ~ ")" %}
+{% set tab1title = "<strong>" ~ p.get_shortname() ~ " Items</strong> (" ~ rows|length ~ ")" %}
 {% block bodytab1 %}
 <div class="container-fluid m-2 table-resize">
 		<table id="itemtable" class="dataTableAdditional">
@@ -192,41 +192,30 @@ $(document).ready(
 					</tr>
 			</thead>
 			<tbody>
-			{% for item in items %}
+			{% for item, attributes in rows %}
 				<tr><td></td>
 					<td class="py-1" id="{{ item }}_path">{{ item._path }}</td>
 					<td class="py-1" id="{{ item }}_type">{{ item._type }}</td>
 					<td class="py-1" id="{{ item }}_value">{{ item() }}</td>
-					<td class="py-1" id="{{ item }}_dpt">{{ item.conf['knx_dpt'] }}</td>
+					<td class="py-1" id="{{ item }}_dpt">{{ attributes.knx_dpt|join(', ') }}</td>
 					<td class="py-1" id="{{ item }}_cacheinitlisten">
-					{% if 'knx_cache' in item.conf %}
-						{% if item.conf['knx_cache'] in p.get_unsatisfied_cache_read_ga() %}<span style="color: red;">{% endif %}
-						knx_cache: {{ item.conf['knx_cache'] }}
-						{% if item.conf['knx_cache'] in p.get_unsatisfied_cache_read_ga() %}</span>{% endif %}<br>
+					{% if 'knx_cache' in attributes %}
+						{% set unsatisfied = attributes.knx_cache[0] in unsatisfied_cache_read_ga %}
+						{% if unsatisfied %}<span style="color: red;">{% endif %}
+						knx_cache: {{ attributes.knx_cache|join(', ') }}
+						{% if unsatisfied %}</span>{% endif %}<br>
 					{% endif %}
-					{% if 'knx_init' in item.conf %}
-						knx_init: {{ item.conf['knx_init'] }}<br>
+					{% if 'knx_init' in attributes %}
+						knx_init: {{ attributes.knx_init|join(', ') }}<br>
 					{% endif %}
-					{% if 'knx_listen' in item.conf %}
-						{% if item.conf['knx_listen']|length == 1 %}
-                            				knx_listen: {{ item.conf['knx_listen'][0] }}<br>
-                        			{% else %}
-                            				knx_listen: {{ item.conf['knx_listen'] }}<br>
-                        			{% endif %}
+					{% if 'knx_listen' in attributes %}
+						knx_listen: {{ attributes.knx_listen|join(', ') }}<br>
 					{% endif %}
 					</td>
-					{% if item.conf['knx_send']|length == 1 %}
-						<td class="py-1" id="{{ item }}_send">{{ item.conf['knx_send'][0] }}</td>
-					{% else %}
-						<td class="py-1" id="{{ item }}_send">{{ item.conf['knx_send'] }}</td>
-					{% endif %}
-					<td class="py-1" id="{{ item }}_reply">{{ item.conf['knx_reply'] }}</td>
-					{% if item.conf['knx_status']|length == 1 %}
-						<td class="py-1" id="{{ item }}_reply">{{ item.conf['knx_status'][0] }}</td>
-					{% else %}
-						<td class="py-1" id="{{ item }}_status">{{ item.conf['knx_status'] }}</td>
-					{% endif %}
-					<td class="py-1" id="{{ item }}_status">{{ item.conf['knx_poll'] }}</td>
+					<td class="py-1" id="{{ item }}_send">{{ attributes.knx_send|join(', ') }}</td>
+					<td class="py-1" id="{{ item }}_reply">{{ attributes.knx_reply|join(', ') }}</td>
+					<td class="py-1" id="{{ item }}_status">{{ attributes.knx_status|join(', ') }}</td>
+					<td class="py-1" id="{{ item }}_poll">{{ attributes.knx_poll|join(', ') }}</td>
 				</tr>
 			{% endfor %}
 			</tbody>
@@ -344,14 +333,6 @@ $(document).ready(
 -->
 {% if p.knxproj_ga is not none and p.use_project_file %}
     {% set num_ga_knxproj = '(' ~ p.knxproj_ga|length ~ ')' %}
-    <script>
-    $(document).ready( function () {
-        $('#knxprojtable').DataTable( {
-            "paging": false,
-            fixedHeader: true
-            } );
-    } );
-    </script>
 {% else %}
     {% set num_ga_knxproj = '' %}
 {% endif %}
@@ -380,13 +361,6 @@ $(document).ready(
 						<td>{% if not (ga in ga_usage_by_Item) %}<span style="color:#bbb;">{% endif %}{{ p.knxproj_ga[ga]["Description"] }}{% if not (ga in ga_usage_by_Item) %}</span>{% endif %}</td>
 						<td>{% if not (ga in ga_usage_by_Item) %}<span style="color:#bbb;">{% endif %}{{ p.knxproj_ga[ga]["Comment"] }}{% if not (ga in ga_usage_by_Item) %}</span>{% endif %}</td>
 						<td>{% if not (ga in ga_usage_by_Item) %}<span style="color:#bbb;">{% endif %}{{ p.knxproj_ga[ga]["DatapointType"] }}{% if not (ga in ga_usage_by_Item) %}</span>{% endif %}</td>
-						{#
-							# build a dict with groupaddress as key to items and their attributes
-							# ga_usage_by_Item = { '0/1/2' : { ItemA : { attribute1 : True, attribute2 : True },
-							#                                  ItemB : { attribute1 : True, attribute2 : True }}, ...}
-							# ga_usage_by_Attrib={ '0/1/2' : { attribut1 : { ItemA : True, ItemB : True },
-							#                                  attribut2 : { ItemC : True, ItemD : True }}, ...}
-						#}
 						<td  style="border-left: 1px solid var(--shng-border);">
 							{% if ga in ga_usage_by_Item %}
 								{% set itemlist = ga_usage_by_Item[ga] %}

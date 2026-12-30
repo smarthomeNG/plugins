@@ -270,7 +270,8 @@ Das Plugin Webinterface kann aus dem Admin Interface aufgerufen werden. Dazu auf
 Zeile das Icon in der Spalte **Web Interface** anklicken.
 
 Oben rechts werden allgemeine Parameter zum Plugin angezeigt.
-Unter dem ersten Tab werden die Items die das Plugin nutzen übersichtlich dargestellt:
+Unter dem ersten Tab werden die Items die das Plugin nutzen übersichtlich dargestellt. Bei mehreren Instanzen des Plugins
+sind das nur die Items der jeweiligen Instanz:
 
 .. image:: assets/tab1_knx_items.png
    :class: screenshot
