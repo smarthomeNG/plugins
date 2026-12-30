@@ -4,6 +4,8 @@ import os
 import re
 from unittest import mock
 
+import cherrypy
+import dateutil.tz
 import jinja2
 
 from plugins.database.constants import QUALITY_INVALID
@@ -309,6 +311,45 @@ class TestDatabaseWebifIndexDispatch(TestDatabaseBase):
         self.assertIsInstance(render_kwargs['csv_time_start'], int)
         self.assertIsInstance(render_kwargs['csv_time_end'], int)
 
+    def test_day_view_and_csv_cover_exactly_the_calendar_day(self):
+        zone = dateutil.tz.gettz('Europe/Berlin')
+        for date, hours in (((2025, 3, 30), 23), ((2025, 10, 26), 25), ((2025, 6, 1), 24)):
+            with self.subTest(date=date):
+                plugin = self.plugin()
+                webif = self._webif(plugin)
+                id = self.create_item(plugin, 'main.num')
+                midnight = datetime.datetime(*date, tzinfo=zone).astimezone(datetime.timezone.utc)
+                start = int(midnight.timestamp() * 1000)
+                end = start + hours * 3600 * 1000
+                for time in (start - 1, start, end - 1, end):
+                    plugin.insertLog(id, time=time, duration=1, val=10, it='num', changed=time)
+                year, month, day = date
+                with mock.patch.object(type(plugin.shtime), 'tzinfo', return_value=zone):
+                    webif.index(
+                        action='item_details', item_id=id, item_path='main.num', day=day, month=month, year=year
+                    )
+                kwargs = webif.tplenv.get_template.return_value.render.call_args.kwargs
+                self.assertEqual([end - 1, start], [row['0_orig'] for row in kwargs['log_array']])
+                self.assertEqual((start, end), (kwargs['csv_time_start'], kwargs['csv_time_end']))
+
+    def test_csv_starts_with_the_given_time_and_ends_before_the_given_end(self):
+        plugin = self.plugin()
+        webif = self._webif(plugin)
+        id = self.create_item(plugin, 'main.num')
+        for time in (999, 1000, 2999, 3000):
+            plugin.insertLog(id, time=time, duration=1, val=time, it='num', changed=time)
+        os.makedirs(os.path.join(self.sh.get_basedir(), 'var', 'db'), exist_ok=True)
+        with (
+            mock.patch('cherrypy.request'),
+            mock.patch('cherrypy.lib.static.serve_download', return_value='served') as fake_serve,
+        ):
+            webif.item_csv(str(id), time_start='1000', time_end='3000')
+        csv_path = fake_serve.call_args[0][0]
+        self.addCleanup(os.unlink, csv_path)
+        with open(csv_path, encoding='utf-8') as f:
+            values = [float(line.split(',')[4]) for line in f.read().splitlines()[1:]]
+        self.assertEqual([2999.0, 1000.0], values)
+
     def _item_with_row(self, plugin):
         id = self.create_item(plugin, 'main.num')
         plugin.insertLog(id, time=0, duration=3600, val=10, it='num', changed=0)
@@ -347,6 +388,14 @@ class TestDatabaseWebifIndexDispatch(TestDatabaseBase):
                 self.assertIsNone(webif.delete_log(item_id=str(id)))
                 self.assertIsNone(webif.mark_log(item_id=str(id), time_orig='0', quality='invalid'))
                 webif.cleanup()
+                body = json.dumps({'orphan_id': 1, 'new_id': 2, 'orphan_path': 'main.num'}).encode()
+                cherrypy.request.headers['Content-Length'] = str(len(body))
+                cherrypy.request.body.read.return_value = body
+                for name in ('reassign_orphaned_id', 'delete_orphan_now', 'convert_legacy_item_schema'):
+                    action = {'reassign_orphaned_id': 'reassign'}.get(name, name)
+                    with mock.patch.object(plugin, name) as changed:
+                        self.assertIsNone(getattr(webif, action)())
+                    changed.assert_not_called()
         webif.index(action='delete_log', item_id=id, item_path='main.num')
         self.assertEqual(1, plugin.readLogCount(id))
         self.assertEqual(0, plugin.readLog(id, time=0)[0][7])

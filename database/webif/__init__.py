@@ -25,7 +25,6 @@
 #########################################################################
 
 import datetime
-import time
 import os
 import tempfile
 import json
@@ -87,6 +86,21 @@ class WebInterface(SmartPluginWebIf):
             return None
         return datetime.datetime.fromtimestamp(ms / 1000, tz=tzinfo or self.plugin.shtime.tzinfo())
 
+    def _day_bounds(self, date: datetime.date) -> tuple[int, int]:
+        """Return the inclusive start and the exclusive end of a local calendar day, which can have 23 or 25 hours,
+        in epoch ms."""
+        tzinfo = self.plugin.shtime.tzinfo()
+        midnight = datetime.datetime.combine(date, datetime.time())
+        start, end = (
+            int((midnight + datetime.timedelta(days=days)).replace(tzinfo=tzinfo).timestamp() * 1000) for days in (0, 1)
+        )
+        return start, end
+
+    def _read_logs_between(self, item_id, time_start: int, time_end: int):
+        """Return the log rows of an item from *time_start* up to, but not including, *time_end* (epoch ms)."""
+        # the lower bound of readLogs() is exclusive
+        return self.plugin.readLogs(item_id, time_start=time_start - 1, time_end=time_end)
+
     @cherrypy.expose
     def index(self, reload=None, action=None, item_id=None, item_path=None, day=None, month=None, year=None):
         """Build index.html for cherrypy - thin wrapper, see _index()."""
@@ -116,24 +130,13 @@ class WebInterface(SmartPluginWebIf):
         if action is not None:
             if action == 'item_details' and item_id is not None:
                 if day is not None and month is not None and year is not None:
-                    time_start = (
-                        time.mktime(datetime.datetime.strptime('%s/%s/%s' % (month, day, year), '%m/%d/%Y').timetuple())
-                        * 1000
-                    )
+                    date = datetime.date(int(year), int(month), int(day))
                 else:
-                    now = self.plugin.shtime.now()
-                    time_start = (
-                        time.mktime(
-                            datetime.datetime.strptime(
-                                '%s/%s/%s' % (now.month, now.day, now.year), '%m/%d/%Y'
-                            ).timetuple()
-                        )
-                        * 1000
-                    )
-                time_end = time_start + 24 * 60 * 60 * 1000
+                    date = self.plugin.shtime.now().date()
+                time_start, time_end = self._day_bounds(date)
                 tmpl = self.tplenv.get_template('item_details.html')
 
-                rows = self.plugin.readLogs(item_id, time_start=time_start, time_end=time_end)
+                rows = self._read_logs_between(item_id, time_start, time_end)
                 log_array = []
                 if rows is None:
                     reversed_arr = []
@@ -182,8 +185,8 @@ class WebInterface(SmartPluginWebIf):
                     day=day,
                     month=month,
                     year=year,
-                    csv_time_start=int(time_start),
-                    csv_time_end=int(time_end),
+                    csv_time_start=time_start,
+                    csv_time_end=time_end,
                     quality_invalid=QUALITY_INVALID,
                     chart_data=json.dumps(chart_data),
                 )
@@ -249,6 +252,8 @@ class WebInterface(SmartPluginWebIf):
 
     @cherrypy.expose
     def reassign(self):
+        if not self._is_page_request():
+            return
         cl = cherrypy.request.headers['Content-Length']
         if not cl:
             return
@@ -272,6 +277,8 @@ class WebInterface(SmartPluginWebIf):
 
     @cherrypy.expose
     def delete_orphan_now(self):
+        if not self._is_page_request():
+            return
         cl = cherrypy.request.headers['Content-Length']
         if not cl:
             return
@@ -293,6 +300,8 @@ class WebInterface(SmartPluginWebIf):
 
     @cherrypy.expose
     def convert_legacy_item_schema(self):
+        if not self._is_page_request():
+            return
         try:
             backup_name = self.plugin.convert_legacy_item_schema()
         except Exception as e:
@@ -328,16 +337,9 @@ class WebInterface(SmartPluginWebIf):
                 self.logger.error(f'get_data_html exception: {e}')
         if dataSet == 'item_details':
             item_id = params
-            now = self.plugin.shtime.now()
-            time_start = (
-                time.mktime(
-                    datetime.datetime.strptime('%s/%s/%s' % (now.month, now.day, now.year), '%m/%d/%Y').timetuple()
-                )
-                * 1000
-            )
-            time_end = time_start + 24 * 60 * 60 * 1000
+            time_start, time_end = self._day_bounds(self.plugin.shtime.now().date())
             if item_id is not None:
-                rows = self.plugin.readLogs(item_id, time_start=time_start, time_end=time_end)
+                rows = self._read_logs_between(item_id, time_start, time_end)
             else:
                 rows = []
             log_array = []
@@ -389,7 +391,7 @@ class WebInterface(SmartPluginWebIf):
         Returns CSV Output for item log data
 
         :param time_start: restrict export to entries at/after this time, epoch ms (optional)
-        :param time_end: restrict export to entries at/before this time, epoch ms (optional)
+        :param time_end: restrict export to entries before this time, epoch ms (optional)
         :param tz: timezone to format the 'time'/'changed' columns in - 'local' (default) or 'utc'
         :return: item log data as CSV
         """
@@ -411,6 +413,8 @@ class WebInterface(SmartPluginWebIf):
 
             time_start = _parse_ms(time_start, 'time_start')
             time_end = _parse_ms(time_end, 'time_end')
+            if time_start is not None:
+                time_start -= 1  # exclusive in iter_range()
             tzinfo = datetime.timezone.utc if tz == 'utc' else self.plugin.shtime.tzinfo()
 
             def _format_ms(ms):
