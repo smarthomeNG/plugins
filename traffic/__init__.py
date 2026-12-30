@@ -199,7 +199,7 @@ class Traffic(SmartPlugin):
     Logics can query any route with :meth:`get_route_info`.
     """
 
-    PLUGIN_VERSION = '2.0.2'
+    PLUGIN_VERSION = '3.0.0'
     ALLOW_MULTIINSTANCE = False
 
     _STOP_TIMEOUT = 15

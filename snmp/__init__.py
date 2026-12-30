@@ -67,7 +67,7 @@ class Snmp(SmartPlugin):
     says. All OIDs of the device are queried with as few requests as possible.
     """
 
-    PLUGIN_VERSION = '2.0.1'
+    PLUGIN_VERSION = '3.0.0'
     ALLOW_MULTIINSTANCE = True
 
     _START_TIMEOUT = 10

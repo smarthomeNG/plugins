@@ -14,7 +14,7 @@ plugin:
     keywords: snmp printer nas network monitoring
     support: https://knx-user-forum.de/forum/supportforen/smarthome-py/1455436-support-thread-f%C3%BCr-snmp-plugin
 
-    version: 2.0.1                  # Plugin version
+    version: 3.0.0                  # Plugin version
     sh_minversion: '2.1.0-dev.2'    # minimum shNG version to use this plugin
     multi_instance: true            # plugin supports multi instance
     restartable: true

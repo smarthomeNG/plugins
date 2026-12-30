@@ -3068,7 +3068,7 @@ class Sonos(SmartPlugin):
     Main class of the Plugin. Does all plugin specific stuff
     """
 
-    PLUGIN_VERSION = '1.8.15'
+    PLUGIN_VERSION = '2.0.0'
 
     def __init__(self, sh):
         """Initializes the plugin."""
