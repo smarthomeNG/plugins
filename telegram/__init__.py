@@ -69,13 +69,13 @@ MESSAGE_TAG_DEST = '[DEST]'
 
 
 class Telegram(SmartPlugin):
-    PLUGIN_VERSION = '3.0.0'
+    PLUGIN_VERSION = '3.0.1'
 
     _items = []  # all items using attribute ``telegram_message``
     _items_info = {}  # dict used whith the info-command: key = attribute_value, val= item_list telegram_info
     _items_text_message = []  # items in which the text message is written ITEM_ATTR_TEXT
     _items_control = {}  # dict used whith the control-command:
-    _chat_ids_item = {}  # an item with a dict of chat_id and write access
+    _chat_ids_item = None  # item with a dict of chat_id and write access, compare with None: its dict can be empty
     _waitAnswer = None  # wait a specific answer Yes/No - or num (change_item)
     _queue = None  # queue for the messages to be sent
     _cHandlers = []  # CommandHandler from parse_item
@@ -208,7 +208,7 @@ class Telegram(SmartPlugin):
 
         try:
             if self._bye_msg:
-                cids = [key for key, value in self._chat_ids_item().items() if value == 1]
+                cids = self._chat_ids_with_write_access()
                 self.msg_broadcast(self._bye_msg, chat_id=cids)
                 if self.logger.isEnabledFor(logging.DEBUG):
                     self.logger.debug('sent bye message')
@@ -287,7 +287,7 @@ class Telegram(SmartPlugin):
                 if self._welcome_msg:
                     if self.logger.isEnabledFor(logging.DEBUG):
                         self.logger.debug(f'sent welcome message {self._welcome_msg}')
-                    cids = [key for key, value in self._chat_ids_item().items() if value == 1]
+                    cids = self._chat_ids_with_write_access()
                     self.msg_broadcast(self._welcome_msg, chat_id=cids)
 
                 # If no exception occurred, break the loop and exit the function
@@ -403,7 +403,7 @@ class Telegram(SmartPlugin):
             return self.update_item
 
         if self.has_iattr(item.conf, ITEM_ATTR_CHAT_IDS):
-            if self._chat_ids_item:
+            if self._chat_ids_item is not None:
                 self.logger.warning(
                     f'Item: {item.property.path} declares chat_id for telegram plugin which are already defined, aborting!'
                 )
@@ -531,7 +531,7 @@ class Telegram(SmartPlugin):
             self.logger.info(f'update item: {item.property.path}')
 
         if self.has_iattr(item.conf, ITEM_ATTR_CHAT_IDS):
-            if self._chat_ids_item:
+            if self._chat_ids_item is not None:
                 self.logger.info(
                     f'Item: {item.property.path} declares chat_id for telegram plugin which are already defined, will be overwritten!'
                 )
@@ -771,8 +771,7 @@ class Telegram(SmartPlugin):
     def get_chat_id_list(self, att_chat_id):
         chat_ids_to_send = []  # new list
         if att_chat_id is None:  # no attribute specified
-            if self._chat_ids_item:
-                chat_ids_to_send = [cid for cid in self._chat_ids_item()]  # chat_ids from chat_ids item
+            chat_ids_to_send = list(self._trusted_chat_ids())
         else:
             if isinstance(att_chat_id, list):  # if attribute is a list
                 chat_ids_to_send = att_chat_id
@@ -780,28 +779,45 @@ class Telegram(SmartPlugin):
                 chat_ids_to_send.append(att_chat_id)  # append to list
         return chat_ids_to_send
 
+    def _trusted_chat_ids(self) -> dict:
+        """
+        Return the trusted chat ids
+
+        :return: dict with write access (0 or 1) by chat id, empty if there is no item with chat ids
+        """
+        if self._chat_ids_item is None:
+            return {}
+        return self._chat_ids_item() or {}
+
+    def _chat_ids_with_write_access(self) -> list:
+        """Return the trusted chat ids that may write to items"""
+        return [chat_id for chat_id, access in self._trusted_chat_ids().items() if access == 1]
+
     def has_access_right(self, user_id):
         """
-        if given chat id is not in list of trusted chat ids then reject with a message
-        """
-        if self._chat_ids_item:
-            if user_id in self._chat_ids_item():
-                return True
-            else:
-                self._bot.sendMessage(chat_id=user_id, text=self._no_access_msg)
+        Check if a chat id is trusted and queue a rejection message to it if not
 
+        :param user_id: chat id to check
+        :return: True if the chat id is trusted
+        """
+        if user_id in self._trusted_chat_ids():
+            return True
+
+        self.msg_broadcast(self._no_access_msg, chat_id=user_id)
         return False
 
     def has_write_access_right(self, user_id):
         """
-        if given chat id is not in list of trusted chat ids then reject with a message
-        """
-        if self._chat_ids_item:
-            if user_id in self._chat_ids_item():
-                return self._chat_ids_item()[user_id]
-            else:
-                self._bot.sendMessage(chat_id=user_id, text=self._no_write_access_msg)
+        Check if a chat id may write to items and queue a rejection message to it if not
 
+        :param user_id: chat id to check
+        :return: True if the chat id is trusted and has write access
+        """
+        access = self._trusted_chat_ids().get(user_id)
+        if access:
+            return True
+
+        self.msg_broadcast(self._no_access_msg if access is None else self._no_write_access_msg, chat_id=user_id)
         return False
 
         """
@@ -1059,7 +1075,7 @@ class Telegram(SmartPlugin):
                 f'/start: show a welcome together with asking to add chat id to trusted chat ids for chat_id={update.message.chat.id}'
             )
         text = ''
-        if self._chat_ids_item:
+        if self._chat_ids_item is not None:
             ids = self._chat_ids_item()
             text = self.translate('Your chat id is:') + f' {update.message.chat.id}'
             if self.logger.isEnabledFor(logging.DEBUG):
@@ -1310,8 +1326,8 @@ class Telegram(SmartPlugin):
                 else:
                     newValue = value
                     text += f'{name}: {value}\n'
-                self._bot.sendMessage(chat_id=chat_id, text=text)
                 item(newValue)
+                await context.bot.sendMessage(chat_id=chat_id, text=text)
                 text = f'{name}: {item()}\n'
                 await context.bot.sendMessage(chat_id=chat_id, text=text)
         if changeType == 'on':
@@ -1336,7 +1352,7 @@ class Telegram(SmartPlugin):
                 if item.type() == 'bool':
                     item(True)
                     text = f'{name}: {item()}\n'
-                    self._bot.sendMessage(chat_id=chat_id, text=text)
+                    await context.bot.sendMessage(chat_id=chat_id, text=text)
         if changeType == 'off':
             if self.logger.isEnabledFor(logging.DEBUG):
                 self.logger.debug('control-item: type:off')

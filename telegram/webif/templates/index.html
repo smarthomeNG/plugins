@@ -181,10 +181,10 @@
             </tr>
         </thead>
         <tbody>
-            {% for key in p._chat_ids_item() %}
+            {% for key, access in p._trusted_chat_ids().items() %}
                 <tr id="{{ loop.index }}_click"><td></td>
                     <td class="py-1">{{ key }}</td>
-                    <td class="py-1">{{ p._chat_ids_item()[key] }}</td>
+                    <td class="py-1">{{ access }}</td>
                 </tr>
             {% endfor %}
         </tbody>
