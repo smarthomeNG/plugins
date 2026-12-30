@@ -995,11 +995,13 @@ WMO Weather Codes
 Version History
 ===============
 
-1.1.0
+2.0.0
 -----
 
 PV-Ertragsprognose für eine oder mehrere Modulflächen (``pv_planes``, ``pv_loss``,
 Struct ``openmeteo.pv_forecast``).
+
+Das Plugin benötigt SmartHomeNG 2.1.0.
 
 
 1.0.0
