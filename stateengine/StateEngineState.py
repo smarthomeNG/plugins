@@ -744,7 +744,7 @@ class SeState(StateEngineTools.SeItemChild):
             except ValueError as ex:
                 raise ValueError('Condition {0} error: {1}'.format(child_name, ex))
 
-        if _conditioncount == 0 and parent_item:
+        if _conditioncount == 0 and parent_item is not None:
             for attribute in parent_item.conf:
                 func, name = StateEngineTools.partition_strip(attribute, '_')
                 cond1 = name and name not in self.__used_attributes
