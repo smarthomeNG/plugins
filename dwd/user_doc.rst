@@ -435,14 +435,14 @@ deshalb vor der Nutzung prüfen.
 
 ``present_weather`` enthält den numerischen Beobachtungscode;
 ``present_weather.str`` beschreibt die DWD-Codes ``1`` bis ``31`` in der
-SmartHomeNG-Sprache (Deutsch, Englisch oder Französisch, sonst Englisch).
+mit ``warning_language`` gewählten Sprache.
 Das Textitem kann auch einzeln mit
 ``dwd_observation@dwd: present_weather.text`` konfiguriert werden. Fehlt der
 Wert, ist der Text leer; unbekannte oder nicht ganzzahlige Codes werden
 protokolliert und als unbekannt mit ihrem Wert angezeigt. Bei einem
 Abruffehler bleiben die bisherigen Werte erhalten. Der Messzeitpunkt steht
-in ``present_weather.observed_at``. Die Sprache wird beim nächsten
-Beobachtungsabruf übernommen.
+in ``present_weather.observed_at``. Die Sprache wird bei der Initialisierung
+der Plugin-Instanz festgelegt.
 
 Code-Tabellen
 ~~~~~~~~~~~~~
