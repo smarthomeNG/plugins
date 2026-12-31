@@ -168,7 +168,9 @@
             button.disabled = false;
             if (copyFeedbackRequests.get(button) === request) {
                 button.title = status.textContent;
-                button.focus();
+                if (document.activeElement === document.body) {
+                    button.focus();
+                }
             }
         }
     }
