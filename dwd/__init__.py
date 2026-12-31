@@ -276,7 +276,7 @@ class DWD(SmartPlugin):
     """Provide DWD warnings for this instance's configured location."""
 
     ALLOW_MULTIINSTANCE = True
-    PLUGIN_VERSION = '1.0.0'
+    PLUGIN_VERSION = '1.0.1'
     _warning_groups = _GROUPS
     _observation_fields = _OBSERVATION_FIELDS
     _url = (

@@ -5,14 +5,14 @@ plugin:
     description:
         de: 'Warnungen, Vorhersagen und Beobachtungen des Deutschen Wetterdienstes.'
         en: 'Warnings, forecasts and observations from the German Weather Service.'
+        fr: 'Alertes, prévisions et observations du service météorologique allemand.'
     maintainer: psilo909
     tester: '?'                    # Who tests this plugin?
     state: develop
-    keywords: weather, warnings, forecast, observations
     documentation: ''
-    support:
-
-    version: 1.0.0                 # Plugin version
+    support: 'https://knx-user-forum.de/forum/supportforen/smarthome-py/2119296-support-thread-f%C3%BCr-das-dwd-plugin'
+    keywords: weather, warnings, forecast, observations, dwd
+    version: 1.0.1                 # Plugin version
     sh_minversion: '2.0.0'         # minimum shNG version to use this plugin
 #    sh_maxversion:                # maximum shNG version to use this plugin (leave empty if latest)
     multi_instance: True           # plugin supports multi instance
@@ -28,6 +28,7 @@ parameters:
         description:
             de: 'Breitengrad; leer für den SmartHomeNG-Standort. Zusammen mit longitude angeben.'
             en: 'Latitude; leave empty for the SmartHomeNG location. Specify together with longitude.'
+            fr: "Latitude ; laisser vide pour utiliser l'emplacement SmartHomeNG. À renseigner avec longitude."
 
     longitude:
         type: str
@@ -35,6 +36,7 @@ parameters:
         description:
             de: 'Längengrad; leer für den SmartHomeNG-Standort. Zusammen mit latitude angeben.'
             en: 'Longitude; leave empty for the SmartHomeNG location. Specify together with latitude.'
+            fr: "Longitude ; laisser vide pour utiliser l'emplacement SmartHomeNG. À renseigner avec latitude."
 
     cycle:
         type: int
@@ -43,6 +45,7 @@ parameters:
         description:
             de: 'Abfrageintervall für Warnungen in Sekunden.'
             en: 'Warning update interval in seconds.'
+            fr: 'Intervalle de mise à jour des alertes en secondes.'
 
     forecast_cycle:
         type: int
@@ -51,6 +54,7 @@ parameters:
         description:
             de: 'Abfrageintervall für die Vorhersage in Sekunden.'
             en: 'Forecast update interval in seconds.'
+            fr: 'Intervalle de mise à jour des prévisions en secondes.'
 
     observation_cycle:
         type: int
@@ -59,6 +63,7 @@ parameters:
         description:
             de: 'Abfrageintervall für Beobachtungen in Sekunden.'
             en: 'Observation update interval in seconds.'
+            fr: 'Intervalle de mise à jour des observations en secondes.'
 
     warning_language:
         type: str
@@ -67,6 +72,7 @@ parameters:
         description:
             de: 'Sprache der DWD-Warnungen sowie der Wetterbeschreibungen für Vorhersagen und Beobachtungen. auto verwendet die SmartHomeNG-Sprache, bei nicht unterstützten Sprachen Englisch.'
             en: 'Language of DWD warnings and weather descriptions for forecasts and observations. auto uses the SmartHomeNG language, with English for unsupported languages.'
+            fr: 'Langue des alertes DWD et des descriptions météorologiques des prévisions et observations. auto utilise la langue de SmartHomeNG, ou l''anglais si cette langue n''est pas prise en charge.'
 
 item_attributes:
     # Definition of item attributes defined by this plugin
@@ -76,24 +82,28 @@ item_attributes:
         description:
             de: 'Warnungstyp und Feld, z. B. sturm.level, sturm.text, sturm.upcoming_level oder sturm.upcoming_text.'
             en: 'Warning category and field, e.g. sturm.level, sturm.text, sturm.upcoming_level or sturm.upcoming_text.'
+            fr: "Catégorie d'alerte et champ, par exemple sturm.level, sturm.text, sturm.upcoming_level ou sturm.upcoming_text."
 
     dwd_data:
         type: str
         description:
             de: 'Datensatz oder Bildlink: warning_details, forecast, observations oder image_*.'
             en: 'Dataset or image link: warning_details, forecast, observations or image_*.'
+            fr: "Jeu de données ou lien vers une image : warning_details, forecast, observations ou image_*."
 
     dwd_observation:
         type: str
         description:
             de: 'Beobachtungswert und Feld, z. B. temperature.value oder present_weather.text.'
             en: 'Observation and field, e.g. temperature.value or present_weather.text.'
+            fr: "Observation et champ, par exemple temperature.value ou present_weather.text."
 
     dwd_forecast:
         type: str
         description:
             de: 'Vorhersageelement und Feld, z. B. TTT.value, TTT.available oder ww.text; valid_at für den Zeitpunkt.'
             en: 'Forecast element and field, e.g. TTT.value, TTT.available or ww.text; valid_at for the forecast time.'
+            fr: "Élément de prévision et champ, par exemple TTT.value, TTT.available ou ww.text ; valid_at indique l'heure de la prévision."
 
 item_structs:
   # Definition of item-structure templates for this plugin
@@ -489,9 +499,11 @@ plugin_functions:
         description:
             de: 'Gibt aktuelle DWD-Warnungen für den konfigurierten Standort zurück.'
             en: 'Returns active DWD warnings for the configured location.'
+            fr: "Renvoie les alertes DWD actives pour l'emplacement configuré."
 
     get_warning_details:
         type: list
         description:
             de: 'Gibt aktuelle und bevorstehende DWD-Warnungen mit Details zurück.'
             en: 'Returns current and upcoming DWD warnings with details.'
+            fr: 'Renvoie les alertes DWD actuelles et à venir avec leurs détails.'
