@@ -287,7 +287,14 @@ class WebInterface(SmartPluginWebIf):
                 plugins = self.plugin.fetch_github_plugins_from(owner=owner, branch=branch, fetch=force)
                 if not plugins:
                     raise Exception(f'Keine Plugins in Branch {branch} von {owner} gefunden')
-                return {'operation': 'request', 'result': 'success', 'data': plugins}
+                changed, selected = self.plugin.identify_plugin(owner, branch, plugins, fetch=force)
+                return {
+                    'operation': 'request',
+                    'result': 'success',
+                    'data': changed + [plugin for plugin in plugins if plugin not in changed],
+                    'changed': changed,
+                    'selected': selected,
+                }
         except Exception as e:
             cherrypy.response.status = ERR_CODE
             return {'error': str(e)}

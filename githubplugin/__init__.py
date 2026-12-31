@@ -270,7 +270,11 @@ class GitHubHelper(object):
         # plugins not yet cached, fetch from github
         self.logger.debug('fetching plugins from github')
         contents = fork.get_contents('', ref=branch)
-        plugins = [item.path for item in contents if item.type == 'dir' and not item.path.startswith('.')]
+        plugins = [
+            item.path
+            for item in contents
+            if item.type == 'dir' and not item.path.startswith('.') and item.path not in NO_PLUGINS
+        ]
 
         try:
             # add plugins to branch entry, if present
@@ -280,6 +284,43 @@ class GitHubHelper(object):
             pass
         return sorted(plugins)
 
+    def get_changed_dirs(self, owner: str, branch: str, fetch: bool = False) -> set[str]:
+        """
+        return the top level directories changed in a branch since it was forked off develop
+
+        :param owner: owner of the fork
+        :param branch: branch in the fork
+        :param fetch: ask GitHub even if the result is cached
+        :return: directory names, empty if GitHub does not answer or the list of files is incomplete
+        """
+        cache = self.forks.get(owner, {}).get('branches', {}).get(branch, {})
+        if not fetch and 'changed' in cache:
+            return cache['changed']
+
+        if not self.git_repo:
+            self.set_repo()
+        if not self.git_repo:
+            return set()
+
+        try:
+            files = self.git_repo.compare('develop', f'{owner}:{branch}').files
+        except (GithubException, OSError) as e:
+            self.logger.info(f'could not get the changes in branch {branch} of {owner}: {e}')
+            return set()
+
+        if len(files) >= MAX_COMPARE_FILES:
+            changed = set()
+        else:
+            changed = {file.filename.split('/')[0] for file in files if '/' in file.filename}
+        cache['changed'] = changed
+        return changed
+
+
+NO_PLUGINS = ('tests',)
+"""directories in the plugins repo that are not plugins"""
+
+MAX_COMPARE_FILES = 300
+"""GitHub cuts off the list of files of a comparison at this length"""
 
 PUBLISHED_REFS = 'refs/githubplugin'
 """git refs with the last state of the branches fetched from GitHub"""
@@ -829,6 +870,26 @@ class GithubPlugin(SmartPlugin):
         """fetch plugin names for selected fork/branch"""
         return self.gh.get_plugins_from(fork=fork, owner=owner, branch=branch, fetch=fetch)
 
+    def identify_plugin(
+        self, owner: str, branch: str, plugins: list[str], fetch: bool = False
+    ) -> tuple[list[str], str]:
+        """
+        find out which plugin a branch is about
+
+        This is the only plugin with changed files. If the changes are not known, it is the plugin named like
+        the branch.
+
+        :param owner: owner of the fork
+        :param branch: branch in the fork
+        :param plugins: names of the plugins in the branch
+        :param fetch: ask GitHub even if the changes are cached
+        :return: names of all changed plugins, and name of the identified plugin or '' if it is not unique
+        """
+        changed = sorted(self.gh.get_changed_dirs(owner, branch, fetch=fetch).intersection(plugins))
+        if changed:
+            return changed, changed[0] if len(changed) == 1 else ''
+        return [], branch if branch in plugins else ''
+
     def get_github_forks(self, owner: str = '') -> dict:
         """return forks or single fork for given owner"""
         if owner:
@@ -874,82 +935,6 @@ class GithubPlugin(SmartPlugin):
             return True
         except GithubException:
             return False
-
-    #
-    # methods to run git actions based on github data
-    #
-
-    # unused right now, possibly remove?
-    def create_repo_from_gh(
-        self, number: int = 0, owner: str = '', branch: Union[Repo, str, None] = None, plugin: str = ''
-    ) -> bool:
-        """
-        call init/create methods to download new repo and create worktree
-
-        if number is given, the corresponding PR is used for identifying the branch
-        if branch is given, it is used
-
-        if plugin is given, it is used as plugin name. otherwise, we will try to
-        deduce it from the PR title or use the branch name
-        """
-        r_owner = ''
-        r_branch = ''
-        r_plugin = plugin
-
-        if number:
-            # get data from given PR
-            pr = self.get_github_pulls(number=number)
-            if pr:
-                r_owner = pr['owner']
-                r_branch = pr['branch']
-                # try to be smart about the plugin name
-                if not r_plugin:
-                    if ':' in pr['title']:
-                        r_plugin, _ = pr['title'].split(':', maxsplit=1)
-                    elif ' ' in pr['name']:
-                        r_plugin, _ = pr['title'].split(' ', maxsplit=1)
-                    else:
-                        r_plugin = pr['title']
-                    if r_plugin.lower().endswith(' plugin'):
-                        r_plugin = r_plugin[:-7].strip()
-
-        elif branch is not None and type(branch) is str and owner is not None:
-            # just take given data
-            r_owner = owner
-            r_branch = branch
-            if not r_plugin:
-                r_plugin = branch
-
-        elif branch is not None:
-            # search for branch object in forks.
-            # Will not succeed if branches were not fetched for this fork earlier...
-            for user in self.gh.forks:
-                if 'branches' in self.gh.forks[user]:
-                    for b in self.gh.forks[user]['branches']:
-                        if self.gh.forks[user]['branches'][b]['branch'] is branch:
-                            r_owner = user
-                            r_branch = b
-                            if not r_plugin:
-                                r_plugin = b
-
-        # do some sanity checks on given data
-        if not r_owner or not r_branch or not r_plugin:
-            self.loggerr(f'unable to identify repo from owner "{r_owner}", branch "{r_branch}" and plugin "{r_plugin}"')
-            return False
-
-        if r_owner not in self.gh.forks:
-            self.loggerr(f'smarthomeNG/plugins fork by owner {r_owner} not found')
-            return False
-
-        if 'branches' in self.gh.forks[r_owner] and r_branch not in self.gh.forks[r_owner]['branches']:
-            self.loggerr(
-                f'branch {r_branch} not found in cached branches for owner {r_owner}. Maybe re-fetch branches?'
-            )
-
-        # default id for plugin (actually not identifying the plugin but the branch...)
-        name = f'{r_owner}/{r_branch}'
-
-        return self.create_repo(name, r_owner, r_plugin.lower(), r_branch)
 
     #
     # general plugin methods

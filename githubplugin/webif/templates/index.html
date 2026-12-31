@@ -441,15 +441,14 @@
 				function(response) {
 					var item = document.getElementById('plugin');
 
-					// enable branch options
+					clearPlugin();
+					document.getElementById('btn-plugin').disabled = true;
 					item.disabled = false;
 
-					// clear options
-					clearSelect(item);
-
-					// add all branches except master and main
+					// changed plugins come first, a clearly identified one is selected
 					for (const plugin of response['data']) {
-						addOption(item, plugin, plugin==branch);
+						var text = plugin + (response['changed'].includes(plugin) ? ' (geändert)' : '');
+						addOption(item, text, plugin == response['selected'], plugin);
 					}
 					Plugin_onchange(this);
 				}

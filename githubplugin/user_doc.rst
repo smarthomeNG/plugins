@@ -26,6 +26,8 @@ Die Bedienung des Plugins und die Übersicht über installierte Plugins erfolgt 
 
 Dort können Plugins angezeigt, installiert und entfernt  sowie durch einen pull aktualisiert werden. Das Aktualisieren von installierten Plugins ist nur möglich, wenn deren git-Verzeichnisse keine veränderten, gelöschten oder hinzugefügten Dateien enthalten und alle neuen Commits zu GitHub hochgeladen wurden (push).
 
+Beim Installieren wird das Plugin automatisch ausgewählt, wenn im gewählten PR oder Branch genau ein Plugin geändert wurde. Sind es mehrere, stehen sie mit dem Zusatz "(geändert)" am Anfang der Liste. Sind die Änderungen nicht bekannt, wird das Plugin ausgewählt, das so heißt wie der Branch.
+
 Das Entfernen ist auch ohne Verbindung zu GitHub möglich oder wenn der Branch dort schon gelöscht ist. Dabei wird auch der Worktree gelöscht, sofern ihn kein anderes Plugin nutzt.
 
 Lokale Änderungen und eigene Commits im Worktree werden nie überschrieben oder gelöscht: solange sie vorhanden sind, lehnt das Plugin das Entfernen, das Ersetzen und eine erneute Installation desselben Branches ab. Sie müssen vorher mit git zu GitHub hochgeladen (push) oder verworfen werden. Wer sie nicht mehr braucht, kann auch das in der Meldung genannte Verzeichnis löschen. Installiert wird immer der aktuelle Stand von GitHub.
