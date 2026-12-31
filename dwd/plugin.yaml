@@ -1,0 +1,497 @@
+# Metadata for the Smart-Plugin
+plugin:
+    # Global plugin attributes
+    type: web                      # plugin type (gateway, interface, protocol, system, web)
+    description:
+        de: 'Warnungen, Vorhersagen und Beobachtungen des Deutschen Wetterdienstes.'
+        en: 'Warnings, forecasts and observations from the German Weather Service.'
+    maintainer: psilo909
+    tester: '?'                    # Who tests this plugin?
+    state: develop
+    keywords: weather, warnings, forecast, observations
+    documentation: ''
+    support:
+
+    version: 1.0.0                 # Plugin version
+    sh_minversion: '2.0.0'         # minimum shNG version to use this plugin
+#    sh_maxversion:                # maximum shNG version to use this plugin (leave empty if latest)
+    multi_instance: True           # plugin supports multi instance
+    restartable: True
+    classname: DWD                 # class containing the plugin
+
+parameters:
+    # Definition of parameters to be configured in etc/plugin.yaml
+
+    latitude:
+        type: str
+        default: ''
+        description:
+            de: 'Breitengrad; leer für den SmartHomeNG-Standort. Zusammen mit longitude angeben.'
+            en: 'Latitude; leave empty for the SmartHomeNG location. Specify together with longitude.'
+
+    longitude:
+        type: str
+        default: ''
+        description:
+            de: 'Längengrad; leer für den SmartHomeNG-Standort. Zusammen mit latitude angeben.'
+            en: 'Longitude; leave empty for the SmartHomeNG location. Specify together with latitude.'
+
+    cycle:
+        type: int
+        default: 600
+        valid_min: 1
+        description:
+            de: 'Abfrageintervall für Warnungen in Sekunden.'
+            en: 'Warning update interval in seconds.'
+
+    forecast_cycle:
+        type: int
+        default: 3600
+        valid_min: 1
+        description:
+            de: 'Abfrageintervall für die Vorhersage in Sekunden.'
+            en: 'Forecast update interval in seconds.'
+
+    observation_cycle:
+        type: int
+        default: 600
+        valid_min: 1
+        description:
+            de: 'Abfrageintervall für Beobachtungen in Sekunden.'
+            en: 'Observation update interval in seconds.'
+
+    warning_language:
+        type: str
+        default: auto
+        valid_list: [auto, de, en, fr]
+        description:
+            de: 'Sprache der DWD-Warnungen sowie der Wetterbeschreibungen für Vorhersagen und Beobachtungen. auto verwendet die SmartHomeNG-Sprache, bei nicht unterstützten Sprachen Englisch.'
+            en: 'Language of DWD warnings and weather descriptions for forecasts and observations. auto uses the SmartHomeNG language, with English for unsupported languages.'
+
+item_attributes:
+    # Definition of item attributes defined by this plugin
+
+    dwd_warning:
+        type: str
+        description:
+            de: 'Warnungstyp und Feld, z. B. sturm.level, sturm.text, sturm.upcoming_level oder sturm.upcoming_text.'
+            en: 'Warning category and field, e.g. sturm.level, sturm.text, sturm.upcoming_level or sturm.upcoming_text.'
+
+    dwd_data:
+        type: str
+        description:
+            de: 'Datensatz oder Bildlink: warning_details, forecast, observations oder image_*.'
+            en: 'Dataset or image link: warning_details, forecast, observations or image_*.'
+
+    dwd_observation:
+        type: str
+        description:
+            de: 'Beobachtungswert und Feld, z. B. temperature.value oder present_weather.text.'
+            en: 'Observation and field, e.g. temperature.value or present_weather.text.'
+
+    dwd_forecast:
+        type: str
+        description:
+            de: 'Vorhersageelement und Feld, z. B. TTT.value, TTT.available oder ww.text; valid_at für den Zeitpunkt.'
+            en: 'Forecast element and field, e.g. TTT.value, TTT.available or ww.text; valid_at for the forecast time.'
+
+item_structs:
+  # Definition of item-structure templates for this plugin
+
+    warnings:
+        name: 'DWD-Wetterwarnungen'
+        details:
+            type: list
+            dwd_data@instance: warning_details
+        upcoming:
+            gewitter:
+                type: num
+                dwd_warning@instance: gewitter.upcoming_level
+                str:
+                    type: str
+                    dwd_warning@instance: gewitter.upcoming_text
+            glatteisregen:
+                type: num
+                dwd_warning@instance: glatteisregen.upcoming_level
+                str:
+                    type: str
+                    dwd_warning@instance: glatteisregen.upcoming_text
+            regen:
+                type: num
+                dwd_warning@instance: regen.upcoming_level
+                str:
+                    type: str
+                    dwd_warning@instance: regen.upcoming_text
+            schnee:
+                type: num
+                dwd_warning@instance: schnee.upcoming_level
+                str:
+                    type: str
+                    dwd_warning@instance: schnee.upcoming_text
+            sturm:
+                type: num
+                dwd_warning@instance: sturm.upcoming_level
+                str:
+                    type: str
+                    dwd_warning@instance: sturm.upcoming_text
+            temperatur:
+                type: num
+                dwd_warning@instance: temperatur.upcoming_level
+                str:
+                    type: str
+                    dwd_warning@instance: temperatur.upcoming_text
+            strassenglaette:
+                type: num
+                dwd_warning@instance: strassenglaette.upcoming_level
+                str:
+                    type: str
+                    dwd_warning@instance: strassenglaette.upcoming_text
+        gewitter:
+            type: num
+            dwd_warning@instance: gewitter.level
+            str:
+                type: str
+                dwd_warning@instance: gewitter.text
+        glatteisregen:
+            type: num
+            dwd_warning@instance: glatteisregen.level
+            str:
+                type: str
+                dwd_warning@instance: glatteisregen.text
+        regen:
+            type: num
+            dwd_warning@instance: regen.level
+            str:
+                type: str
+                dwd_warning@instance: regen.text
+        schnee:
+            type: num
+            dwd_warning@instance: schnee.level
+            str:
+                type: str
+                dwd_warning@instance: schnee.text
+        sturm:
+            type: num
+            dwd_warning@instance: sturm.level
+            str:
+                type: str
+                dwd_warning@instance: sturm.text
+        temperatur:
+            type: num
+            dwd_warning@instance: temperatur.level
+            str:
+                type: str
+                dwd_warning@instance: temperatur.text
+        strassenglaette:
+            type: num
+            dwd_warning@instance: strassenglaette.level
+            str:
+                type: str
+                dwd_warning@instance: strassenglaette.text
+
+    forecast:
+        type: dict
+        dwd_data@instance: forecast
+        current:
+            valid_at:
+                type: str
+                dwd_forecast@instance: valid_at
+            reduced_pressure:
+                type: num
+                dwd_forecast@instance: PPPP.value
+                available:
+                    type: bool
+                    dwd_forecast@instance: PPPP.available
+            surface_pressure_absolute_error:
+                type: num
+                dwd_forecast@instance: E_PPP.value
+                available:
+                    type: bool
+                    dwd_forecast@instance: E_PPP.available
+            sea_level_pressure_icao:
+                type: num
+                dwd_forecast@instance: QNH.value
+                available:
+                    type: bool
+                    dwd_forecast@instance: QNH.available
+            temperature_2m:
+                type: num
+                dwd_forecast@instance: TTT.value
+                available:
+                    type: bool
+                    dwd_forecast@instance: TTT.available
+            temperature_2m_absolute_error:
+                type: num
+                dwd_forecast@instance: E_TTT.value
+                available:
+                    type: bool
+                    dwd_forecast@instance: E_TTT.available
+            dew_point_2m:
+                type: num
+                dwd_forecast@instance: Td.value
+                available:
+                    type: bool
+                    dwd_forecast@instance: Td.available
+            dew_point_2m_absolute_error:
+                type: num
+                dwd_forecast@instance: E_Td.value
+                available:
+                    type: bool
+                    dwd_forecast@instance: E_Td.available
+            temperature_5cm:
+                type: num
+                dwd_forecast@instance: T5cm.value
+                available:
+                    type: bool
+                    dwd_forecast@instance: T5cm.available
+            wind_direction:
+                type: num
+                dwd_forecast@instance: DD.value
+                available:
+                    type: bool
+                    dwd_forecast@instance: DD.available
+            wind_direction_absolute_error:
+                type: num
+                dwd_forecast@instance: E_DD.value
+                available:
+                    type: bool
+                    dwd_forecast@instance: E_DD.available
+            wind_speed:
+                type: num
+                dwd_forecast@instance: FF.value
+                available:
+                    type: bool
+                    dwd_forecast@instance: FF.available
+            wind_speed_absolute_error:
+                type: num
+                dwd_forecast@instance: E_FF.value
+                available:
+                    type: bool
+                    dwd_forecast@instance: E_FF.available
+            cloud_cover:
+                type: num
+                dwd_forecast@instance: N.value
+                available:
+                    type: bool
+                    dwd_forecast@instance: N.available
+            cloud_cover_effective:
+                type: num
+                dwd_forecast@instance: Neff.value
+                available:
+                    type: bool
+                    dwd_forecast@instance: Neff.available
+            cloud_cover_low_mid:
+                type: num
+                dwd_forecast@instance: Nlm.value
+                available:
+                    type: bool
+                    dwd_forecast@instance: Nlm.available
+            cloud_cover_high:
+                type: num
+                dwd_forecast@instance: Nh.value
+                available:
+                    type: bool
+                    dwd_forecast@instance: Nh.available
+            cloud_cover_mid:
+                type: num
+                dwd_forecast@instance: Nm.value
+                available:
+                    type: bool
+                    dwd_forecast@instance: Nm.available
+            cloud_cover_low:
+                type: num
+                dwd_forecast@instance: Nl.value
+                available:
+                    type: bool
+                    dwd_forecast@instance: Nl.available
+            cloud_cover_below_500ft:
+                type: num
+                dwd_forecast@instance: N05.value
+                available:
+                    type: bool
+                    dwd_forecast@instance: N05.available
+            convective_cloud_base:
+                type: num
+                dwd_forecast@instance: H_BsC.value
+                available:
+                    type: bool
+                    dwd_forecast@instance: H_BsC.available
+            visibility:
+                type: num
+                dwd_forecast@instance: VV.value
+                available:
+                    type: bool
+                    dwd_forecast@instance: VV.available
+            visibility_below_1000m_probability:
+                type: num
+                dwd_forecast@instance: VV10.value
+                available:
+                    type: bool
+                    dwd_forecast@instance: VV10.available
+            significant_weather:
+                type: num
+                dwd_forecast@instance: ww.value
+                str:
+                    type: str
+                    dwd_forecast@instance: ww.text
+                available:
+                    type: bool
+                    dwd_forecast@instance: ww.available
+            snow_depth:
+                type: num
+                dwd_forecast@instance: SnCv.value
+                available:
+                    type: bool
+                    dwd_forecast@instance: SnCv.available
+
+    observations:
+        type: dict
+        dwd_data@instance: observations
+        present_weather:
+            type: num
+            dwd_observation@instance: present_weather.value
+            str:
+                type: str
+                dwd_observation@instance: present_weather.text
+            available:
+                type: bool
+                dwd_observation@instance: present_weather.available
+            observed_at:
+                type: str
+                dwd_observation@instance: present_weather.observed_at
+        temperature:
+            type: num
+            dwd_observation@instance: temperature.value
+            available:
+                type: bool
+                dwd_observation@instance: temperature.available
+            observed_at:
+                type: str
+                dwd_observation@instance: temperature.observed_at
+        dew_point:
+            type: num
+            dwd_observation@instance: dew_point.value
+            available:
+                type: bool
+                dwd_observation@instance: dew_point.available
+            observed_at:
+                type: str
+                dwd_observation@instance: dew_point.observed_at
+        humidity:
+            type: num
+            dwd_observation@instance: humidity.value
+            available:
+                type: bool
+                dwd_observation@instance: humidity.available
+            observed_at:
+                type: str
+                dwd_observation@instance: humidity.observed_at
+        pressure:
+            type: num
+            dwd_observation@instance: pressure.value
+            available:
+                type: bool
+                dwd_observation@instance: pressure.available
+            observed_at:
+                type: str
+                dwd_observation@instance: pressure.observed_at
+        wind_speed:
+            type: num
+            dwd_observation@instance: wind_speed.value
+            available:
+                type: bool
+                dwd_observation@instance: wind_speed.available
+            observed_at:
+                type: str
+                dwd_observation@instance: wind_speed.observed_at
+        wind_direction:
+            type: num
+            dwd_observation@instance: wind_direction.value
+            available:
+                type: bool
+                dwd_observation@instance: wind_direction.available
+            observed_at:
+                type: str
+                dwd_observation@instance: wind_direction.observed_at
+        wind_gust:
+            type: num
+            dwd_observation@instance: wind_gust.value
+            available:
+                type: bool
+                dwd_observation@instance: wind_gust.available
+            observed_at:
+                type: str
+                dwd_observation@instance: wind_gust.observed_at
+        precipitation:
+            type: num
+            dwd_observation@instance: precipitation.value
+            available:
+                type: bool
+                dwd_observation@instance: precipitation.available
+            observed_at:
+                type: str
+                dwd_observation@instance: precipitation.observed_at
+        cloud_cover:
+            type: num
+            dwd_observation@instance: cloud_cover.value
+            available:
+                type: bool
+                dwd_observation@instance: cloud_cover.available
+            observed_at:
+                type: str
+                dwd_observation@instance: cloud_cover.observed_at
+        visibility:
+            type: num
+            dwd_observation@instance: visibility.value
+            available:
+                type: bool
+                dwd_observation@instance: visibility.available
+            observed_at:
+                type: str
+                dwd_observation@instance: visibility.observed_at
+        total_snow_depth:
+            type: num
+            dwd_observation@instance: total_snow_depth.value
+            available:
+                type: bool
+                dwd_observation@instance: total_snow_depth.available
+            observed_at:
+                type: str
+                dwd_observation@instance: total_snow_depth.observed_at
+
+    images:
+        radar:
+            type: str
+            dwd_data@instance: image_radar
+        radar_legend:
+            type: str
+            dwd_data@instance: image_radar_legend
+        satellite:
+            type: str
+            dwd_data@instance: image_satellite
+        satellite_weather:
+            type: str
+            dwd_data@instance: image_satellite_weather
+        forecast_today:
+            type: str
+            dwd_data@instance: image_forecast_today
+        forecast_tomorrow:
+            type: str
+            dwd_data@instance: image_forecast_tomorrow
+
+logic_parameters: NONE
+    # Definition of logic parameters defined by this plugin
+
+plugin_functions:
+
+    get_warnings:
+        type: dict
+        description:
+            de: 'Gibt aktuelle DWD-Warnungen für den konfigurierten Standort zurück.'
+            en: 'Returns active DWD warnings for the configured location.'
+
+    get_warning_details:
+        type: list
+        description:
+            de: 'Gibt aktuelle und bevorstehende DWD-Warnungen mit Details zurück.'
+            en: 'Returns current and upcoming DWD warnings with details.'

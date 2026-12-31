@@ -1,0 +1,329 @@
+{% extends "base_plugin.html" %}
+
+{% set logo_frame = false %}
+{% set tabcount = 4 %}
+{% set tab1title = _('Wetterwarnungen') %}
+{% set tab2title = _('Vorhersage') %}
+{% set tab3title = _('Beobachtungen') %}
+{% set tab4title = _('Items') %}
+{% set autorefresh_buttons = false %}
+{% set warning_icons = {
+    'gewitter': 'cloud-bolt',
+    'glatteisregen': 'cloud-rain',
+    'regen': 'cloud-showers-heavy',
+    'schnee': 'snowflake',
+    'sturm': 'wind',
+    'temperatur': 'temperature-half',
+    'strassenglaette': 'road'
+} %}
+
+{% block headtable %}
+<div class="row g-2">
+    <div class="col-12 col-lg-4">
+        <strong>{{ _('Standort') }}</strong><br>
+        {{ coordinates[0] }}, {{ coordinates[1] }}
+        <div class="mt-2">
+            <strong>{{ _('Abfrageintervalle') }}</strong><br>
+            {{ _('Wetterwarnungen') }}: {{ p._cycle }} s<br>
+            {{ _('Vorhersage') }}: {{ p._forecast_cycle }} s<br>
+            {{ _('Beobachtungen') }}: {{ p._observation_cycle }} s
+        </div>
+    </div>
+    <div class="col-12 col-lg-8">
+        <table class="table table-striped">
+            <tbody>
+            {% for label, product in (('Vorhersagestation', forecast), ('Beobachtungsstation', observations)) %}
+                <tr>
+                    <th scope="row"><strong>{{ _(label) }}</strong></th>
+                    <td>
+                    {% if product %}
+                        {{ product.station.name }} ({{ product.station.id }})
+                        {% if product.station.latitude is defined and product.station.longitude is defined %}
+                        <br>{{ product.station.latitude }}, {{ product.station.longitude }}
+                        {% endif %}
+                    {% else %}
+                        {{ _('Noch keine Daten verfügbar.') }}
+                    {% endif %}
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block bodytab1 %}
+<div class="alert alert-warning mt-3">
+    <p class="mb-3">{{ _('Diese Standortauswahl kann unvollständig oder verzögert sein und ersetzt keine offiziellen Warnkanäle.') }}</p>
+    <a class="btn btn-outline-dark btn-sm fw-bold" href="https://www.wettergefahren.de/warnungen/warnsituation.html" target="_blank" rel="noopener noreferrer">{{ _('Offizielle Warnungen öffnen') }}</a>
+</div>
+<p class="alert alert-info mt-3">Quelle: Deutscher Wetterdienst &mdash; {{ _('Warngebiete') }}: &copy; GeoBasis-DE / BKG 2021 (Daten modifiziert)</p>
+{% if failed %}
+    <p class="alert alert-danger">{{ _('Warnungen konnten nicht abgerufen werden.') }}</p>
+{% elif not warnings %}
+    <p class="alert alert-info">{{ _('Keine aktiven zugeordneten unterstützten Warnungen für diesen Standort.') }}</p>
+{% else %}
+    <h4>{{ _('Aktive Warnungen') }}</h4>
+    <table class="table table-striped">
+        <thead>
+            <tr><th>{{ _('Warnungstyp') }}</th><th>{{ _('Warnstufe') }}</th><th>{{ _('Beschreibung') }}</th></tr>
+        </thead>
+        <tbody>
+        {% for category, warning in warnings|dictsort %}
+            <tr><td><i class="fa-solid fa-{{ warning_icons.get(category, 'triangle-exclamation') }} me-2" aria-hidden="true"></i>{{ _(category) }}</td><td>{{ warning.level }}</td><td style="white-space: pre-line">{{ warning.text }}</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+{% endif %}
+{% if details %}
+<h4>{{ _('Aktuelle und bevorstehende Warnungen') }}</h4>
+<p class="text-muted">{{ _('Status beim Laden der Seite; zum Aktualisieren Seite neu laden.') }}</p>
+{% for detail in details %}
+<div class="card mb-2 border-2 {{ 'border-info' if detail.status == 'upcoming' else 'border-warning' }}" data-warning-status="{{ detail.status }}">
+    <div class="card-body">
+        {% set icons = namespace(categories=[]) %}
+        {% for code in detail.event_codes %}
+            {% set category = p._warning_groups.get(code.value) if code.name == 'GROUP' else none %}
+            {% if category and category not in icons.categories %}
+                <i class="fa-solid fa-{{ warning_icons.get(category, 'triangle-exclamation') }} me-1" title="{{ _(category) }}" aria-hidden="true"></i><span class="visually-hidden">{{ _(category) }} </span>
+                {% set icons.categories = icons.categories + [category] %}
+            {% endif %}
+        {% endfor %}
+        {% if not icons.categories %}<i class="fa-solid fa-triangle-exclamation me-1" aria-hidden="true"></i>{% endif %}
+        <strong>{{ detail.headline or detail.event }}</strong>
+        <p>{{ _('Status') }}: <span class="badge {{ 'text-bg-info' if detail.status == 'upcoming' else 'text-bg-warning' }}">{{ _('Bevorstehend') if detail.status == 'upcoming' else _('Aktiv') }}</span></p>
+        <p>{{ _('Beginn') }}: {{ (detail.onset or detail.effective)|dwd_timestamp }} &mdash; {{ _('Ende') }}: {{ detail.expires|dwd_timestamp }}</p>
+        <p>{{ _('Dringlichkeit') }}: {{ detail.urgency or '-' }} &mdash; {{ _('Sicherheit') }}: {{ detail.certainty or '-' }}</p>
+        <p style="white-space: pre-line">{{ detail.description or '' }}</p>
+        <p style="white-space: pre-line">{{ detail.instruction or '' }}</p>
+    </div>
+</div>
+{% endfor %}
+{% endif %}
+{% endblock %}
+
+{% block bodytab2 %}
+{% if forecast %}
+<p class="alert alert-info mt-3">Quelle: Deutscher Wetterdienst &mdash; {{ _('Daten ausgewählt und formatiert.') }}</p>
+<div class="card mb-3">
+    <div class="card-body">
+        <p>{{ _('Station') }}: {{ forecast.station.name }} ({{ forecast.station.id }})</p>
+        <p>{{ _('Ausgabezeit') }}: {{ forecast.issued_at|dwd_timestamp }} &mdash; {{ _('Zeitschritte') }}: {{ forecast.times|length }}</p>
+        <p class="mb-0">{{ forecast.times[0]|dwd_timestamp }} &mdash; {{ forecast.times[-1]|dwd_timestamp }}</p>
+    </div>
+</div>
+<div class="row g-3 mb-3">
+    <div class="col-12 col-md-6">
+        <label for="dwd-forecast-time" class="form-label">{{ _('Vorhersagezeit') }}</label>
+        <select id="dwd-forecast-time" class="form-select">
+        {% for time in forecast.times %}
+            <option value="{{ loop.index0 }}">{{ time|dwd_timestamp }}</option>
+        {% endfor %}
+        </select>
+    </div>
+    <div class="col-12 col-md-6">
+        <label for="dwd-forecast-search" class="form-label">{{ _('Messwert suchen') }}</label>
+        <input id="dwd-forecast-search" class="form-control" type="search">
+    </div>
+</div>
+<p>{{ _('Die Werte verwenden die Originaleinheiten des DWD.') }}</p>
+<p class="text-muted">{{ _('Zeiträume wie „letzte 24 Stunden“ beziehen sich auf den gewählten Vorhersagezeitpunkt, nicht auf den aktuellen Zeitpunkt.') }}</p>
+{% set forecast_items = namespace(names=[]) %}
+{% for item in p.get_item_list() %}
+    {% set config = p.get_item_config(item) %}
+    {% if config.get('forecast') and config.get('field') == 'value' %}
+        {% set forecast_items.names = forecast_items.names + [config.forecast] %}
+    {% endif %}
+{% endfor %}
+{% if forecast_items.names %}
+<p class="text-muted">{{ _('Mit Item markierte Elemente haben ein zugeordnetes Item. Dessen Zeitpunkt wird beim Abruf gewählt und ist unabhängig von der Auswahl hier.') }}</p>
+{% endif %}
+<div class="table-responsive">
+    <table class="table table-striped">
+        <thead><tr><th>{{ _('Messwert') }}</th><th>{{ _('Beschreibung') }}</th><th>{{ _('Wert') }}</th><th>{{ _('Einheit') }}</th></tr></thead>
+        <tbody id="dwd-forecast-values">
+        {% for name, element in forecast.elements|dictsort %}
+            {% set translation_key = 'forecast.' ~ name %}
+            {% set translated = _(translation_key) %}
+            {% set description = element.description or '-' if translated == translation_key else translated %}
+            <tr data-search="{{ name }} {{ description }} {{ element.description or '' }}" data-values="{{ element['values']|tojson|forceescape }}">
+                <td>{{ name }}{% if name in forecast_items.names %} <span class="badge text-bg-info">{{ _('Item') }}</span>{% endif %}</td><td>{{ description }}{% if name == 'ww' %} <a href="https://codes.wmo.int/bufr4/codeflag/0-20-003" target="_blank" rel="noopener noreferrer">{{ _('WMO-Wetterschlüssel') }}</a>{% endif %}</td>
+                <td class="dwd-forecast-value">{% if element['values'][0] is none %}-{% elif name == 'ww' %}{{ element['values'][0]|dwd_display_code }}{% else %}{{ element['values'][0] }}{% endif %}</td>
+                <td>{{ element.unit|dwd_display_unit or '-' }}</td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+<script>
+    (() => {
+        const time = document.getElementById('dwd-forecast-time');
+        const search = document.getElementById('dwd-forecast-search');
+        const rows = document.querySelectorAll('#dwd-forecast-values tr');
+        time.addEventListener('change', () => {
+            for (const row of rows) {
+                const value = JSON.parse(row.dataset.values)[Number(time.value)];
+                row.querySelector('.dwd-forecast-value').textContent = value == null ? '-' : value;
+            }
+        });
+        search.addEventListener('input', () => {
+            const query = search.value.toLocaleLowerCase();
+            for (const row of rows) {
+                row.hidden = !row.dataset.search.toLocaleLowerCase().includes(query);
+            }
+        });
+    })();
+</script>
+{% else %}
+<p>{{ _('Noch keine Daten verfügbar.') }}</p>
+{% endif %}
+{% endblock %}
+
+{% block bodytab3 %}
+{% if observations %}
+<p class="alert alert-info mt-3">Quelle: Deutscher Wetterdienst &mdash; {{ _('Daten ausgewählt und formatiert.') }}</p>
+<p>{{ _('Station') }}: {{ observations.station.name }} ({{ observations.station.id }})</p>
+<p>{{ _('Beobachtungszeit') }}: {{ observations.observed_at|dwd_timestamp }}</p>
+<p>{{ _('Die letzten verfügbaren Messwerte können unterschiedliche Zeitpunkte haben; fehlende Werte werden als - angezeigt.') }}</p>
+{% if observation_value_items %}<p class="text-muted">{{ _('Mit Item markierte Messwerte haben ein zugeordnetes Wert-Item.') }}</p>{% endif %}
+<style>
+    .dwd-code-dialog { max-width: min(45rem, 95vw); max-height: 85vh; border: 0; border-radius: .5rem; }
+    .dwd-code-dialog::backdrop { background: rgba(0, 0, 0, .5); }
+</style>
+<div class="table-responsive"><table class="table table-striped">
+    <thead><tr><th>{{ _('Messwert') }}</th><th>{{ _('Wert') }}</th><th>{{ _('Einheit') }}</th><th>{{ _('Messzeit') }}</th></tr></thead>
+    <tbody>
+    {% for name, value in observations.get('latest_values', observations['values'])|dictsort %}
+        <tr>
+            <td>{{ value.get('description') or name }} <small class="text-muted">({{ name }})</small>{% if name in observation_value_items %} <span class="badge text-bg-info">{{ _('Item') }}</span>{% endif %}</td>
+            <td>{% if value.value is none %}-{% elif value.unit == 'CODE_TABLE' %}{{ value.value|dwd_display_code }}{% else %}{{ value.value }}{% endif %}</td>
+            <td>{% if value.unit == 'CODE_TABLE' %}
+                {% set table = observation_code_tables.get(name) %}
+                <button type="button" class="btn btn-outline-primary btn-sm dwd-open-code" data-dialog="dwd-code-{{ loop.index }}" aria-haspopup="dialog">CODE_TABLE</button>
+                <dialog id="dwd-code-{{ loop.index }}" class="dwd-code-dialog" aria-labelledby="dwd-code-title-{{ loop.index }}">
+                    <h4 id="dwd-code-title-{{ loop.index }}">{{ _('Code-Tabelle') }}: {{ name }}</h4>
+                    {% if table %}
+                    <p><a href="{{ table.url }}" target="_blank" rel="noopener noreferrer">{{ _('Offizielle Code-Tabelle öffnen') }}</a></p>
+                    <p class="text-muted">{{ _('Kurzbeschreibungen; Einzelheiten und Hinweise stehen in der offiziellen Tabelle.') }}</p>
+                    <table class="table table-striped">
+                        <thead><tr><th>Code</th><th>{{ _('Beschreibung') }}</th></tr></thead>
+                        <tbody>{% for code, label in table['values'] %}
+                        <tr{% if value.value == code %} class="table-info"{% endif %}><td>{{ code }}</td><td>{{ label[weather_language_index] if name == 'present_weather' else _(label) }}</td></tr>
+                        {% endfor %}</tbody>
+                    </table>
+                    {% else %}<p>{{ _('Für dieses Feld ist keine Code-Tabelle bekannt.') }}</p>{% endif %}
+                    <form method="dialog"><button class="btn btn-secondary" type="submit">{{ _('Schließen') }}</button></form>
+                </dialog>
+            {% else %}{{ value.unit|dwd_display_unit }}{% endif %}</td>
+            <td>{{ value.get('observed_at', observations.observed_at if value.value is not none else none)|dwd_timestamp }}</td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table></div>
+<script>
+    for (const button of document.querySelectorAll('.dwd-open-code')) {
+        const dialog = document.getElementById(button.dataset.dialog);
+        button.addEventListener('click', () => dialog.showModal());
+        dialog.addEventListener('click', (event) => {
+            if (event.target !== dialog) return;
+            const bounds = dialog.getBoundingClientRect();
+            if (event.clientX < bounds.left || event.clientX > bounds.right ||
+                event.clientY < bounds.top || event.clientY > bounds.bottom) {
+                dialog.close();
+            }
+        });
+    }
+</script>
+{% else %}
+<p>{{ _('Noch keine Daten verfügbar.') }}</p>
+{% endif %}
+{% endblock %}
+
+{% block bodytab4 %}
+{% if item_groups %}
+{% for group, label, categories in item_groups %}
+<h4 class="mt-3">{{ _(label) }}</h4>
+<div data-item-group="{{ group }}">
+{% for category, entries in categories.items() %}
+<details class="card mb-2">
+<summary class="card-header">{{ _(category) }} ({{ entries|length }})</summary>
+<div class="table-responsive"><table class="table table-striped">
+    <thead><tr><th>{{ _('Item') }}</th><th>{{ _('Typ') }}</th><th>{{ _('Zuordnung') }}</th><th>{{ _('Wert') }}</th><th>{{ _('Einheit') }}</th></tr></thead>
+    <tbody>
+    {% for item in entries %}
+        {% set config = p.get_item_config(item) %}
+        {% set value = item() %}
+        <tr>
+            <td>{{ item.id() }}</td><td>{{ item.type() }}</td>
+            <td>{% if 'observation' in config %}{{ config.observation }}.{{ config.field }}{% elif 'forecast' in config %}{{ config.forecast ~ '.' if config.forecast else '' }}{{ config.field }}{% else %}{{ config.get('data') or (config.get('category', '') ~ '.' ~ ('upcoming_' if config.get('upcoming') else '') ~ config.get('field', '')) }}{% endif %}</td>
+            <td>{% if config.get('data') in ('warning_details', 'forecast', 'observations') %}
+                <details class="dwd-json-tree" data-timestamps="{{ value|dwd_json_timestamps|tojson|forceescape }}"><summary>{{ value|length }} {{ _('Einträge') }}</summary><pre style="max-height: 30rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere">{{ value|tojson(indent=2) }}</pre></details>
+                {% elif ('forecast' in config and config.field == 'valid_at') or ('observation' in config and config.field == 'observed_at') %}{{ value|dwd_timestamp }}
+                {% elif value is mapping or (value is sequence and value is not string) %}{{ value|length }} {{ _('Einträge') }}{% elif config.get('field') == 'value' and (config.get('forecast') == 'ww' or config|dwd_item_unit == 'CODE_TABLE') %}{{ value|dwd_display_code }}{% else %}{{ value }}{% endif %}</td>
+            <td>{{ config|dwd_item_unit|dwd_display_unit or '-' }}</td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table></div>
+</details>
+{% endfor %}
+</div>
+{% endfor %}
+<script>
+    (() => {
+        function addEntries(value, container, timestamps) {
+            const array = Array.isArray(value);
+            for (const [key, child] of Object.entries(value)) {
+                const label = array ? `[${key}]` : JSON.stringify(key);
+                if (child !== null && typeof child === 'object') {
+                    const branch = document.createElement('details');
+                    const summary = document.createElement('summary');
+                    const length = Object.keys(child).length;
+                    summary.textContent = `${label}: ${Array.isArray(child) ? `[${length}]` : `{${length}}`}`;
+                    branch.append(summary);
+                    branch.addEventListener('toggle', () => {
+                        if (!branch.open || branch.dataset.rendered) return;
+                        const children = document.createElement('div');
+                        children.style.paddingLeft = '1em';
+                        addEntries(child, children, timestamps);
+                        branch.append(children);
+                        branch.dataset.rendered = 'true';
+                    });
+                    container.append(branch);
+                } else {
+                    const entry = document.createElement('div');
+                    entry.style.whiteSpace = 'pre-wrap';
+                    entry.style.overflowWrap = 'anywhere';
+                    const display = typeof child === 'string' && Object.prototype.hasOwnProperty.call(timestamps, child)
+                        ? timestamps[child] : child;
+                    entry.textContent = `${label}: ${JSON.stringify(display)}`;
+                    container.append(entry);
+                }
+            }
+        }
+
+        for (const root of document.querySelectorAll('.dwd-json-tree')) {
+            root.addEventListener('toggle', () => {
+                if (!root.open || root.dataset.rendered) return;
+                const raw = root.querySelector('pre');
+                const value = JSON.parse(raw.textContent);
+                const timestamps = JSON.parse(root.dataset.timestamps);
+                const tree = document.createElement('div');
+                tree.style.maxHeight = '30rem';
+                tree.style.overflow = 'auto';
+                addEntries(value, tree, timestamps);
+                const rawDetails = document.createElement('details');
+                const rawSummary = document.createElement('summary');
+                rawSummary.textContent = {{ _('Rohdaten (JSON)')|tojson }};
+                rawDetails.append(rawSummary, raw);
+                root.append(tree, rawDetails);
+                root.dataset.rendered = 'true';
+            });
+        }
+    })();
+</script>
+{% else %}
+<p>{{ _('Keine Items zugeordnet.') }}</p>
+{% endif %}
+{% endblock %}
