@@ -1,0 +1,18 @@
+plugin_translations:
+    'API-Schlüssel': {'de': '=', 'en': 'API key', 'fr': 'Clé API'}
+    'API-Schlüssel anzeigen': {'de': '=', 'en': 'Show API key', 'fr': 'Afficher la clé API'}
+    'API-Schlüssel verbergen': {'de': '=', 'en': 'Hide API key', 'fr': 'Masquer la clé API'}
+    'API-Schlüssel kopieren': {'de': '=', 'en': 'Copy API key', 'fr': 'Copier la clé API'}
+    'API-Schlüssel kopiert': {'de': '=', 'en': 'API key copied', 'fr': 'Clé API copiée'}
+    'Kopieren fehlgeschlagen. Bitte API-Schlüssel manuell kopieren.':
+        de: '='
+        en: 'Copy failed. Please copy the API key manually.'
+        fr: 'La copie a échoué. Veuillez copier la clé API manuellement.'
+    'Item': {'de': '=', 'en': '=', 'fr': 'Élément'}
+    'Items': {'de': '=', 'en': '=', 'fr': 'Éléments'}
+    'Typ': {'de': '=', 'en': 'Type', 'fr': 'Type'}
+    'Wert': {'de': '=', 'en': 'Value', 'fr': 'Valeur'}
+    'Letztes Update': {'de': '=', 'en': 'Last update', 'fr': 'Dernière mise à jour'}
+    'Letzte Änderung': {'de': '=', 'en': 'Last change', 'fr': 'Dernière modification'}
+    'Sek': {'de': '=', 'en': 's', 'fr': 's'}
+    'JSON Daten': {'de': '=', 'en': 'JSON data', 'fr': 'Données JSON'}

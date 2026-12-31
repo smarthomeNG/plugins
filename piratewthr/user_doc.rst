@@ -47,6 +47,31 @@ ohne gültige Messwerte wird kein Mittelwert geschrieben.
 Im INFO-Log stehen HTTP-Status und Abrufdauer, die vollständige JSON-Antwort nur im DEBUG-Log.
 Beim Stoppen des Plugins wird dessen Scheduler-Eintrag entfernt.
 
+Einheiten
+---------
+
+Der Parameter ``units`` bestimmt die Einheiten der API-Antwort:
+
+* ``ca`` (Standard): metrische Einheiten, Windgeschwindigkeit und Böen in km/h.
+* ``si``: metrische Einheiten, Windgeschwindigkeit und Böen in m/s.
+* ``uk``: metrische Einheiten, Windgeschwindigkeit und Böen in mph sowie Sichtweite und Entfernungen in Meilen.
+* ``us``: imperiale Einheiten, z.B. Temperatur in °F und Niederschlagsintensität in Zoll pro Stunde.
+* ``auto``: Einheiten des Landes der angefragten Position; bei unbekanntem Land verwendet die API ``us``.
+
+Für ``ca`` gelten insbesondere:
+
+* Temperatur und Taupunkt: °C.
+* Windgeschwindigkeit und Böen: km/h.
+* Luftdruck: hPa.
+* Niederschlagsintensität: mm/h.
+* Niederschlags- und Schneeakkumulation: cm.
+* Sichtweite und Entfernung zum nächsten Sturm: km.
+* Höhe: m.
+
+``ca`` bezeichnet das kanadische Einheitenprofil, nicht den Standort oder die Sprache.
+Die vollständige Zuordnung ist in der `Pirate Weather API-Dokumentation
+<https://docs.pirateweather.net/en/latest/API/#units>`_ beschrieben.
+
 
 Item Konfiguration
 ------------------
@@ -144,8 +169,18 @@ Beispiele
 Folgende Informationen können im Webinterface angezeigt werden:
 
 Oben rechts werden allgemeine Parameter zum Plugin angezeigt.
+Der API-Schlüssel ist standardmäßig maskiert. Über das Augen-Symbol lässt er sich anzeigen
+und anschließend wieder verbergen. Das Kopier-Symbol kopiert den vollständigen Schlüssel
+auch im maskierten Zustand in die Zwischenablage; ein Häkchen zeigt für 1,5 Sekunden Erfolg,
+danach erscheint wieder das Kopier-Symbol. Ein Warnsymbol zeigt einen Fehler an.
+Die Meldung erscheint als Tooltip am Kopier-Symbol und wird für Screenreader bereitgestellt,
+ohne die Höhe des Kopfbereichs zu verändern.
+Die Anzeige übernimmt den Hintergrund der Tabelle.
+Die Maskierung ist keine Zugriffskontrolle:
+Der Schlüssel ist weiterhin im HTML und in der verlinkten Abruf-URL enthalten.
 
 Im ersten Tab werden die Items angezeigt, die das piratewthr Plugin nutzen:
+Listen und Dictionaries werden als eingerücktes JSON dargestellt, auch bei automatischen Aktualisierungen.
 
 .. image:: assets/webif_tab1.jpg
    :class: screenshot
