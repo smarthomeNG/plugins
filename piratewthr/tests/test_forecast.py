@@ -126,6 +126,26 @@ class TestForecast(unittest.TestCase):
 
         self.assertIsNone(self.plugin.get_forecast())
 
+    def test_auto_units_accept_resolved_units_and_update_items(self):
+        for configured_units in ('auto', 'AUTO'):
+            for response_units in ('ca', 'si', 'uk', 'us'):
+                with self.subTest(configured_units=configured_units, response_units=response_units):
+                    self.plugin._units = configured_units
+                    forecast = {'flags': {'units': response_units}, 'timezone': 'Europe/Berlin'}
+                    self.respond(forecast)
+                    item = mock.MagicMock()
+                    self.plugin._items = {'timezone': [item]}
+                    self.session.get.reset_mock()
+
+                    self.plugin._update()
+
+                    self.assertEqual(self.plugin._jsonData, forecast)
+                    item.assert_called_once_with('Europe/Berlin', 'piratewthr')
+                    self.session.get.assert_called_once_with(
+                        f'https://api.pirateweather.net/forecast/key/52.5,13.4?lang=de&units={configured_units}',
+                        timeout=(5, 30),
+                    )
+
     def test_sources_item_without_flags_is_set_empty(self):
         item = mock.MagicMock()
         self.plugin._items = {'flags/sources': [item]}

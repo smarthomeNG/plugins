@@ -57,6 +57,7 @@ Der Parameter ``units`` bestimmt die Einheiten der API-Antwort:
 * ``uk``: metrische Einheiten, Windgeschwindigkeit und Böen in mph sowie Sichtweite und Entfernungen in Meilen.
 * ``us``: imperiale Einheiten, z.B. Temperatur in °F und Niederschlagsintensität in Zoll pro Stunde.
 * ``auto``: Einheiten des Landes der angefragten Position; bei unbekanntem Land verwendet die API ``us``.
+  Das Plugin akzeptiert die von der API unter ``flags/units`` zurückgegebenen konkreten Einheiten.
 
 Für ``ca`` gelten insbesondere:
 

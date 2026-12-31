@@ -241,7 +241,7 @@ class PirateWeather(SmartPlugin):
             return
         self.logger.debug('get_forecast: json response=%s', json_obj)
         flags_units = (json_obj.get('flags') or {}).get('units')
-        if flags_units and self._units and flags_units.lower() != self._units.lower():
+        if flags_units and self._units and self._units.lower() != 'auto' and flags_units.lower() != self._units.lower():
             # Log data, if receiving data in other format than the requested units
             self.logger.notice(f'get_forecast: url sent={log_url}')
             self.logger.notice('get_forecast: Ignoring data in units %s; requested %s.', flags_units, self._units)
