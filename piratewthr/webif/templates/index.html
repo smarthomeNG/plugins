@@ -12,6 +12,17 @@
 
 {% block pluginstyles %}
 <style>
+  html {
+    scrollbar-gutter: stable;
+  }
+  #itemtable_wrapper {
+    overflow-x: auto;
+  }
+  #itemtable.dataTable {
+    table-layout: fixed;
+    width: 100%;
+    min-width: 1100px;
+  }
   .type {
     width: 50px;
   }
@@ -196,30 +207,36 @@
     function defineTables() {
 		try {
 			itemtable = $('#itemtable').DataTable( {
+                autoWidth: false,
+                // Column sizing must wait until the table wrapper exists.
+                createdRow: function (row) {
+                    $(row).hide().fadeIn('slow');
+                    $('td', row).addClass('py-1 truncate');
+                },
 				columnDefs: [
 					{
 						title: '{{ _('Item') }}',
-						targets: [1]
+						targets: [1], width: '26%', className: 'all'
 					},
 					{
 						title: '{{ _('Typ') }}',
-						targets: [2], "className": "type"
+						targets: [2], width: '6%', className: 'type all'
 					},
 					{
 						title: 'matchstring',
-						targets: [3]
+						targets: [3], width: '16%', className: 'all'
 					},
 					{
 						title: '{{ _('Wert') }}',
-						targets: [4], "className": "value dt-head-right"
+						targets: [4], width: '26%', className: 'value dt-head-right all'
 					},
 					{
 						title: '{{ _('Letztes Update') }}',
-						targets: [5], "className": "change_update"
+						targets: [5], width: '13%', className: 'change_update all'
 					},
 					{
 						title: '{{ _('Letzte Änderung') }}',
-						targets: [6], "className": "change_update"
+						targets: [6], width: '13%', className: 'change_update all'
 					}
 				].concat($.fn.dataTable.defaults.columnDefs),
 				pageLength: webif_pagelength,
