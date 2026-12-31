@@ -260,6 +260,18 @@ def _active_alert_infos(alert: ElementTree.Element) -> list[ElementTree.Element]
     return infos
 
 
+def _warning_period(info: ElementTree.Element) -> tuple[datetime, datetime | None]:
+    onset = info.findtext(f'{_CAP}onset') or info.findtext(f'{_CAP}effective')
+    expires = info.findtext(f'{_CAP}expires')
+    if not onset:
+        raise ValueError('DWD warning has no start time')
+    starts_at = datetime.fromisoformat(onset)
+    ends_at = datetime.fromisoformat(expires) if expires else None
+    if starts_at.tzinfo is None or (ends_at is not None and ends_at.tzinfo is None):
+        raise ValueError('DWD warning time has no timezone')
+    return starts_at, ends_at
+
+
 class DWDWarnings(SmartPlugin):
     """Provide DWD warnings for this instance's configured location."""
 
@@ -428,7 +440,10 @@ class DWDWarnings(SmartPlugin):
             item(details, self.get_fullname())
             return
         warning = (upcoming if config['upcoming'] else warnings).get(config['category'])
-        value = warning[config['field']] if warning else (0 if config['field'] == 'level' else '')
+        if warning:
+            value = warning[config['field']]
+        else:
+            value = 0 if config['field'] == 'level' else ''
         item(value, self.get_fullname())
 
     def get_warnings(self) -> dict[str, _Warning]:
@@ -531,14 +546,7 @@ class DWDWarnings(SmartPlugin):
     def _warning_detail(
         self, alert, info, latitude: float, longitude: float, now: datetime, cells: _WarningCells
     ) -> dict | None:
-        onset = info.findtext(f'{_CAP}onset') or info.findtext(f'{_CAP}effective')
-        expires = info.findtext(f'{_CAP}expires')
-        if not onset:
-            raise ValueError('DWD warning has no start time')
-        starts_at = datetime.fromisoformat(onset)
-        ends_at = datetime.fromisoformat(expires) if expires else None
-        if starts_at.tzinfo is None or (ends_at is not None and ends_at.tzinfo is None):
-            raise ValueError('DWD warning time has no timezone')
+        starts_at, ends_at = _warning_period(info)
         if ends_at is not None and ends_at <= now:
             return None
         areas = info.findall(f'{_CAP}area')
@@ -609,26 +617,8 @@ class DWDWarnings(SmartPlugin):
             data = self._data.forecast(*coordinates) if product == 'forecast' else self._data.observations(*coordinates)
             forecast_index = None
             if product == 'forecast' and any('forecast' in self.get_item_config(item) for item in items):
-                shtime = self.shtime
-                if shtime is None:
-                    raise ValueError('SmartHomeNG time service is not initialized')
-                now = shtime.now()
-                steps = [datetime.fromisoformat(step) for step in data['times']]
-                if now.utcoffset() is None or any(step.utcoffset() is None for step in steps):
-                    raise ValueError('Forecast time or SmartHomeNG time has no timezone')
-                forecast_index = min(
-                    (index for index, step in enumerate(steps) if step >= now), key=steps.__getitem__, default=None
-                )
-        except (
-            ValueError,
-            TypeError,
-            KeyError,
-            OSError,
-            zipfile.BadZipFile,
-            ElementTree.ParseError,
-            UnicodeError,
-            csv.Error,
-        ):
+                forecast_index = self._forecast_index(data)
+        except (ValueError, TypeError, KeyError, OSError, zipfile.BadZipFile, ElementTree.ParseError, csv.Error):
             self.logger.exception('Could not retrieve DWD %s; existing item values will not be cleared', product)
             return
         if not self.alive:
@@ -637,49 +627,60 @@ class DWDWarnings(SmartPlugin):
             self._latest_forecast = data
         else:
             self._latest_observations = data
+        self._write_data_items(items, data, forecast_index)
+
+    def _forecast_index(self, data: dict) -> int | None:
+        shtime = self.shtime
+        if shtime is None:
+            raise ValueError('SmartHomeNG time service is not initialized')
+        now = shtime.now()
+        steps = [datetime.fromisoformat(step) for step in data['times']]
+        if now.utcoffset() is None or any(step.utcoffset() is None for step in steps):
+            raise ValueError('Forecast time or SmartHomeNG time has no timezone')
+        return min((index for index, step in enumerate(steps) if step >= now), key=steps.__getitem__, default=None)
+
+    def _write_data_items(self, items: list[Item], data: dict, forecast_index: int | None) -> None:
         for item in items:
             if not self.alive:
                 return
             config = self.get_item_config(item)
             if 'forecast' in config:
-                field = config['field']
-                if field == 'valid_at':
-                    value = data['times'][forecast_index] if forecast_index is not None else ''
-                else:
-                    element = data['elements'].get(config['forecast'])
-                    measurement = (
-                        element['values'][forecast_index]
-                        if element is not None and forecast_index is not None
-                        else None
-                    )
-                    if field == 'available':
-                        value = measurement is not None
-                    elif field == 'value':
-                        value = measurement if measurement is not None else 0
-                    elif field == 'text':
-                        value = self._weather_description(measurement, WEATHER_CODES, 0, self._warning_language or 'de')
-                    else:
-                        value = (element['unit'] or '') if element is not None else ''
-                item(value, self.get_fullname())
-                continue
-            if 'observation' not in config:
-                item(data, self.get_fullname())
-                continue
-            measurement = data['latest_values'].get(_OBSERVATION_FIELDS[config['observation']])
-            field = config['field']
-            if field == 'available':
-                value = measurement is not None and measurement['value'] is not None
-            elif field == 'value':
-                value = measurement['value'] if measurement is not None and measurement['value'] is not None else 0
-                if config['observation'] == 'present_weather' and value == int(value):
-                    value = int(value)
-            elif field == 'text':
-                value = self._weather_description(
-                    measurement['value'] if measurement else None, PRESENT_WEATHER_CODES, 1, self._warning_language
-                )
+                value = self._forecast_item_value(config, data, forecast_index)
+            elif 'observation' in config:
+                value = self._observation_item_value(config, data)
             else:
-                value = (measurement[field] or '') if measurement is not None else ''
+                value = data
             item(value, self.get_fullname())
+
+    def _forecast_item_value(self, config: dict, data: dict, forecast_index: int | None) -> str | float | bool:
+        field = config['field']
+        if field == 'valid_at':
+            return data['times'][forecast_index] if forecast_index is not None else ''
+        element = data['elements'].get(config['forecast'])
+        measurement = element['values'][forecast_index] if element is not None and forecast_index is not None else None
+        if field == 'available':
+            return measurement is not None
+        if field == 'value':
+            return measurement if measurement is not None else 0
+        if field == 'text':
+            return self._weather_description(measurement, WEATHER_CODES, 0, self._warning_language or 'de')
+        return (element['unit'] or '') if element is not None else ''
+
+    def _observation_item_value(self, config: dict, data: dict) -> str | float | bool:
+        measurement = data['latest_values'].get(_OBSERVATION_FIELDS[config['observation']])
+        field = config['field']
+        if field == 'available':
+            return measurement is not None and measurement['value'] is not None
+        if field == 'value':
+            value = measurement['value'] if measurement is not None and measurement['value'] is not None else 0
+            if config['observation'] == 'present_weather' and value == int(value):
+                value = int(value)
+            return value
+        if field == 'text':
+            return self._weather_description(
+                measurement['value'] if measurement else None, PRESENT_WEATHER_CODES, 1, self._warning_language
+            )
+        return (measurement[field] or '') if measurement is not None else ''
 
     def _add_warning(
         self,
@@ -691,14 +692,7 @@ class DWDWarnings(SmartPlugin):
         upcoming: dict[str, _Warning],
         cells: _WarningCells,
     ) -> bool:
-        onset = info.findtext(f'{_CAP}onset') or info.findtext(f'{_CAP}effective')
-        expires = info.findtext(f'{_CAP}expires')
-        if not onset:
-            raise ValueError('DWD warning has no start time')
-        starts_at = datetime.fromisoformat(onset)
-        ends_at = datetime.fromisoformat(expires) if expires else None
-        if starts_at.tzinfo is None or (ends_at is not None and ends_at.tzinfo is None):
-            raise ValueError('DWD warning time has no timezone')
+        starts_at, ends_at = _warning_period(info)
         if ends_at is not None and ends_at <= now:
             return False
 
@@ -712,6 +706,10 @@ class DWDWarnings(SmartPlugin):
         if not any(_area_contains(area, latitude, longitude, cells) for area in areas):
             return unmatchable
 
+        self._add_warning_groups(info, selected)
+        return unmatchable
+
+    def _add_warning_groups(self, info: ElementTree.Element, selected: dict[str, _Warning]) -> None:
         severity = info.findtext(f'{_CAP}severity')
         if severity not in _LEVELS:
             raise ValueError(f'Unsupported DWD warning severity: {severity}')
@@ -735,4 +733,3 @@ class DWDWarnings(SmartPlugin):
             level = _LEVELS[severity]
             if category not in selected or level > selected[category]['level']:
                 selected[category] = {'level': level, 'text': text}
-        return unmatchable

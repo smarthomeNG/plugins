@@ -15,6 +15,7 @@ from ..weather_codes import PRESENT_WEATHER_CODES, WEATHER_LANGUAGES
 _JSON_TIMESTAMP = re.compile(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})\Z')
 _AIR_PRESSURE_GROUP = 'Luftdruck'
 _CLOUD_COVER_GROUP = 'Bewölkung'
+_DATASETS_GROUP = 'Datensätze'
 _SNOW_GROUP = 'Schnee'
 _TEMPERATURE_GROUP = 'Temperatur'
 _VISIBILITY_GROUP = 'Sichtweite'
@@ -131,7 +132,12 @@ class WebInterface(SmartPluginWebIf):
         if local_zone is None:
             raise ValueError('SmartHomeNG timezone is not configured')
         timestamp = timestamp.astimezone(local_zone)
-        precision = 'microseconds' if timestamp.microsecond else 'seconds' if timestamp.second else 'minutes'
+        if timestamp.microsecond:
+            precision = 'microseconds'
+        elif timestamp.second:
+            precision = 'seconds'
+        else:
+            precision = 'minutes'
         time_part = timestamp.time().isoformat(timespec=precision)
         offset = timestamp.isoformat(timespec=precision)[11 + len(time_part) :]
         zone_name = timestamp.tzname()
@@ -183,19 +189,19 @@ class WebInterface(SmartPluginWebIf):
             if 'category' in config:
                 group, category = 'warnings', config['category']
             elif data == 'warning_details':
-                group, category = 'warnings', 'Datensätze'
+                group, category = 'warnings', _DATASETS_GROUP
             elif 'observation' in config:
                 group = 'observations'
                 category = _OBSERVATION_GROUPS.get(config['observation'], 'Sonstige')
             elif data == 'observations':
-                group, category = 'observations', 'Datensätze'
+                group, category = 'observations', _DATASETS_GROUP
             elif 'forecast' in config:
                 group = 'forecast'
                 category = _FORECAST_GROUPS.get(
-                    config['forecast'], 'Datensätze' if not config['forecast'] else 'Sonstige'
+                    config['forecast'], _DATASETS_GROUP if not config['forecast'] else 'Sonstige'
                 )
             elif data == 'forecast':
-                group, category = 'forecast', 'Datensätze'
+                group, category = 'forecast', _DATASETS_GROUP
             elif data.startswith('image_'):
                 group, category = 'images', 'Bildlinks'
             else:
