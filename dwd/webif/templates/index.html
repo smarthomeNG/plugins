@@ -34,7 +34,7 @@
             <tbody>
             {% for label, product in (('Vorhersagestation', forecast), ('Beobachtungsstation', observations)) %}
                 <tr>
-                    <td><strong>{{ _(label) }}</strong></td>
+                    <th scope="row"><strong>{{ _(label) }}</strong></th>
                     <td>
                     {% if product %}
                         {{ product.station.name }} ({{ product.station.id }})

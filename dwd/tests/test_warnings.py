@@ -210,6 +210,26 @@ class TestDwdWarnings(unittest.TestCase):
             self.plugin.get_warnings()
         self.assertIsNone(self.plugin._boundary_cache)
 
+    def test_invalid_second_boundary_layer_preserves_stale_cache(self):
+        ring = [[12, 51], [14, 51], [14, 53], [12, 51]]
+        invalid_coordinate = [[True, 51], *ring[1:]]
+        for feature, message in (
+            (boundary_feature(456, [[invalid_coordinate]]), 'Invalid DWD warning boundary coordinate'),
+            (boundary_feature(456, [[ring[:-1] + [[13, 51]]]]), 'Unclosed DWD warning boundary ring'),
+            (boundary_feature(123, [[ring]]), 'Invalid DWD warning cell identifier or multipolygon'),
+        ):
+            with self.subTest(message=message):
+                first, second = mock.Mock(), mock.Mock()
+                first.json.return_value = {'type': 'FeatureCollection', 'features': [boundary_feature(123, [[ring]])]}
+                second.json.return_value = {'type': 'FeatureCollection', 'features': [feature]}
+                self.get.side_effect = [first, second]
+                old_cache = (0.0, {'old': [[[(1.0, 2.0)]]]})
+                self.plugin._boundary_cache = old_cache
+                with mock.patch('plugins.dwd.time.monotonic', return_value=86400):
+                    with self.assertRaisesRegex(ValueError, message):
+                        self.plugin._warning_cells()
+                self.assertIs(self.plugin._boundary_cache, old_cache)
+
     def test_invalid_or_stale_response_raises_instead_of_clearing_warnings(self):
         self.respond(alert())
         self.response.headers = {'Last-Modified': format_datetime(datetime.now(timezone.utc) - timedelta(hours=2))}
@@ -555,8 +575,8 @@ class TestWebInterface(unittest.TestCase):
             with self.subTest(language=language), mock.patch.object(lib.translation, '_default_language', language):
                 page = self.webif.index()
                 header = page[page.index('id="webif-headtable"') : page.index('id="webif-allbuttons"')]
-                self.assertIn(forecast_label, header)
-                self.assertIn(observation_label, header)
+                self.assertIn(f'<th scope="row"><strong>{forecast_label}</strong></th>', header)
+                self.assertIn(f'<th scope="row"><strong>{observation_label}</strong></th>', header)
                 self.assertIn('&lt;Forecast&gt; (123)', header)
                 self.assertIn('Observation (456)', header)
                 self.assertIn('51.2, 12.4', header)

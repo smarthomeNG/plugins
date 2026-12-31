@@ -35,6 +35,7 @@ from xml.etree import ElementTree
 
 import requests
 
+from lib.item.item import Item
 from lib.model.smartplugin import SmartPlugin
 
 from .data import DwdData
@@ -183,6 +184,82 @@ def _area_contains(area: ElementTree.Element, latitude: float, longitude: float,
     return in_area and not any(_contains_point(polygon, latitude, longitude) for polygon in exclusions if polygon)
 
 
+def _boundary_coordinate(coordinate: object) -> tuple[float, float]:
+    if not isinstance(coordinate, list) or len(coordinate) != 2:
+        raise ValueError('Invalid DWD warning boundary coordinate')
+    lon, lat = coordinate
+    if (
+        isinstance(lat, bool)
+        or isinstance(lon, bool)
+        or not isinstance(lat, (int, float))
+        or not isinstance(lon, (int, float))
+        or not math.isfinite(lat)
+        or not math.isfinite(lon)
+        or not -90 <= lat <= 90
+        or not -180 <= lon <= 180
+    ):
+        raise ValueError('Invalid DWD warning boundary coordinate')
+    return float(lat), float(lon)
+
+
+def _boundary_ring(ring: object) -> _Ring:
+    if not isinstance(ring, list) or len(ring) < 4:
+        raise ValueError('Invalid DWD warning boundary ring')
+    points = [_boundary_coordinate(coordinate) for coordinate in ring]
+    if points[0] != points[-1]:
+        raise ValueError('Unclosed DWD warning boundary ring')
+    return points
+
+
+def _boundary_polygon(polygon: object) -> list[_Ring]:
+    if not isinstance(polygon, list) or not polygon:
+        raise ValueError('Empty DWD warning boundary polygon')
+    return [_boundary_ring(ring) for ring in polygon]
+
+
+def _add_boundary_feature(feature: object, cells: _WarningCells) -> None:
+    if not isinstance(feature, dict):
+        raise ValueError('Invalid DWD warning boundary feature')
+    properties, geometry = feature.get('properties'), feature.get('geometry')
+    if not isinstance(properties, dict) or not isinstance(geometry, dict):
+        raise ValueError('Invalid DWD warning boundary properties or geometry')
+    cell_id = properties.get('WARNCELLID')
+    polygons = geometry.get('coordinates')
+    if (
+        not isinstance(cell_id, int)
+        or isinstance(cell_id, bool)
+        or str(cell_id) in cells
+        or geometry.get('type') != 'MultiPolygon'
+        or not isinstance(polygons, list)
+        or not polygons
+    ):
+        raise ValueError('Invalid DWD warning cell identifier or multipolygon')
+    cells[str(cell_id)] = [_boundary_polygon(polygon) for polygon in polygons]
+
+
+def _add_boundary_collection(collection: object, layer: str, cells: _WarningCells) -> None:
+    if not isinstance(collection, dict) or collection.get('type') != 'FeatureCollection':
+        raise ValueError(f'Invalid DWD warning boundary collection: {layer}')
+    features = collection.get('features')
+    if not isinstance(features, list) or not features:
+        raise ValueError(f'Empty DWD warning boundary collection: {layer}')
+    for feature in features:
+        _add_boundary_feature(feature, cells)
+
+
+def _active_alert_infos(alert: ElementTree.Element) -> list[ElementTree.Element]:
+    if alert.tag != f'{_CAP}alert':
+        raise ValueError('Unexpected DWD alert document')
+    if alert.findtext(f'{_CAP}status') != 'Actual':
+        return []
+    if alert.findtext(f'{_CAP}msgType') not in ('Alert', 'Update'):
+        return []
+    infos = alert.findall(f'{_CAP}info')
+    if not infos:
+        raise ValueError('DWD alert has no info block')
+    return infos
+
+
 class DWDWarnings(SmartPlugin):
     """Provide DWD warnings for this instance's configured location."""
 
@@ -260,56 +337,64 @@ class DWDWarnings(SmartPlugin):
         :return: None, since the items are read-only.
         """
         if self.has_iattr(item.conf, 'dwd_data'):
-            value = self.get_iattr_value(item.conf, 'dwd_data')
-            if not isinstance(value, str) or (
-                value not in ('warning_details', 'forecast', 'observations') and value not in _IMAGE_URLS
-            ):
-                self.logger.warning('Invalid dwd_data attribute on %s: %r', item.property.path, value)
-                return None
-            self.add_item(item, config_data_dict={'data': value})
-            if self.alive and value in _IMAGE_URLS:
-                item(_IMAGE_URLS[value], self.get_fullname())
-            return None
-        if self.has_iattr(item.conf, 'dwd_observation'):
-            value = self.get_iattr_value(item.conf, 'dwd_observation')
-            if not isinstance(value, str) or value.count('.') != 1:
-                self.logger.warning('Invalid dwd_observation attribute on %s: %r', item.property.path, value)
-                return None
-            observation, field = value.split('.')
-            if observation not in _OBSERVATION_FIELDS or (
-                field not in ('value', 'available', 'observed_at', 'unit')
-                and (observation, field) != ('present_weather', 'text')
-            ):
-                self.logger.warning('Invalid dwd_observation attribute on %s: %r', item.property.path, value)
-                return None
-            self.add_item(item, config_data_dict={'observation': observation, 'field': field})
-            return None
-        if self.has_iattr(item.conf, 'dwd_forecast'):
-            value = self.get_iattr_value(item.conf, 'dwd_forecast')
-            if value == 'valid_at':
-                self.add_item(item, config_data_dict={'forecast': '', 'field': 'valid_at'})
-                return None
-            if not isinstance(value, str) or value.count('.') != 1:
-                self.logger.warning('Invalid dwd_forecast attribute on %s: %r', item.property.path, value)
-                return None
-            element, field = value.split('.')
-            if element not in _INSTANT_FORECASTS or (
-                field not in ('value', 'available', 'unit') and (element, field) != ('ww', 'text')
-            ):
-                self.logger.warning('Invalid dwd_forecast attribute on %s: %r', item.property.path, value)
-                return None
-            self.add_item(item, config_data_dict={'forecast': element, 'field': field})
-            return None
-        if not self.has_iattr(item.conf, 'dwd_warning'):
-            return None
+            self._parse_data_item(item)
+        elif self.has_iattr(item.conf, 'dwd_observation'):
+            self._parse_observation_item(item)
+        elif self.has_iattr(item.conf, 'dwd_forecast'):
+            self._parse_forecast_item(item)
+        elif self.has_iattr(item.conf, 'dwd_warning'):
+            self._parse_warning_item(item)
+
+    def _parse_data_item(self, item: Item) -> None:
+        value = self.get_iattr_value(item.conf, 'dwd_data')
+        if not isinstance(value, str) or (
+            value not in ('warning_details', 'forecast', 'observations') and value not in _IMAGE_URLS
+        ):
+            self.logger.warning('Invalid dwd_data attribute on %s: %r', item.property.path, value)
+            return
+        self.add_item(item, config_data_dict={'data': value})
+        if self.alive and value in _IMAGE_URLS:
+            item(_IMAGE_URLS[value], self.get_fullname())
+
+    def _parse_observation_item(self, item: Item) -> None:
+        value = self.get_iattr_value(item.conf, 'dwd_observation')
+        if not isinstance(value, str) or value.count('.') != 1:
+            self.logger.warning('Invalid dwd_observation attribute on %s: %r', item.property.path, value)
+            return
+        observation, field = value.split('.')
+        if observation not in _OBSERVATION_FIELDS or (
+            field not in ('value', 'available', 'observed_at', 'unit')
+            and (observation, field) != ('present_weather', 'text')
+        ):
+            self.logger.warning('Invalid dwd_observation attribute on %s: %r', item.property.path, value)
+            return
+        self.add_item(item, config_data_dict={'observation': observation, 'field': field})
+
+    def _parse_forecast_item(self, item: Item) -> None:
+        value = self.get_iattr_value(item.conf, 'dwd_forecast')
+        if value == 'valid_at':
+            self.add_item(item, config_data_dict={'forecast': '', 'field': 'valid_at'})
+            return
+        if not isinstance(value, str) or value.count('.') != 1:
+            self.logger.warning('Invalid dwd_forecast attribute on %s: %r', item.property.path, value)
+            return
+        element, field = value.split('.')
+        if element not in _INSTANT_FORECASTS or (
+            field not in ('value', 'available', 'unit') and (element, field) != ('ww', 'text')
+        ):
+            self.logger.warning('Invalid dwd_forecast attribute on %s: %r', item.property.path, value)
+            return
+        self.add_item(item, config_data_dict={'forecast': element, 'field': field})
+
+    def _parse_warning_item(self, item: Item) -> None:
         value = self.get_iattr_value(item.conf, 'dwd_warning')
         if not isinstance(value, str) or value.count('.') != 1:
             self.logger.warning('Invalid dwd_warning attribute on %s: %r', item.property.path, value)
-            return None
+            return
         category, field = value.split('.')
         if category not in _GROUPS.values() or field not in ('level', 'text', 'upcoming_level', 'upcoming_text'):
             self.logger.warning('Invalid dwd_warning attribute on %s: %r', item.property.path, value)
-            return None
+            return
         self.add_item(
             item,
             config_data_dict={
@@ -318,7 +403,6 @@ class DWDWarnings(SmartPlugin):
                 'upcoming': field.startswith('upcoming_'),
             },
         )
-        return None
 
     def _update_items(self) -> None:
         items = [
@@ -334,13 +418,18 @@ class DWDWarnings(SmartPlugin):
         for item in items:
             if not self.alive:
                 return
-            config = self.get_item_config(item)
-            if config.get('data') == 'warning_details':
-                item(details, self.get_fullname())
-                continue
-            warning = (upcoming if config['upcoming'] else warnings).get(config['category'])
-            value = warning[config['field']] if warning else (0 if config['field'] == 'level' else '')
-            item(value, self.get_fullname())
+            self._write_warning_item(item, warnings, details, upcoming)
+
+    def _write_warning_item(
+        self, item: Item, warnings: dict[str, _Warning], details: list[dict], upcoming: dict[str, _Warning]
+    ) -> None:
+        config = self.get_item_config(item)
+        if config.get('data') == 'warning_details':
+            item(details, self.get_fullname())
+            return
+        warning = (upcoming if config['upcoming'] else warnings).get(config['category'])
+        value = warning[config['field']] if warning else (0 if config['field'] == 'level' else '')
+        item(value, self.get_fullname())
 
     def get_warnings(self) -> dict[str, _Warning]:
         """Return active DWD warnings at the configured coordinates.
@@ -388,59 +477,7 @@ class DWDWarnings(SmartPlugin):
                     timeout=(5, 30),
                 )
                 response.raise_for_status()
-                collection = response.json()
-                if not isinstance(collection, dict) or collection.get('type') != 'FeatureCollection':
-                    raise ValueError(f'Invalid DWD warning boundary collection: {layer}')
-                features = collection.get('features')
-                if not isinstance(features, list) or not features:
-                    raise ValueError(f'Empty DWD warning boundary collection: {layer}')
-                for feature in features:
-                    if not isinstance(feature, dict):
-                        raise ValueError('Invalid DWD warning boundary feature')
-                    properties, geometry = feature.get('properties'), feature.get('geometry')
-                    if not isinstance(properties, dict) or not isinstance(geometry, dict):
-                        raise ValueError('Invalid DWD warning boundary properties or geometry')
-                    cell_id = properties.get('WARNCELLID')
-                    polygons = geometry.get('coordinates')
-                    if (
-                        not isinstance(cell_id, int)
-                        or isinstance(cell_id, bool)
-                        or str(cell_id) in cells
-                        or geometry.get('type') != 'MultiPolygon'
-                        or not isinstance(polygons, list)
-                        or not polygons
-                    ):
-                        raise ValueError('Invalid DWD warning cell identifier or multipolygon')
-                    rings_by_polygon: list[list[_Ring]] = []
-                    for polygon in polygons:
-                        if not isinstance(polygon, list) or not polygon:
-                            raise ValueError('Empty DWD warning boundary polygon')
-                        rings: list[_Ring] = []
-                        for ring in polygon:
-                            if not isinstance(ring, list) or len(ring) < 4:
-                                raise ValueError('Invalid DWD warning boundary ring')
-                            points = []
-                            for coordinate in ring:
-                                if not isinstance(coordinate, list) or len(coordinate) != 2:
-                                    raise ValueError('Invalid DWD warning boundary coordinate')
-                                lon, lat = coordinate
-                                if (
-                                    isinstance(lat, bool)
-                                    or isinstance(lon, bool)
-                                    or not isinstance(lat, (int, float))
-                                    or not isinstance(lon, (int, float))
-                                    or not math.isfinite(lat)
-                                    or not math.isfinite(lon)
-                                    or not -90 <= lat <= 90
-                                    or not -180 <= lon <= 180
-                                ):
-                                    raise ValueError('Invalid DWD warning boundary coordinate')
-                                points.append((float(lat), float(lon)))
-                            if points[0] != points[-1]:
-                                raise ValueError('Unclosed DWD warning boundary ring')
-                            rings.append(points)
-                        rings_by_polygon.append(rings)
-                    cells[str(cell_id)] = rings_by_polygon
+                _add_boundary_collection(response.json(), layer, cells)
             self._boundary_cache = (time.monotonic(), cells)
             return cells
 
@@ -457,46 +494,39 @@ class DWDWarnings(SmartPlugin):
             updated = parsedate_to_datetime(last_modified)
             if updated.tzinfo is None or now - updated > self._max_age or updated - now > timedelta(minutes=5):
                 raise ValueError('DWD warning archive is stale or has an invalid timestamp')
-
-            warnings: dict[str, _Warning] = {}
-            upcoming: dict[str, _Warning] = {}
-            details = []
-            unmatchable = 0
-            with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
-                files = archive.infolist()
-                if not files or any(not entry.filename.endswith('.xml') for entry in files):
-                    raise ValueError('DWD warning archive has no valid XML files')
-                for entry in files:
-                    alert = ElementTree.fromstring(archive.read(entry))
-                    if alert.tag != f'{_CAP}alert':
-                        raise ValueError('Unexpected DWD alert document')
-                    if alert.findtext(f'{_CAP}status') != 'Actual':
-                        continue
-                    if alert.findtext(f'{_CAP}msgType') not in ('Alert', 'Update'):
-                        continue
-                    infos = alert.findall(f'{_CAP}info')
-                    if not infos:
-                        raise ValueError('DWD alert has no info block')
-                    for info in infos:
-                        areas = info.findall(f'{_CAP}area')
-                        has_polygon = any(area.findall(f'{_CAP}polygon') for area in areas)
-                        cells = (
-                            self._warning_cells() if not has_polygon and any(_cell_ids(area) for area in areas) else {}
-                        )
-                        unmatchable += self._add_warning(info, latitude, longitude, now, warnings, upcoming, cells)
-                        detail = self._warning_detail(alert, info, latitude, longitude, now, cells)
-                        if detail is not None:
-                            details.append(detail)
-            if unmatchable:
-                self.logger.warning(
-                    '%d DWD warning(s) have areas without a polygon or a known warning-cell boundary; '
-                    'they may not be matched to the configured location',
-                    unmatchable,
-                )
-            return warnings, details, upcoming
+            return self._parse_warning_archive(response.content, latitude, longitude, now)
         except (requests.RequestException, ValueError, TypeError, zipfile.BadZipFile, ElementTree.ParseError):
             self.logger.exception('Could not retrieve DWD warnings; existing item values will not be cleared')
             raise
+
+    def _parse_warning_archive(
+        self, content: bytes, latitude: float, longitude: float, now: datetime
+    ) -> tuple[dict[str, _Warning], list[dict], dict[str, _Warning]]:
+        warnings: dict[str, _Warning] = {}
+        upcoming: dict[str, _Warning] = {}
+        details = []
+        unmatchable = 0
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            files = archive.infolist()
+            if not files or any(not entry.filename.endswith('.xml') for entry in files):
+                raise ValueError('DWD warning archive has no valid XML files')
+            for entry in files:
+                alert = ElementTree.fromstring(archive.read(entry))
+                for info in _active_alert_infos(alert):
+                    areas = info.findall(f'{_CAP}area')
+                    has_polygon = any(area.findall(f'{_CAP}polygon') for area in areas)
+                    cells = self._warning_cells() if not has_polygon and any(_cell_ids(area) for area in areas) else {}
+                    unmatchable += self._add_warning(info, latitude, longitude, now, warnings, upcoming, cells)
+                    detail = self._warning_detail(alert, info, latitude, longitude, now, cells)
+                    if detail is not None:
+                        details.append(detail)
+        if unmatchable:
+            self.logger.warning(
+                '%d DWD warning(s) have areas without a polygon or a known warning-cell boundary; '
+                'they may not be matched to the configured location',
+                unmatchable,
+            )
+        return warnings, details, upcoming
 
     def _warning_detail(
         self, alert, info, latitude: float, longitude: float, now: datetime, cells: _WarningCells
@@ -590,7 +620,6 @@ class DWDWarnings(SmartPlugin):
                     (index for index, step in enumerate(steps) if step >= now), key=steps.__getitem__, default=None
                 )
         except (
-            requests.RequestException,
             ValueError,
             TypeError,
             KeyError,
