@@ -30,6 +30,23 @@ Konfiguration
 
 Die Informationen zur Konfiguration des Plugins sind unter :doc:`/plugins_doc/config/piratewthr` beschrieben.
 
+Jeder Abruf verwendet eine neue HTTP-Session, die anschließend auch im Fehlerfall geschlossen wird.
+Verbindungen werden nicht über Updatezyklen hinweg wiederverwendet.
+Für HTTP-Anfragen gelten ein Verbindungs-Timeout von 5 Sekunden und ein Lese-Timeout von 30 Sekunden.
+Der Lese-Timeout begrenzt die Wartezeit ohne empfangene Daten, nicht die Gesamtdauer der Anfrage.
+Bei einem Timeout bleiben die bisherigen Wetterwerte erhalten; der nächste reguläre Updatezyklus versucht
+den Abruf erneut. Die Warnmeldung enthält die angefragte URL mit maskiertem API-Schlüssel.
+Zum manuellen Testen muss ``<redacted>`` in dieser URL durch den eigenen API-Schlüssel ersetzt werden.
+
+HTTP-Fehler und fehlerhafte Datenstrukturen werden protokolliert und ohne Änderung der bisherigen
+Wetterwerte verworfen. Bei HTTP 401/403 sind API-Schlüssel und Zugriffsrechte zu prüfen;
+HTTP 429 bedeutet, dass das API-Limit erreicht wurde. Es erfolgt kein sofortiger Wiederholungsversuch.
+Stündliche Vorhersagen können auch ohne Tagesvorhersage verarbeitet werden.
+Fehlende oder ungültige Messwerte werden bei Mittelwerten mit einer Warnung ausgelassen;
+ohne gültige Messwerte wird kein Mittelwert geschrieben.
+Im INFO-Log stehen HTTP-Status und Abrufdauer, die vollständige JSON-Antwort nur im DEBUG-Log.
+Beim Stoppen des Plugins wird dessen Scheduler-Eintrag entfernt.
+
 
 Item Konfiguration
 ------------------

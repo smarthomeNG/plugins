@@ -24,9 +24,11 @@
 #########################################################################
 
 import logging
+import math
 import requests
 import datetime
 import json
+import time
 from collections import OrderedDict
 from lib.module import Modules
 from lib.model.smartplugin import SmartPlugin
@@ -35,7 +37,7 @@ from .webif import WebInterface
 
 
 class PirateWeather(SmartPlugin):
-    PLUGIN_VERSION = '1.2.7'
+    PLUGIN_VERSION = '1.2.8'
 
     # https://api.pirateweather.net/forecast/[apikey]/[latitude],[longitude]
     _base_url = 'https://api.pirateweather.net/forecast/'
@@ -95,7 +97,6 @@ class PirateWeather(SmartPlugin):
         self._lang = self.get_parameter_value('lang')
         self._units = self.get_parameter_value('units')
         self._jsonData = {}
-        self._session = requests.Session()
         self._cycle = int(self.get_parameter_value('cycle'))
         self._items = {}  # Items that are handled by this plugin
 
@@ -107,6 +108,7 @@ class PirateWeather(SmartPlugin):
 
     def stop(self):
         self.alive = False
+        self.scheduler_remove(__name__)
 
     def _update_loop(self):
         """
@@ -131,7 +133,7 @@ class PirateWeather(SmartPlugin):
             wrk = forecast
             sp = s.split('/')
             if s == 'flags/sources':
-                sources = wrk.get('flags', {}).get('sources', [])
+                sources = (wrk.get('flags') or {}).get('sources', [])
                 wrk = ', '.join(sources) if isinstance(sources, list) else ''
             elif s == 'alerts' or s == 'alerts_string':
                 if 'alerts' in wrk:
@@ -200,29 +202,49 @@ class PirateWeather(SmartPlugin):
         Requests the forecast information at pirateweather.net
         """
         url_to_send = self._build_url()
-        self.logger.info(f'get_forecast: url={url_to_send}')
+        log_url = url_to_send.replace(f'/{self._key}/', '/<redacted>/', 1)
         json_obj = None
+        started = time.monotonic()
         try:
-            response = self._session.get(url_to_send)
-        except Exception as e:
-            self.logger.warning(f'get_forecast: Exception when sending GET request: {e}')
+            with requests.Session() as session:
+                response = session.get(url_to_send, timeout=(5, 30))
+        except requests.exceptions.Timeout:
+            self.logger.warning(
+                'get_forecast: GET request timed out for %s (connect timeout: 5 s, read timeout: 30 s)', log_url
+            )
             return
-        if response.status_code >= 500:
+        except requests.exceptions.RequestException as e:
+            error = str(e).replace(self._key, '<redacted>')
+            self.logger.warning('get_forecast: Exception when sending GET request to %s: %s', log_url, error)
+            return
+        self.logger.info('get_forecast: HTTP %s in %.2f s', response.status_code, time.monotonic() - started)
+        if response.status_code in (401, 403):
+            self.logger.warning('get_forecast: HTTP %s - Check API key and access permissions.', response.status_code)
+            return
+        if response.status_code == 429:
+            self.logger.warning('get_forecast: HTTP 429 - API rate limit reached; skipping this update.')
+            return
+        if response.status_code >= 400:
             self.logger.warning(
                 f'api.pirateweather.net: {self.get_http_response(response.status_code)} - Ignoring response.'
             )
             return
         try:
             json_obj = response.json()
-        except Exception as e:
-            self.logger.warning(f"get_forecast: Response '{response}' is no valid json format: {e}")
+        except ValueError:
+            self.logger.warning('get_forecast: Response is not valid JSON; ignoring update.')
             return
-        self.logger.info(f'get_forecast: json response={json_obj}')
-        flags_units = json_obj.get('flags', {}).get('units')
+        try:
+            self._validate_forecast(json_obj)
+        except ValueError as error:
+            self.logger.warning('get_forecast: Invalid forecast: %s; ignoring update.', error)
+            return
+        self.logger.debug('get_forecast: json response=%s', json_obj)
+        flags_units = (json_obj.get('flags') or {}).get('units')
         if flags_units and self._units and flags_units.lower() != self._units.lower():
             # Log data, if receiving data in other format than the requested units
-            self.logger.notice(f'get_forecast: url sent={url_to_send}')
-            self.logger.notice(f'get_forecast: Ignoring data in other units than requested: {json_obj}')
+            self.logger.notice(f'get_forecast: url sent={log_url}')
+            self.logger.notice('get_forecast: Ignoring data in units %s; requested %s.', flags_units, self._units)
             return
 
         # if json_obj['currently']['temperature'] > 45:
@@ -277,6 +299,8 @@ class PirateWeather(SmartPlugin):
             json_obj['daily'].pop('data')
 
         if json_obj.get('hourly', False):
+            if not json_obj.get('daily'):
+                json_obj['daily'] = {}
             # add icon_visu, date and day to each hour. Add the hours to the corresponding day as well as map to hour0, hour1, etc.
             for number, hour in enumerate(json_obj['hourly'].get('data')):
                 date_entry = datetime.datetime.fromtimestamp(hour['time']).strftime('%d.%m.%Y')
@@ -315,23 +339,67 @@ class PirateWeather(SmartPlugin):
             json_keys = list(json_obj['daily'].keys())
             for entry in json_keys:
                 if isinstance(entry, datetime.date):
-                    try:
-                        precip_probability = json_obj['daily'][entry]['precipProbability_mean']
-                        json_obj['daily'][entry]['precipProbability_mean'] = round(
-                            sum(precip_probability) / len(precip_probability), 2
-                        )
-                        precip_intensity = json_obj['daily'][entry]['precipIntensity_mean']
-                        json_obj['daily'][entry]['precipIntensity_mean'] = round(
-                            sum(precip_intensity) / len(precip_intensity), 2
-                        )
-                        temperature = json_obj['daily'][entry]['temperature_mean']
-                        json_obj['daily'][entry]['temperature_mean'] = round(sum(temperature) / len(temperature), 2)
-                    except Exception:
-                        pass
+                    day = json_obj['daily'][entry]
+                    for field in ('precipProbability_mean', 'precipIntensity_mean', 'temperature_mean'):
+                        measurements = day.pop(field, [])
+                        values = [
+                            value
+                            for value in measurements
+                            if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+                        ]
+                        if len(values) != len(measurements):
+                            self.logger.warning(
+                                'get_forecast: Ignoring %d missing or invalid measurements for %s on %s.',
+                                len(measurements) - len(values),
+                                field,
+                                entry,
+                            )
+                        if values:
+                            day[field] = round(sum(values) / len(values), 2)
                     json_obj['daily']['day{}'.format(i)] = json_obj['daily'].pop(entry)
                     i += 1
 
         return json_obj
+
+    def _validate_forecast(self, forecast: object) -> None:
+        if not isinstance(forecast, dict):
+            raise ValueError('response must be an object')
+        flags = forecast.get('flags')
+        if flags is not None:
+            if not isinstance(flags, dict):
+                raise ValueError('flags must be an object')
+            if flags.get('units') is not None and not isinstance(flags['units'], str):
+                raise ValueError('flags/units must be a string')
+        for name in ('currently', 'daily', 'hourly'):
+            section = forecast.get(name)
+            if section is None:
+                continue
+            if not isinstance(section, dict):
+                raise ValueError(f'{name} must be an object')
+            if not section:
+                continue
+            if not isinstance(section.get('icon'), str):
+                raise ValueError(f'{name}/icon must be a string')
+            if name == 'currently':
+                entries = [section]
+            else:
+                entries = section.get('data')
+                if not isinstance(entries, list):
+                    raise ValueError(f'{name}/data must be a list')
+            for entry in entries:
+                if not isinstance(entry, dict) or not isinstance(entry.get('icon'), str):
+                    raise ValueError(f'{name} entries must be objects with an icon')
+                timestamp = entry.get('time')
+                if (
+                    not isinstance(timestamp, (int, float))
+                    or isinstance(timestamp, bool)
+                    or not math.isfinite(timestamp)
+                ):
+                    raise ValueError(f'{name} entries must have a finite numeric time')
+                try:
+                    datetime.datetime.fromtimestamp(timestamp)
+                except (ValueError, OverflowError, OSError) as error:
+                    raise ValueError(f'{name} entries have an out-of-range time') from error
 
     def map_icon(self, icon):
         """
