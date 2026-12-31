@@ -30,6 +30,49 @@ Konfiguration
 
 Die Informationen zur Konfiguration des Plugins sind unter :doc:`/plugins_doc/config/piratewthr` beschrieben.
 
+Jeder Abruf verwendet eine neue HTTP-Session, die anschließend auch im Fehlerfall geschlossen wird.
+Verbindungen werden nicht über Updatezyklen hinweg wiederverwendet.
+Für HTTP-Anfragen gelten ein Verbindungs-Timeout von 5 Sekunden und ein Lese-Timeout von 30 Sekunden.
+Der Lese-Timeout begrenzt die Wartezeit ohne empfangene Daten, nicht die Gesamtdauer der Anfrage.
+Bei einem Timeout bleiben die bisherigen Wetterwerte erhalten; der nächste reguläre Updatezyklus versucht
+den Abruf erneut. Die Warnmeldung enthält die angefragte URL mit maskiertem API-Schlüssel.
+Zum manuellen Testen muss ``<redacted>`` in dieser URL durch den eigenen API-Schlüssel ersetzt werden.
+
+HTTP-Fehler und fehlerhafte Datenstrukturen werden protokolliert und ohne Änderung der bisherigen
+Wetterwerte verworfen. Bei HTTP 401/403 sind API-Schlüssel und Zugriffsrechte zu prüfen;
+HTTP 429 bedeutet, dass das API-Limit erreicht wurde. Es erfolgt kein sofortiger Wiederholungsversuch.
+Stündliche Vorhersagen können auch ohne Tagesvorhersage verarbeitet werden.
+Fehlende oder ungültige Messwerte werden bei Mittelwerten mit einer Warnung ausgelassen;
+ohne gültige Messwerte wird kein Mittelwert geschrieben.
+Im INFO-Log stehen HTTP-Status und Abrufdauer, die vollständige JSON-Antwort nur im DEBUG-Log.
+Beim Stoppen des Plugins wird dessen Scheduler-Eintrag entfernt.
+
+Einheiten
+---------
+
+Der Parameter ``units`` bestimmt die Einheiten der API-Antwort:
+
+* ``ca`` (Standard): metrische Einheiten, Windgeschwindigkeit und Böen in km/h.
+* ``si``: metrische Einheiten, Windgeschwindigkeit und Böen in m/s.
+* ``uk``: metrische Einheiten, Windgeschwindigkeit und Böen in mph sowie Sichtweite und Entfernungen in Meilen.
+* ``us``: imperiale Einheiten, z.B. Temperatur in °F und Niederschlagsintensität in Zoll pro Stunde.
+* ``auto``: Einheiten des Landes der angefragten Position; bei unbekanntem Land verwendet die API ``us``.
+  Das Plugin akzeptiert die von der API unter ``flags/units`` zurückgegebenen konkreten Einheiten.
+
+Für ``ca`` gelten insbesondere:
+
+* Temperatur und Taupunkt: °C.
+* Windgeschwindigkeit und Böen: km/h.
+* Luftdruck: hPa.
+* Niederschlagsintensität: mm/h.
+* Niederschlags- und Schneeakkumulation: cm.
+* Sichtweite und Entfernung zum nächsten Sturm: km.
+* Höhe: m.
+
+``ca`` bezeichnet das kanadische Einheitenprofil, nicht den Standort oder die Sprache.
+Die vollständige Zuordnung ist in der `Pirate Weather API-Dokumentation
+<https://docs.pirateweather.net/en/latest/API/#units>`_ beschrieben.
+
 
 Item Konfiguration
 ------------------
@@ -127,8 +170,20 @@ Beispiele
 Folgende Informationen können im Webinterface angezeigt werden:
 
 Oben rechts werden allgemeine Parameter zum Plugin angezeigt.
+Der API-Schlüssel ist standardmäßig maskiert. Über das Augen-Symbol lässt er sich anzeigen
+und anschließend wieder verbergen. Das Kopier-Symbol kopiert den vollständigen Schlüssel
+auch im maskierten Zustand in die Zwischenablage. Neben der URL kopiert ein weiteres
+Kopier-Symbol die vollständige Abruf-URL einschließlich des API-Schlüssels.
+Ein Häkchen zeigt Erfolg, ein Warnsymbol einen Fehler an. Die Rückmeldung bleibt bestehen,
+bis an einer anderen Stelle der Seite geklickt wird; dann erscheint wieder das Kopier-Symbol.
+Die Meldung erscheint als Tooltip am Kopier-Symbol und wird für Screenreader bereitgestellt,
+ohne die Höhe des Kopfbereichs zu verändern.
+Die Anzeige übernimmt den Hintergrund der Tabelle.
+Die Maskierung ist keine Zugriffskontrolle:
+Der Schlüssel ist weiterhin im HTML und in der verlinkten Abruf-URL enthalten.
 
 Im ersten Tab werden die Items angezeigt, die das piratewthr Plugin nutzen:
+Listen und Dictionaries werden als eingerücktes JSON dargestellt, auch bei automatischen Aktualisierungen.
 
 .. image:: assets/webif_tab1.jpg
    :class: screenshot

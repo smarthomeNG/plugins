@@ -12,6 +12,17 @@
 
 {% block pluginstyles %}
 <style>
+  html {
+    scrollbar-gutter: stable;
+  }
+  #itemtable_wrapper {
+    overflow-x: auto;
+  }
+  #itemtable.dataTable {
+    table-layout: fixed;
+    width: 100%;
+    min-width: 1100px;
+  }
   .type {
     width: 50px;
   }
@@ -33,7 +44,18 @@
   }
   .value {
       text-align:right;
-	  width: 120px;
+  }
+  #itemtable .dtr-details {
+    width: 100%;
+  }
+  #itemtable .dtr-data {
+    display: block;
+  }
+  .item-value-json {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    text-align: left;
+    margin: 0;
   }
   .change_update {
     width: 150px;
@@ -47,6 +69,21 @@
   .keys {
     min-width: 240px;
   }
+  .api-key {
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    color: inherit;
+    font: inherit;
+    padding: 0;
+    width: 32ch;
+    min-width: 0;
+  }
+  .api-key-controls, .url-controls {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
 </style>
 {% endblock pluginstyles %}
 
@@ -55,33 +92,151 @@
 -->
 {% block pluginscripts %}
 <script>
+    function formatItemValue(value) {
+        if (value !== null && typeof value === 'object') {
+            const pre = document.createElement('pre');
+            pre.className = 'item-value-json';
+            pre.textContent = JSON.stringify(value, null, 2);
+            return pre.outerHTML;
+        }
+        const span = document.createElement('span');
+        span.textContent = value === null ? '' : String(value);
+        return span.innerHTML;
+    }
+
+    function toggleApiKey() {
+        const input = document.getElementById('pirateweather-api-key');
+        const button = document.getElementById('pirateweather-toggle-api-key');
+        const icon = button.querySelector('i');
+        const reveal = input.type === 'password';
+        const label = reveal ? {{ _('API-Schlüssel verbergen') | tojson }} : {{ _('API-Schlüssel anzeigen') | tojson }};
+        input.type = reveal ? 'text' : 'password';
+        button.setAttribute('aria-pressed', String(reveal));
+        button.setAttribute('aria-label', label);
+        button.title = label;
+        icon.classList.toggle('fa-eye', !reveal);
+        icon.classList.toggle('fa-eye-slash', reveal);
+    }
+
+    const copyFeedbackRequests = new WeakMap();
+
+    function resetCopyFeedback(button) {
+        copyFeedbackRequests.delete(button);
+        const status = document.getElementById(button.getAttribute('aria-describedby'));
+        const icon = button.querySelector('i');
+        status.textContent = '';
+        button.title = button.getAttribute('aria-label');
+        icon.classList.remove('fa-check', 'fa-exclamation-triangle');
+        icon.classList.add('fa-copy');
+    }
+
+    document.addEventListener('click', function (event) {
+        document.querySelectorAll('.pirateweather-copy-button').forEach(function (button) {
+            if (!button.contains(event.target)) {
+                resetCopyFeedback(button);
+            }
+        });
+    }, true);
+
+    async function copyValue(buttonId, value, successMessage, failureMessage) {
+        const button = document.getElementById(buttonId);
+        const status = document.getElementById(button.getAttribute('aria-describedby'));
+        const icon = button.querySelector('i');
+        resetCopyFeedback(button);
+        const request = {};
+        copyFeedbackRequests.set(button, request);
+        button.disabled = true;
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                await navigator.clipboard.writeText(value);
+            } else {
+                // Plain HTTP web interfaces do not expose the Clipboard API.
+                const temporary = document.createElement('textarea');
+                temporary.value = value;
+                temporary.style.position = 'fixed';
+                temporary.style.left = '-9999px';
+                document.body.appendChild(temporary);
+                try {
+                    temporary.select();
+                    if (!document.execCommand('copy')) {
+                        throw new Error('Clipboard copy was rejected');
+                    }
+                } finally {
+                    temporary.remove();
+                }
+            }
+            if (copyFeedbackRequests.get(button) === request) {
+                status.textContent = successMessage;
+                icon.classList.replace('fa-copy', 'fa-check');
+            }
+        } catch (error) {
+            console.error('Could not copy Pirate Weather value');
+            if (copyFeedbackRequests.get(button) === request) {
+                status.textContent = failureMessage;
+                icon.classList.replace('fa-copy', 'fa-exclamation-triangle');
+            }
+        } finally {
+            button.disabled = false;
+            if (copyFeedbackRequests.get(button) === request) {
+                button.title = status.textContent;
+                if (document.activeElement === document.body) {
+                    button.focus();
+                }
+            }
+        }
+    }
+
+    function copyApiKey() {
+        return copyValue(
+            'pirateweather-copy-api-key',
+            document.getElementById('pirateweather-api-key').value,
+            {{ _('API-Schlüssel kopiert') | tojson }},
+            {{ _('Kopieren fehlgeschlagen. Bitte API-Schlüssel manuell kopieren.') | tojson }}
+        );
+    }
+
+    function copyForecastUrl() {
+        return copyValue(
+            'pirateweather-copy-url',
+            document.getElementById('pirateweather-forecast-url').getAttribute('href'),
+            {{ _('URL kopiert') | tojson }},
+            {{ _('Kopieren fehlgeschlagen. Bitte URL manuell kopieren.') | tojson }}
+        );
+    }
+
     function defineTables() {
 		try {
 			itemtable = $('#itemtable').DataTable( {
+                autoWidth: false,
+                // Column sizing must wait until the table wrapper exists.
+                createdRow: function (row) {
+                    $(row).hide().fadeIn('slow');
+                    $('td', row).addClass('py-1 truncate');
+                },
 				columnDefs: [
 					{
 						title: '{{ _('Item') }}',
-						targets: [1]
+						targets: [1], width: '26%', className: 'all'
 					},
 					{
 						title: '{{ _('Typ') }}',
-						targets: [2], "className": "type"
+						targets: [2], width: '6%', className: 'type all'
 					},
 					{
 						title: 'matchstring',
-						targets: [3]
+						targets: [3], width: '16%', className: 'all'
 					},
 					{
 						title: '{{ _('Wert') }}',
-						targets: [4], "className": "value dt-head-right"
+						targets: [4], width: '26%', className: 'value dt-head-right all'
 					},
 					{
 						title: '{{ _('Letztes Update') }}',
-						targets: [5], "className": "change_update"
+						targets: [5], width: '13%', className: 'change_update all'
 					},
 					{
 						title: '{{ _('Letzte Änderung') }}',
-						targets: [6], "className": "change_update"
+						targets: [6], width: '13%', className: 'change_update all'
 					}
 				].concat($.fn.dataTable.defaults.columnDefs),
 				pageLength: webif_pagelength,
@@ -125,7 +280,7 @@
 			let items = objResponse['items'];
 			for (item in items) {
 				let item_path = items[item]['path'];
-				shngInsertText(item_path + '_value', items[item]['value'], 'itemtable', 10);
+				shngInsertText(item_path + '_value', formatItemValue(items[item]['value']), 'itemtable', 10, true);
 				shngInsertText(item_path + '_last_update', items[item]['last_update'], 'itemtable', 10);
 				shngInsertText(item_path + '_last_change', items[item]['last_change'], 'itemtable', 10);
 			}
@@ -162,7 +317,23 @@
             </td>
             <td class="py-1" style="font-weight:bold; width: 50px;">Key</td>
 			<td class="py-1" colspan="3">
-               {{ p._key }}
+                <div class="api-key-controls">
+                    <input id="pirateweather-api-key" class="api-key" type="password"
+                           value="{{ p._key | e }}" readonly autocomplete="off"
+                           aria-label="{{ _('API-Schlüssel') }}">
+                    <button id="pirateweather-toggle-api-key" class="btn btn-shng btn-sm" type="button"
+                            onclick="toggleApiKey()" aria-controls="pirateweather-api-key" aria-pressed="false"
+                            aria-label="{{ _('API-Schlüssel anzeigen') }}" title="{{ _('API-Schlüssel anzeigen') }}">
+                        <i class="fas fa-eye fa-fw" aria-hidden="true"></i>
+                    </button>
+                    <button id="pirateweather-copy-api-key" class="btn btn-shng btn-sm pirateweather-copy-button" type="button"
+                            aria-describedby="pirateweather-copy-status"
+                            onclick="copyApiKey()" aria-label="{{ _('API-Schlüssel kopieren') }}"
+                            title="{{ _('API-Schlüssel kopieren') }}">
+                        <i class="fas fa-copy fa-fw" aria-hidden="true"></i>
+                    </button>
+                </div>
+                <output id="pirateweather-copy-status" class="visually-hidden" aria-live="polite"></output>
             </td>
         </tr>
 		<tr>
@@ -172,7 +343,15 @@
             </td>
             <td class="py-1" style="font-weight:bold;">URL</td>
 			<td class="py-1" colspan="3">
-                <a  target="_blank" href="{{ p._build_url() }}">{{ p._base_url }}[apikey]/...</a>
+                <div class="url-controls">
+                    <a id="pirateweather-forecast-url" target="_blank" href="{{ p._build_url() | e }}">{{ p._base_url }}[apikey]/...</a>
+                    <button id="pirateweather-copy-url" class="btn btn-shng btn-sm pirateweather-copy-button" type="button"
+                            onclick="copyForecastUrl()" aria-describedby="pirateweather-url-copy-status"
+                            aria-label="{{ _('URL kopieren') }}" title="{{ _('URL kopieren') }}">
+                        <i class="fas fa-copy fa-fw" aria-hidden="true"></i>
+                    </button>
+                </div>
+                <output id="pirateweather-url-copy-status" class="visually-hidden" aria-live="polite"></output>
             </td>
         </tr>
     </tbody>
@@ -196,7 +375,7 @@
 				<td id="{{ item.property.path }}_path">{{ item.property.path }}</td>
 				<td id="{{ item.property.path }}_type">{{ item.property.type }}</td>
 				<td id="{{ item.property.path }}_matchstring">{{ p.get_item_mapping(item) }}</td>
-				<td id="{{ item.property.path }}_value">{{ item.property.value }}</td>
+				<td id="{{ item.property.path }}_value">{% if item.property.value is mapping or (item.property.value is sequence and item.property.value is not string) %}<pre class="item-value-json">{{ item.property.value | tojson(indent=2) }}</pre>{% else %}{{ item.property.value | e }}{% endif %}</td>
 				<td id="{{ item.property.path }}_last_update">{{ item.property.last_update.strftime('%d.%m.%Y %H:%M:%S') }}</td>
 				<td id="{{ item.property.path }}_last_change">{{ item.property.last_change.strftime('%d.%m.%Y %H:%M:%S') }}</td>
 			</tr>
@@ -204,7 +383,6 @@
 		</tbody>
 	</table>
 
-	</table>
 </div>
 
 {% endblock bodytab1 %}
