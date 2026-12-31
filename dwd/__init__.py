@@ -528,6 +528,9 @@ class DWD(SmartPlugin):
             for entry in files:
                 alert = ElementTree.fromstring(archive.read(entry))
                 for info in _active_alert_infos(alert):
+                    _, ends_at = _warning_period(info)
+                    if ends_at is not None and ends_at <= now:
+                        continue
                     areas = info.findall(f'{_CAP}area')
                     has_polygon = any(area.findall(f'{_CAP}polygon') for area in areas)
                     cells = self._warning_cells() if not has_polygon and any(_cell_ids(area) for area in areas) else {}
