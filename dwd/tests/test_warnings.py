@@ -18,7 +18,7 @@ from dateutil import tz
 import lib.config
 import lib.shyaml
 import lib.translation
-from plugins.dwd import DWDWarnings
+from plugins.dwd import DWD
 from plugins.dwd.webif import WebInterface
 from tests.plugin_contract.base import BasePluginContractTest
 from tests.plugin_contract.with_yaml import YamlPluginContractTest
@@ -81,7 +81,7 @@ def boundary_feature(cell_id, coordinates):
 
 class TestDwdWarnings(unittest.TestCase):
     def setUp(self):
-        self.plugin = object.__new__(DWDWarnings)
+        self.plugin = object.__new__(DWD)
         self.plugin._sh = SimpleNamespace(lat=52.0, lon=13.0)
         self.plugin._coordinates = None
         self.plugin._boundary_lock = threading.Lock()
@@ -284,7 +284,7 @@ class TestDwdWarnings(unittest.TestCase):
 
 
 class TestPluginContract(BasePluginContractTest, YamlPluginContractTest):
-    PLUGIN_CLASS = DWDWarnings
+    PLUGIN_CLASS = DWD
     PLUGIN_INIT_PARAMS = {'latitude': '', 'longitude': '', 'cycle': 600}
     ITEM_ATTR_SETS = [{'dwd_warning': 'sturm.level'}]
 
@@ -304,7 +304,7 @@ class TestInstanceItems(unittest.TestCase):
             self.rig = load_plugin(
                 self.tmp,
                 'plugins.dwd',
-                'DWDWarnings',
+                'DWD',
                 'weather:\n  home:\n    struct: dwd.warnings@home\n  away:\n    struct: dwd.warnings@away\n'
                 '  home_images:\n    struct: dwd.images@home\n  away_images:\n    struct: dwd.images@away\n',
                 section='home',
@@ -497,12 +497,12 @@ class TestCoordinateConfiguration(unittest.TestCase):
         for parameters in ({'latitude': '52'}, {'latitude': '91', 'longitude': '13'}):
             with self.subTest(parameters=parameters), tempfile.TemporaryDirectory() as directory:
                 with self.assertRaises(PluginNotLoaded):
-                    load_plugin(directory, 'plugins.dwd', 'DWDWarnings', '', params=parameters)
+                    load_plugin(directory, 'plugins.dwd', 'DWD', '', params=parameters)
 
     def test_legacy_uwz_alias_resolves_and_returns_warnings(self):
         with tempfile.TemporaryDirectory() as directory:
             rig = load_plugin(
-                directory, 'plugins.dwd', 'DWDWarnings', '', section='uwz', params={'latitude': '52', 'longitude': '13'}
+                directory, 'plugins.dwd', 'DWD', '', section='uwz', params={'latitude': '52', 'longitude': '13'}
             )
             with mock.patch('plugins.dwd.requests.get') as get:
                 get.return_value.headers = {'Last-Modified': format_datetime(datetime.now(timezone.utc), usegmt=True)}
@@ -521,7 +521,7 @@ class TestWebInterface(unittest.TestCase):
         self.http = http
         modules = self.enterContext(mock.patch('lib.model.smartplugin.Modules'))
         modules.get_instance.return_value.get_module.side_effect = lambda name: http if name == 'http' else None
-        self.rig = load_plugin(directory, 'plugins.dwd', 'DWDWarnings', '')
+        self.rig = load_plugin(directory, 'plugins.dwd', 'DWD', '')
         self.rig.sh.lat, self.rig.sh.lon = 52.0, 13.0
         self.assertTrue(http.register_webif.called)
         self.webif = http.register_webif.call_args.args[0]
@@ -603,7 +603,7 @@ class TestWebInterface(unittest.TestCase):
 
     def test_explicit_coordinates_override_default_location(self):
         with tempfile.TemporaryDirectory() as directory:
-            rig = load_plugin(directory, 'plugins.dwd', 'DWDWarnings', '', params={'latitude': '48', 'longitude': '9'})
+            rig = load_plugin(directory, 'plugins.dwd', 'DWD', '', params={'latitude': '48', 'longitude': '9'})
             rig.sh.lat, rig.sh.lon = 52.0, 13.0
             webif = self.http.register_webif.call_args.args[0]
             self.get.return_value.content = archive(alert(polygon='47,8 47,10 49,10 49,8 47,8'))

@@ -272,7 +272,7 @@ def _warning_period(info: ElementTree.Element) -> tuple[datetime, datetime | Non
     return starts_at, ends_at
 
 
-class DWDWarnings(SmartPlugin):
+class DWD(SmartPlugin):
     """Provide DWD warnings for this instance's configured location."""
 
     ALLOW_MULTIINSTANCE = True

@@ -174,7 +174,7 @@ class TestDwdData(unittest.TestCase):
                 rig = load_plugin(
                     directory,
                     'plugins.dwd',
-                    'DWDWarnings',
+                    'DWD',
                     'weather:\n  forecast:\n    struct: dwd.forecast@uwz\n'
                     '  temperature_unit:\n    type: str\n    dwd_forecast: TTT.unit\n'
                     '  wind_direction_unit:\n    type: str\n    dwd_forecast: DD.unit\n',
@@ -260,7 +260,7 @@ class TestDwdData(unittest.TestCase):
             with self.subTest(default_language=default_language, params=params):
                 with tempfile.TemporaryDirectory() as directory:
                     with mock.patch('tests.mock.core.MockSmartHome._default_language', default_language):
-                        rig = load_plugin(directory, 'plugins.dwd', 'DWDWarnings', '', params=params, section='uwz')
+                        rig = load_plugin(directory, 'plugins.dwd', 'DWD', '', params=params, section='uwz')
                 self.assertEqual(rig.plugin._warning_language, expected)
 
     def test_weather_description_uses_warning_language_and_handles_unknown_and_missing_codes(self):
@@ -278,7 +278,7 @@ class TestDwdData(unittest.TestCase):
             rig = load_plugin(
                 directory,
                 'plugins.dwd',
-                'DWDWarnings',
+                'DWD',
                 'weather:\n  text:\n    type: str\n    dwd_forecast: ww.text\n',
                 section='uwz',
             )
@@ -326,7 +326,7 @@ class TestDwdData(unittest.TestCase):
             rig = load_plugin(
                 directory,
                 'plugins.dwd',
-                'DWDWarnings',
+                'DWD',
                 'weather:\n  temperature:\n    type: num\n    dwd_forecast: TTT.value\n',
                 section='uwz',
             )
@@ -466,7 +466,7 @@ class TestDwdData(unittest.TestCase):
                 rig = load_plugin(
                     directory,
                     'plugins.dwd',
-                    'DWDWarnings',
+                    'DWD',
                     'weather:\n  observations:\n    struct: dwd.observations@uwz\n'
                     '  temperature_unit:\n    type: str\n    dwd_observation: temperature.unit\n'
                     '  precipitation_unit:\n    type: str\n    dwd_observation: precipitation.unit\n'
@@ -543,7 +543,7 @@ class TestDwdData(unittest.TestCase):
             rig = load_plugin(
                 directory,
                 'plugins.dwd',
-                'DWDWarnings',
+                'DWD',
                 'weather:\n  humidity:\n    type: num\n    dwd_observation: humidity.value\n',
                 section='uwz',
             )
@@ -588,7 +588,7 @@ class TestDwdData(unittest.TestCase):
                 rig = load_plugin(
                     directory,
                     'plugins.dwd',
-                    'DWDWarnings',
+                    'DWD',
                     'weather:\n  observations:\n    struct: dwd.observations@uwz\n'
                     '  text:\n    type: str\n    dwd_observation: present_weather.text\n',
                     section='uwz',
@@ -659,7 +659,7 @@ class TestDwdData(unittest.TestCase):
             rig = load_plugin(
                 directory,
                 'plugins.dwd',
-                'DWDWarnings',
+                'DWD',
                 'weather:\n  text:\n    type: str\n    dwd_observation: present_weather.text\n',
                 section='uwz',
             )
@@ -687,7 +687,7 @@ class TestDwdData(unittest.TestCase):
                 rig = load_plugin(
                     directory,
                     'plugins.dwd',
-                    'DWDWarnings',
+                    'DWD',
                     'weather:\n  warnings:\n    struct: dwd.warnings@uwz\n'
                     '  dwd_forecast:\n    struct: dwd.forecast@uwz\n'
                     '  dwd_observations:\n    struct: dwd.observations@uwz\n',
