@@ -197,7 +197,7 @@ class DWDWarnings(SmartPlugin):
     _max_age = timedelta(hours=1)
 
     def __init__(self, sh, **kwargs):
-        super().__init__()
+        super().__init__(**kwargs)
         self._sh = sh
         self._cycle = self.get_parameter_value('cycle')
         self._forecast_cycle = self.get_parameter_value('forecast_cycle')
@@ -221,7 +221,7 @@ class DWDWarnings(SmartPlugin):
             self.logger.error('Both latitude and longitude must be specified together')
             self._init_complete = False
             return
-        if not latitude_missing:
+        if latitude is not None and latitude != '' and longitude is not None and longitude != '':
             try:
                 coordinates = float(latitude), float(longitude)
                 if (
@@ -579,7 +579,10 @@ class DWDWarnings(SmartPlugin):
             data = self._data.forecast(*coordinates) if product == 'forecast' else self._data.observations(*coordinates)
             forecast_index = None
             if product == 'forecast' and any('forecast' in self.get_item_config(item) for item in items):
-                now = self.shtime.now()
+                shtime = self.shtime
+                if shtime is None:
+                    raise ValueError('SmartHomeNG time service is not initialized')
+                now = shtime.now()
                 steps = [datetime.fromisoformat(step) for step in data['times']]
                 if now.utcoffset() is None or any(step.utcoffset() is None for step in steps):
                     raise ValueError('Forecast time or SmartHomeNG time has no timezone')
@@ -686,11 +689,13 @@ class DWDWarnings(SmartPlugin):
         text = info.findtext(f'{_CAP}description')
         if not text:
             raise ValueError('DWD warning has no description')
-        groups = [
-            code.findtext(f'{_CAP}value')
-            for code in info.findall(f'{_CAP}eventCode')
-            if code.findtext(f'{_CAP}valueName') == 'GROUP'
-        ]
+        groups = []
+        for code in info.findall(f'{_CAP}eventCode'):
+            if code.findtext(f'{_CAP}valueName') != 'GROUP':
+                continue
+            group = code.findtext(f'{_CAP}value')
+            if group is not None:
+                groups.append(group)
         if not groups:
             raise ValueError('DWD warning has no hazard group')
         for group in groups:
