@@ -325,8 +325,9 @@ class TestInstanceItems(unittest.TestCase):
         home_level = self.rig.item('weather.home.sturm')
         home_level(2, 'test')
         self.get.side_effect = requests.ConnectionError('unavailable')
+        job = self.rig.job('update_warnings')
         with self.assertRaises(requests.ConnectionError):
-            self.rig.job('update_warnings').fire()
+            job.fire()
         self.assertEqual(home_level(), 2)
 
     def test_boundary_fetch_failure_preserves_warnings(self):
@@ -334,8 +335,9 @@ class TestInstanceItems(unittest.TestCase):
         home_level(2, 'test')
         self.get.return_value.content = archive(cell_alert('123'))
         self.get.side_effect = [self.get.return_value, requests.ConnectionError('boundary unavailable')]
+        job = self.rig.job('update_warnings')
         with self.assertLogs(self.home.logger.logger, level='ERROR'), self.assertRaises(requests.ConnectionError):
-            self.rig.job('update_warnings').fire()
+            job.fire()
         self.assertEqual(home_level(), 2)
 
     def test_details_item_keeps_multiple_active_and_upcoming_warnings(self):

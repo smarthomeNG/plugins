@@ -202,7 +202,11 @@ class DWDWarnings(SmartPlugin):
         self._cycle = self.get_parameter_value('cycle')
         self._forecast_cycle = self.get_parameter_value('forecast_cycle')
         self._observation_cycle = self.get_parameter_value('observation_cycle')
-        self._warning_language = self.get_parameter_value('warning_language')
+        warning_language = self.get_parameter_value('warning_language')
+        if not warning_language or warning_language == 'auto':
+            warning_language = self._sh.get_defaultlanguage()
+        warning_language = warning_language.lower()
+        self._warning_language = warning_language if warning_language in WEATHER_LANGUAGES else 'en'
         self._data = DwdData()
         self._latest_forecast = None
         self._latest_observations = None
@@ -638,12 +642,8 @@ class DWDWarnings(SmartPlugin):
                 if config['observation'] == 'present_weather' and value == int(value):
                     value = int(value)
             elif field == 'text':
-                language = self._sh.get_defaultlanguage().lower()
                 value = self._weather_description(
-                    measurement['value'] if measurement else None,
-                    PRESENT_WEATHER_CODES,
-                    1,
-                    language if language in WEATHER_LANGUAGES else 'en',
+                    measurement['value'] if measurement else None, PRESENT_WEATHER_CODES, 1, self._warning_language
                 )
             else:
                 value = (measurement[field] or '') if measurement is not None else ''

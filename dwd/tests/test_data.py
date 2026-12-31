@@ -251,6 +251,18 @@ class TestDwdData(unittest.TestCase):
             finally:
                 rig.plugin.stop()
 
+    def test_warning_language_defaults_to_smarthomeng_language_and_keeps_explicit_override(self):
+        for default_language, params, expected in (
+            ('fr', {}, 'fr'),
+            ('es', {}, 'en'),
+            ('fr', {'warning_language': 'de'}, 'de'),
+        ):
+            with self.subTest(default_language=default_language, params=params):
+                with tempfile.TemporaryDirectory() as directory:
+                    with mock.patch('tests.mock.core.MockSmartHome._default_language', default_language):
+                        rig = load_plugin(directory, 'plugins.dwd', 'DWDWarnings', '', params=params, section='uwz')
+                self.assertEqual(rig.plugin._warning_language, expected)
+
     def test_weather_description_uses_warning_language_and_handles_unknown_and_missing_codes(self):
         with zipfile.ZipFile(io.BytesIO(forecast_archive())) as source:
             original = source.read('forecast.kml').decode()
@@ -349,7 +361,7 @@ class TestDwdData(unittest.TestCase):
         self.get.side_effect = response
         result = self.data.observations(52.5, 13.4)
         self.assertEqual(result['observed_at'], '2026-12-31T11:00:00+00:00')
-        self.assertEqual(result['values']['rain']['value'], None)
+        self.assertIsNone(result['values']['rain']['value'])
         self.assertEqual(
             result['latest_values']['rain'],
             {'unit': 'mm', 'description': 'Niederschlag', 'value': 2.1, 'observed_at': '2026-12-31T09:00:00+00:00'},
@@ -589,9 +601,9 @@ class TestDwdData(unittest.TestCase):
             try:
                 rig.plugin._warning_language = 'en'
                 for language, code, expected in (
-                    ('de', 6, 'Gefrierender Nebel'),
+                    ('de', 6, 'Freezing fog'),
                     ('en', 1, 'Clear sky'),
-                    ('fr', 31, 'Rafales'),
+                    ('fr', 31, 'Gusts'),
                     ('es', 6, 'Freezing fog'),
                 ):
                     with self.subTest(language=language, code=code):
@@ -614,12 +626,12 @@ class TestDwdData(unittest.TestCase):
                         with self.assertLogs(rig.plugin.logger.logger, level='WARNING') as logs:
                             rig.job('update_observations').fire()
                         self.assertIn('Unrecognized DWD weather code', logs.output[0])
-                        self.assertEqual(rig.item('weather.text')(), f'Code météo inconnu: {code}')
+                        self.assertEqual(rig.item('weather.text')(), f'Unknown weather code: {code}')
 
                 self.get.side_effect = requests.ConnectionError('unavailable')
                 with self.assertLogs(rig.plugin.logger.logger, level='ERROR'):
                     rig.job('update_observations').fire()
-                self.assertEqual(rig.item('weather.text')(), 'Code météo inconnu: 6.5')
+                self.assertEqual(rig.item('weather.text')(), 'Unknown weather code: 6.5')
                 self.get.side_effect = response
                 set_code('---')
                 rig.job('update_observations').fire()

@@ -27,10 +27,13 @@ Beispiel für zwei Standorte in ``etc/plugin.yaml``:
 
 Ohne ``latitude`` und ``longitude`` wird der SmartHomeNG-Standort verwendet.
 Für einen anderen Standort müssen beide Koordinaten als Dezimalgrad angegeben
-werden. ``warning_language`` wählt die Sprache der DWD-Warnungen und der
-Vorhersage-Wettercodes: ``de`` (Standard), ``en`` oder ``fr``. Die Sprache
-der Weboberfläche und der Beschreibung des beobachteten Wetters wird
-unabhängig davon durch SmartHomeNG bestimmt.
+werden. ``warning_language`` wählt die Sprache der DWD-Warnungen sowie der
+Wetterbeschreibungen für Vorhersagen und Beobachtungen. ``auto`` (Standard)
+verwendet die in SmartHomeNG
+konfigurierte Sprache, sofern sie ``de``, ``en`` oder ``fr`` ist; andernfalls
+wird Englisch verwendet. Mit ``de``, ``en`` oder ``fr`` lässt sich die Sprache
+fest vorgeben. Die Sprache der Weboberfläche wird unabhängig davon durch
+SmartHomeNG bestimmt.
 
 ``cycle`` (Standard 600 Sekunden), ``forecast_cycle`` (3600 Sekunden) und
 ``observation_cycle`` (600 Sekunden) legen die jeweiligen Abfrageintervalle

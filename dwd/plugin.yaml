@@ -62,11 +62,11 @@ parameters:
 
     warning_language:
         type: str
-        default: de
-        valid_list: [de, en, fr]
+        default: auto
+        valid_list: [auto, de, en, fr]
         description:
-            de: 'Sprache der DWD-Warnungstexte und der Beschreibung des vorhergesagten Wetters.'
-            en: 'Language of DWD warning texts and the forecast weather description.'
+            de: 'Sprache der DWD-Warnungen sowie der Wetterbeschreibungen für Vorhersagen und Beobachtungen. auto verwendet die SmartHomeNG-Sprache, bei nicht unterstützten Sprachen Englisch.'
+            en: 'Language of DWD warnings and weather descriptions for forecasts and observations. auto uses the SmartHomeNG language, with English for unsupported languages.'
 
 item_attributes:
     # Definition of item attributes defined by this plugin

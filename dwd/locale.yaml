@@ -119,140 +119,140 @@ plugin_translations:
     'Messwert': {de: '=', en: 'Measurement', fr: 'Mesure'}
     'Wert': {de: '=', en: 'Value', fr: 'Valeur'}
     'Einheit': {de: '=', en: 'Unit', fr: 'Unité'}
-    'forecast.TTT': {de: 'Temperatur in 2 m Höhe', en: '=', fr: 'Température à 2 m'}
-    'forecast.Td': {de: 'Taupunkt in 2 m Höhe', en: '=', fr: 'Point de rosée à 2 m'}
-    'forecast.TX': {de: 'Höchsttemperatur der letzten 12 Stunden', en: '=', fr: 'Température maximale des 12 dernières heures'}
-    'forecast.TN': {de: 'Tiefsttemperatur der letzten 12 Stunden', en: '=', fr: 'Température minimale des 12 dernières heures'}
-    'forecast.DD': {de: 'Windrichtung', en: '=', fr: 'Direction du vent'}
-    'forecast.FF': {de: 'Windgeschwindigkeit', en: '=', fr: 'Vitesse du vent'}
-    'forecast.FX1': {de: 'Stärkste Böe der letzten Stunde', en: '=', fr: 'Rafale maximale de la dernière heure'}
-    'forecast.FX3': {de: 'Stärkste Böe der letzten 3 Stunden', en: '=', fr: 'Rafale maximale des 3 dernières heures'}
-    'forecast.FXh': {de: 'Stärkste Böe der letzten 12 Stunden', en: '=', fr: 'Rafale maximale des 12 dernières heures'}
-    'forecast.RR1c': {de: 'Niederschlag der letzten Stunde, passend zum Wetterzustand', en: '=', fr: 'Précipitations de la dernière heure cohérentes avec le temps significatif'}
-    'forecast.RR1': {de: 'Niederschlag der letzten Stunde', en: '=', fr: 'Précipitations de la dernière heure'}
-    'forecast.RR3c': {de: 'Niederschlag der letzten 3 Stunden, passend zum Wetterzustand', en: '=', fr: 'Précipitations des 3 dernières heures cohérentes avec le temps significatif'}
-    'forecast.RR3': {de: 'Niederschlag der letzten 3 Stunden', en: '=', fr: 'Précipitations des 3 dernières heures'}
-    'forecast.RRS1c': {de: 'Schneeniederschlag als Wasseräquivalent der letzten Stunde', en: '=', fr: 'Équivalent en eau de la neige de la dernière heure'}
-    'forecast.RRS3c': {de: 'Schneeniederschlag als Wasseräquivalent der letzten 3 Stunden', en: '=', fr: 'Équivalent en eau de la neige des 3 dernières heures'}
-    'forecast.ww': {de: 'Signifikanter Wetterzustand', en: '=', fr: 'Temps significatif'}
-    'forecast.W1W2': {de: 'Vergangenes Wetter der letzten 6 Stunden', en: '=', fr: 'Temps passé des 6 dernières heures'}
-    'forecast.N': {de: 'Gesamtbewölkung', en: '=', fr: 'Nébulosité totale'}
-    'forecast.Neff': {de: 'Effektive Bewölkung', en: '=', fr: 'Nébulosité effective'}
-    'forecast.N05': {de: 'Bewölkung unter 500 Fuß', en: '=', fr: 'Nébulosité sous 500 pieds'}
-    'forecast.Nl': {de: 'Tiefe Bewölkung unter 2 km', en: '=', fr: 'Nuages bas sous 2 km'}
-    'forecast.Nm': {de: 'Mittelhohe Bewölkung zwischen 2 und 7 km', en: '=', fr: 'Nuages moyens entre 2 et 7 km'}
-    'forecast.Nh': {de: 'Hohe Bewölkung über 7 km', en: '=', fr: 'Nuages élevés au-dessus de 7 km'}
-    'forecast.PPPP': {de: 'Reduzierter Luftdruck', en: '=', fr: 'Pression atmosphérique réduite'}
-    'forecast.QNH': {de: 'Luftdruck auf Meereshöhe nach ICAO-Standardatmosphäre', en: '=', fr: 'Pression au niveau de la mer selon l’atmosphère standard OACI'}
-    'forecast.T5cm': {de: 'Temperatur in 5 cm Höhe', en: '=', fr: 'Température à 5 cm du sol'}
-    'forecast.RadS3': {de: 'Kurzwellige Strahlungsbilanz der letzten 3 Stunden', en: '=', fr: 'Bilan radiatif à ondes courtes des 3 dernières heures'}
-    'forecast.Rad1h': {de: 'Globalstrahlung', en: '=', fr: 'Rayonnement global'}
-    'forecast.RadL3': {de: 'Langwellige Strahlungsbilanz der letzten 3 Stunden', en: '=', fr: 'Bilan radiatif à ondes longues des 3 dernières heures'}
-    'forecast.VV': {de: 'Sichtweite', en: '=', fr: 'Visibilité'}
-    'forecast.SunD1': {de: 'Sonnenscheindauer der letzten Stunde', en: '=', fr: 'Durée d’ensoleillement de la dernière heure'}
-    'forecast.FXh25': {de: 'Wahrscheinlichkeit für Böen ab 25 kn in den letzten 12 Stunden', en: '=', fr: 'Probabilité de rafales dès 25 kn sur les 12 dernières heures'}
-    'forecast.FXh40': {de: 'Wahrscheinlichkeit für Böen ab 40 kn in den letzten 12 Stunden', en: '=', fr: 'Probabilité de rafales dès 40 kn sur les 12 dernières heures'}
-    'forecast.FXh55': {de: 'Wahrscheinlichkeit für Böen ab 55 kn in den letzten 12 Stunden', en: '=', fr: 'Probabilité de rafales dès 55 kn sur les 12 dernières heures'}
-    'forecast.wwM': {de: 'Nebelwahrscheinlichkeit der letzten Stunde', en: '=', fr: 'Probabilité de brouillard de la dernière heure'}
-    'forecast.wwM6': {de: 'Nebelwahrscheinlichkeit der letzten 6 Stunden', en: '=', fr: 'Probabilité de brouillard des 6 dernières heures'}
-    'forecast.wwMh': {de: 'Nebelwahrscheinlichkeit der letzten 12 Stunden', en: '=', fr: 'Probabilité de brouillard des 12 dernières heures'}
-    'forecast.Rh00': {de: 'Wahrscheinlichkeit für Niederschlag über 0,0 mm während der letzten 12 Stunden', en: '=', fr: 'Probabilité de précipitations supérieures à 0,0 mm pendant les 12 dernières heures'}
-    'forecast.R602': {de: 'Wahrscheinlichkeit für Niederschlag über 0,2 mm während der letzten 6 Stunden', en: '=', fr: 'Probabilité de précipitations supérieures à 0,2 mm pendant les 6 dernières heures'}
-    'forecast.Rh02': {de: 'Wahrscheinlichkeit für Niederschlag über 0,2 mm während der letzten 12 Stunden', en: '=', fr: 'Probabilité de précipitations supérieures à 0,2 mm pendant les 12 dernières heures'}
-    'forecast.Rd02': {de: 'Wahrscheinlichkeit für Niederschlag über 0,2 mm während der letzten 24 Stunden', en: '=', fr: 'Probabilité de précipitations supérieures à 0,2 mm pendant les 24 dernières heures'}
-    'forecast.Rh10': {de: 'Wahrscheinlichkeit für Niederschlag über 1,0 mm während der letzten 12 Stunden', en: '=', fr: 'Probabilité de précipitations supérieures à 1,0 mm pendant les 12 dernières heures'}
-    'forecast.R650': {de: 'Wahrscheinlichkeit für Niederschlag über 5,0 mm während der letzten 6 Stunden', en: '=', fr: 'Probabilité de précipitations supérieures à 5,0 mm pendant les 6 dernières heures'}
-    'forecast.Rh50': {de: 'Wahrscheinlichkeit für Niederschlag über 5,0 mm während der letzten 12 Stunden', en: '=', fr: 'Probabilité de précipitations supérieures à 5,0 mm pendant les 12 dernières heures'}
-    'forecast.Rd50': {de: 'Wahrscheinlichkeit für Niederschlag über 5,0 mm während der letzten 24 Stunden', en: '=', fr: 'Probabilité de précipitations supérieures à 5,0 mm pendant les 24 dernières heures'}
-    'forecast.TG': {de: 'Minimale Bodentemperatur in 5 cm während der letzten 12 Stunden', en: '=', fr: 'Température minimale à 5 cm du sol pendant les 12 dernières heures'}
-    'forecast.TM': {de: 'Mittlere Temperatur der letzten 24 Stunden', en: '=', fr: 'Température moyenne des 24 dernières heures'}
-    'forecast.DRR1': {de: 'Niederschlagsdauer der letzten Stunde', en: '=', fr: 'Durée des précipitations de la dernière heure'}
-    'forecast.wwZ': {de: 'Nieselregenwahrscheinlichkeit der letzten Stunde', en: '=', fr: 'Probabilité de bruine de la dernière heure'}
-    'forecast.wwD': {de: 'Wahrscheinlichkeit für flächigen Niederschlag der letzten Stunde', en: '=', fr: 'Probabilité de précipitations stratiformes de la dernière heure'}
-    'forecast.wwC': {de: 'Wahrscheinlichkeit für konvektiven Niederschlag der letzten Stunde', en: '=', fr: 'Probabilité de précipitations convectives de la dernière heure'}
-    'forecast.wwT': {de: 'Gewitterwahrscheinlichkeit der letzten Stunde', en: '=', fr: 'Probabilité d’orage de la dernière heure'}
-    'forecast.wwL': {de: 'Wahrscheinlichkeit für flüssigen Niederschlag der letzten Stunde', en: '=', fr: 'Probabilité de précipitations liquides de la dernière heure'}
-    'forecast.wwS': {de: 'Wahrscheinlichkeit für festen Niederschlag der letzten Stunde', en: '=', fr: 'Probabilité de précipitations solides de la dernière heure'}
-    'forecast.wwF': {de: 'Wahrscheinlichkeit für gefrierenden Regen der letzten Stunde', en: '=', fr: 'Probabilité de pluie verglaçante de la dernière heure'}
-    'forecast.wwP': {de: 'Niederschlagswahrscheinlichkeit der letzten Stunde', en: '=', fr: 'Probabilité de précipitations de la dernière heure'}
-    'forecast.VV10': {de: 'Wahrscheinlichkeit für Sichtweite unter 1000 m', en: '=', fr: 'Probabilité d’une visibilité inférieure à 1000 m'}
-    'forecast.E_TTT': {de: 'Absoluter Fehler der Temperatur in 2 m Höhe', en: '=', fr: 'Erreur absolue de température à 2 m'}
-    'forecast.E_FF': {de: 'Absoluter Fehler der Windgeschwindigkeit in 10 m Höhe', en: '=', fr: 'Erreur absolue de vitesse du vent à 10 m'}
-    'forecast.E_DD': {de: 'Absoluter Fehler der Windrichtung', en: '=', fr: 'Erreur absolue de direction du vent'}
-    'forecast.E_Td': {de: 'Absoluter Fehler des Taupunkts in 2 m Höhe', en: '=', fr: 'Erreur absolue du point de rosée à 2 m'}
-    'forecast.RR6': {de: 'Niederschlag der letzten 6 Stunden', en: '=', fr: 'Précipitations des 6 dernières heures'}
-    'forecast.RR6c': {de: 'Niederschlag der letzten 6 Stunden, passend zum Wetterzustand', en: '=', fr: 'Précipitations des 6 dernières heures cohérentes avec le temps significatif'}
-    'forecast.R600': {de: 'Wahrscheinlichkeit für Niederschlag über 0,0 mm während der letzten 6 Stunden', en: '=', fr: 'Probabilité de précipitations supérieures à 0,0 mm pendant les 6 dernières heures'}
-    'forecast.R101': {de: 'Wahrscheinlichkeit für Niederschlag über 0,1 mm während der letzten Stunde', en: '=', fr: 'Probabilité de précipitations supérieures à 0,1 mm pendant la dernière heure'}
-    'forecast.R102': {de: 'Wahrscheinlichkeit für Niederschlag über 0,2 mm während der letzten Stunde', en: '=', fr: 'Probabilité de précipitations supérieures à 0,2 mm pendant la dernière heure'}
-    'forecast.R103': {de: 'Wahrscheinlichkeit für Niederschlag über 0,3 mm während der letzten Stunde', en: '=', fr: 'Probabilité de précipitations supérieures à 0,3 mm pendant la dernière heure'}
-    'forecast.R105': {de: 'Wahrscheinlichkeit für Niederschlag über 0,5 mm während der letzten Stunde', en: '=', fr: 'Probabilité de précipitations supérieures à 0,5 mm pendant la dernière heure'}
-    'forecast.R107': {de: 'Wahrscheinlichkeit für Niederschlag über 0,7 mm während der letzten Stunde', en: '=', fr: 'Probabilité de précipitations supérieures à 0,7 mm pendant la dernière heure'}
-    'forecast.R110': {de: 'Wahrscheinlichkeit für Niederschlag über 1,0 mm während der letzten Stunde', en: '=', fr: 'Probabilité de précipitations supérieures à 1,0 mm pendant la dernière heure'}
-    'forecast.R120': {de: 'Wahrscheinlichkeit für Niederschlag über 2,0 mm während der letzten Stunde', en: '=', fr: 'Probabilité de précipitations supérieures à 2,0 mm pendant la dernière heure'}
-    'forecast.SunD': {de: 'Sonnenscheindauer des Vortags', en: '=', fr: 'Durée d’ensoleillement de la veille'}
-    'forecast.RSunD': {de: 'Relative Sonnenscheindauer der letzten 24 Stunden', en: '=', fr: 'Durée relative d’ensoleillement des 24 dernières heures'}
-    'forecast.PSd00': {de: 'Wahrscheinlichkeit für relative Sonnenscheindauer über 0 % in 24 Stunden', en: '=', fr: 'Probabilité d’ensoleillement relatif supérieur à 0 % en 24 heures'}
-    'forecast.PSd30': {de: 'Wahrscheinlichkeit für relative Sonnenscheindauer über 30 % in 24 Stunden', en: '=', fr: 'Probabilité d’ensoleillement relatif supérieur à 30 % en 24 heures'}
-    'forecast.PSd60': {de: 'Wahrscheinlichkeit für relative Sonnenscheindauer über 60 % in 24 Stunden', en: '=', fr: 'Probabilité d’ensoleillement relatif supérieur à 60 % en 24 heures'}
-    'forecast.RRad1': {de: 'Globalstrahlung der letzten Stunde', en: '=', fr: 'Rayonnement global de la dernière heure'}
-    'forecast.PEvap': {de: 'Potenzielle Evapotranspiration der letzten 24 Stunden', en: '=', fr: 'Évapotranspiration potentielle des 24 dernières heures'}
-    'forecast.R130': {de: 'Wahrscheinlichkeit für Niederschlag über 3,0 mm während der letzten Stunde', en: '=', fr: 'Probabilité de précipitations supérieures à 3,0 mm pendant la dernière heure'}
-    'forecast.R150': {de: 'Wahrscheinlichkeit für Niederschlag über 5,0 mm während der letzten Stunde', en: '=', fr: 'Probabilité de précipitations supérieures à 5,0 mm pendant la dernière heure'}
-    'forecast.RR1o1': {de: 'Wahrscheinlichkeit für Niederschlag über 10 mm während der letzten Stunde', en: '=', fr: 'Probabilité de précipitations supérieures à 10 mm pendant la dernière heure'}
-    'forecast.RR1w1': {de: 'Wahrscheinlichkeit für Niederschlag über 15 mm während der letzten Stunde', en: '=', fr: 'Probabilité de précipitations supérieures à 15 mm pendant la dernière heure'}
-    'forecast.RR1u1': {de: 'Wahrscheinlichkeit für Niederschlag über 25 mm während der letzten Stunde', en: '=', fr: 'Probabilité de précipitations supérieures à 25 mm pendant la dernière heure'}
-    'forecast.wwD6': {de: 'Wahrscheinlichkeit für flächigen Niederschlag der letzten 6 Stunden', en: '=', fr: 'Probabilité de précipitations stratiformes des 6 dernières heures'}
-    'forecast.wwC6': {de: 'Wahrscheinlichkeit für konvektiven Niederschlag der letzten 6 Stunden', en: '=', fr: 'Probabilité de précipitations convectives des 6 dernières heures'}
-    'forecast.wwT6': {de: 'Gewitterwahrscheinlichkeit der letzten 6 Stunden', en: '=', fr: 'Probabilité d’orage des 6 dernières heures'}
-    'forecast.wwP6': {de: 'Niederschlagswahrscheinlichkeit der letzten 6 Stunden', en: '=', fr: 'Probabilité de précipitations des 6 dernières heures'}
-    'forecast.wwL6': {de: 'Wahrscheinlichkeit für flüssigen Niederschlag der letzten 6 Stunden', en: '=', fr: 'Probabilité de précipitations liquides des 6 dernières heures'}
-    'forecast.wwF6': {de: 'Wahrscheinlichkeit für gefrierenden Regen der letzten 6 Stunden', en: '=', fr: 'Probabilité de pluie verglaçante des 6 dernières heures'}
-    'forecast.wwS6': {de: 'Wahrscheinlichkeit für festen Niederschlag der letzten 6 Stunden', en: '=', fr: 'Probabilité de précipitations solides des 6 dernières heures'}
-    'forecast.wwZ6': {de: 'Nieselregenwahrscheinlichkeit der letzten 6 Stunden', en: '=', fr: 'Probabilité de bruine des 6 dernières heures'}
-    'forecast.wwMd': {de: 'Nebelwahrscheinlichkeit der letzten 24 Stunden', en: '=', fr: 'Probabilité de brouillard des 24 dernières heures'}
-    'forecast.FX625': {de: 'Wahrscheinlichkeit für Böen ab 25 kn in den letzten 6 Stunden', en: '=', fr: 'Probabilité de rafales dès 25 kn sur les 6 dernières heures'}
-    'forecast.FX640': {de: 'Wahrscheinlichkeit für Böen ab 40 kn in den letzten 6 Stunden', en: '=', fr: 'Probabilité de rafales dès 40 kn sur les 6 dernières heures'}
-    'forecast.FX655': {de: 'Wahrscheinlichkeit für Böen ab 55 kn in den letzten 6 Stunden', en: '=', fr: 'Probabilité de rafales dès 55 kn sur les 6 dernières heures'}
-    'forecast.wwDh': {de: 'Wahrscheinlichkeit für flächigen Niederschlag der letzten 12 Stunden', en: '=', fr: 'Probabilité de précipitations stratiformes des 12 dernières heures'}
-    'forecast.wwCh': {de: 'Wahrscheinlichkeit für konvektiven Niederschlag der letzten 12 Stunden', en: '=', fr: 'Probabilité de précipitations convectives des 12 dernières heures'}
-    'forecast.wwTh': {de: 'Gewitterwahrscheinlichkeit der letzten 12 Stunden', en: '=', fr: 'Probabilité d’orage des 12 dernières heures'}
-    'forecast.wwPh': {de: 'Niederschlagswahrscheinlichkeit der letzten 12 Stunden', en: '=', fr: 'Probabilité de précipitations des 12 dernières heures'}
-    'forecast.wwLh': {de: 'Wahrscheinlichkeit für flüssigen Niederschlag der letzten 12 Stunden', en: '=', fr: 'Probabilité de précipitations liquides des 12 dernières heures'}
-    'forecast.wwFh': {de: 'Wahrscheinlichkeit für gefrierenden Regen der letzten 12 Stunden', en: '=', fr: 'Probabilité de pluie verglaçante des 12 dernières heures'}
-    'forecast.wwSh': {de: 'Wahrscheinlichkeit für festen Niederschlag der letzten 12 Stunden', en: '=', fr: 'Probabilité de précipitations solides des 12 dernières heures'}
-    'forecast.wwZh': {de: 'Nieselregenwahrscheinlichkeit der letzten 12 Stunden', en: '=', fr: 'Probabilité de bruine des 12 dernières heures'}
-    'forecast.R610': {de: 'Wahrscheinlichkeit für Niederschlag über 1,0 mm während der letzten 6 Stunden', en: '=', fr: 'Probabilité de précipitations supérieures à 1,0 mm pendant les 6 dernières heures'}
-    'forecast.RRh': {de: 'Niederschlag der letzten 12 Stunden', en: '=', fr: 'Précipitations des 12 dernières heures'}
-    'forecast.RRhc': {de: 'Niederschlag der letzten 12 Stunden, passend zum Wetterzustand', en: '=', fr: 'Précipitations des 12 dernières heures cohérentes avec le temps significatif'}
-    'forecast.ww3': {de: 'Signifikanter Wetterzustand der letzten 3 Stunden', en: '=', fr: 'Temps significatif des 3 dernières heures'}
-    'forecast.RRL1c': {de: 'Flüssiger Niederschlag der letzten Stunde, passend zum Wetterzustand', en: '=', fr: 'Précipitations liquides de la dernière heure cohérentes avec le temps significatif'}
-    'forecast.Rd00': {de: 'Wahrscheinlichkeit für Niederschlag über 0,0 mm während der letzten 24 Stunden', en: '=', fr: 'Probabilité de précipitations supérieures à 0,0 mm pendant les 24 dernières heures'}
-    'forecast.Rd10': {de: 'Wahrscheinlichkeit für Niederschlag über 1,0 mm während der letzten 24 Stunden', en: '=', fr: 'Probabilité de précipitations supérieures à 1,0 mm pendant les 24 dernières heures'}
-    'forecast.RRd': {de: 'Niederschlag der letzten 24 Stunden', en: '=', fr: 'Précipitations des 24 dernières heures'}
-    'forecast.RRdc': {de: 'Niederschlag der letzten 24 Stunden, passend zum Wetterzustand', en: '=', fr: 'Précipitations des 24 dernières heures cohérentes avec le temps significatif'}
-    'forecast.Nlm': {de: 'Tiefe und mittelhohe Bewölkung unter 7000 m', en: '=', fr: 'Nuages bas et moyens sous 7000 m'}
-    'forecast.wwPd': {de: 'Niederschlagswahrscheinlichkeit der letzten 24 Stunden', en: '=', fr: 'Probabilité de précipitations des 24 dernières heures'}
-    'forecast.H_BsC': {de: 'Untergrenze konvektiver Wolken', en: '=', fr: 'Base des nuages convectifs'}
-    'forecast.wwTd': {de: 'Gewitterwahrscheinlichkeit der letzten 24 Stunden', en: '=', fr: 'Probabilité d’orage des 24 dernières heures'}
-    'forecast.E_PPP': {de: 'Absoluter Fehler des Luftdrucks', en: '=', fr: 'Erreur absolue de pression atmosphérique'}
-    'forecast.SunD3': {de: 'Sonnenscheindauer der letzten 3 Stunden', en: '=', fr: 'Durée d’ensoleillement des 3 dernières heures'}
-    'forecast.WPc11': {de: 'Optionaler signifikanter Wetterzustand mit höchster Priorität der letzten Stunde', en: '=', fr: 'Temps significatif optionnel prioritaire de la dernière heure'}
-    'forecast.WPc31': {de: 'Optionaler signifikanter Wetterzustand mit höchster Priorität der letzten 3 Stunden', en: '=', fr: 'Temps significatif optionnel prioritaire des 3 dernières heures'}
-    'forecast.WPc61': {de: 'Optionaler signifikanter Wetterzustand mit höchster Priorität der letzten 6 Stunden', en: '=', fr: 'Temps significatif optionnel prioritaire des 6 dernières heures'}
-    'forecast.WPch1': {de: 'Optionaler signifikanter Wetterzustand mit höchster Priorität der letzten 12 Stunden', en: '=', fr: 'Temps significatif optionnel prioritaire des 12 dernières heures'}
-    'forecast.WPcd1': {de: 'Optionaler signifikanter Wetterzustand mit höchster Priorität der letzten 24 Stunden', en: '=', fr: 'Temps significatif optionnel prioritaire des 24 dernières heures'}
-    'forecast.Sa3': {de: 'Neuschneesumme in 3 Stunden', en: '=', fr: 'Cumul de neige fraîche en 3 heures'}
-    'forecast.Sa6': {de: 'Neuschneesumme in 6 Stunden aus 3-Stunden-Werten', en: '=', fr: 'Cumul de neige fraîche en 6 heures à partir des valeurs sur 3 heures'}
-    'forecast.Sah': {de: 'Neuschneesumme in 12 Stunden aus 6-Stunden-Werten', en: '=', fr: 'Cumul de neige fraîche en 12 heures à partir des valeurs sur 6 heures'}
-    'forecast.Sad': {de: 'Neuschneesumme in 24 Stunden aus 12-Stunden-Werten', en: '=', fr: 'Cumul de neige fraîche en 24 heures à partir des valeurs sur 12 heures'}
-    'forecast.Sa605': {de: 'Wahrscheinlichkeit für über 5 cm Neuschnee in 6 Stunden', en: '=', fr: 'Probabilité de plus de 5 cm de neige fraîche en 6 heures'}
-    'forecast.Sa610': {de: 'Wahrscheinlichkeit für über 10 cm Neuschnee in 6 Stunden', en: '=', fr: 'Probabilité de plus de 10 cm de neige fraîche en 6 heures'}
-    'forecast.Sa620': {de: 'Wahrscheinlichkeit für über 20 cm Neuschnee in 6 Stunden', en: '=', fr: 'Probabilité de plus de 20 cm de neige fraîche en 6 heures'}
-    'forecast.Sah05': {de: 'Wahrscheinlichkeit für über 5 cm Neuschnee in 12 Stunden', en: '=', fr: 'Probabilité de plus de 5 cm de neige fraîche en 12 heures'}
-    'forecast.Sah10': {de: 'Wahrscheinlichkeit für über 10 cm Neuschnee in 12 Stunden', en: '=', fr: 'Probabilité de plus de 10 cm de neige fraîche en 12 heures'}
-    'forecast.Sah30': {de: 'Wahrscheinlichkeit für über 30 cm Neuschnee in 12 Stunden', en: '=', fr: 'Probabilité de plus de 30 cm de neige fraîche en 12 heures'}
-    'forecast.Sad10': {de: 'Wahrscheinlichkeit für über 10 cm Neuschnee in 24 Stunden', en: '=', fr: 'Probabilité de plus de 10 cm de neige fraîche en 24 heures'}
-    'forecast.Sad30': {de: 'Wahrscheinlichkeit für über 30 cm Neuschnee in 24 Stunden', en: '=', fr: 'Probabilité de plus de 30 cm de neige fraîche en 24 heures'}
-    'forecast.Sad50': {de: 'Wahrscheinlichkeit für über 50 cm Neuschnee in 24 Stunden', en: '=', fr: 'Probabilité de plus de 50 cm de neige fraîche en 24 heures'}
-    'forecast.SnCv': {de: 'Schneehöhe', en: '=', fr: 'Hauteur de neige'}
+    'forecast.TTT': {de: 'Temperatur in 2 m Höhe', en: 'Temperature at 2 m', fr: 'Température à 2 m'}
+    'forecast.Td': {de: 'Taupunkt in 2 m Höhe', en: 'Dew point at 2 m', fr: 'Point de rosée à 2 m'}
+    'forecast.TX': {de: 'Höchsttemperatur der letzten 12 Stunden', en: 'Maximum temperature over the last 12 hours', fr: 'Température maximale des 12 dernières heures'}
+    'forecast.TN': {de: 'Tiefsttemperatur der letzten 12 Stunden', en: 'Minimum temperature over the last 12 hours', fr: 'Température minimale des 12 dernières heures'}
+    'forecast.DD': {de: 'Windrichtung', en: 'Wind direction', fr: 'Direction du vent'}
+    'forecast.FF': {de: 'Windgeschwindigkeit', en: 'Wind speed', fr: 'Vitesse du vent'}
+    'forecast.FX1': {de: 'Stärkste Böe der letzten Stunde', en: 'Strongest gust over the last hour', fr: 'Rafale maximale de la dernière heure'}
+    'forecast.FX3': {de: 'Stärkste Böe der letzten 3 Stunden', en: 'Strongest gust over the last 3 hours', fr: 'Rafale maximale des 3 dernières heures'}
+    'forecast.FXh': {de: 'Stärkste Böe der letzten 12 Stunden', en: 'Strongest gust over the last 12 hours', fr: 'Rafale maximale des 12 dernières heures'}
+    'forecast.RR1c': {de: 'Niederschlag der letzten Stunde, passend zum Wetterzustand', en: 'Precipitation over the last hour, consistent with the significant weather', fr: 'Précipitations de la dernière heure cohérentes avec le temps significatif'}
+    'forecast.RR1': {de: 'Niederschlag der letzten Stunde', en: 'Precipitation over the last hour', fr: 'Précipitations de la dernière heure'}
+    'forecast.RR3c': {de: 'Niederschlag der letzten 3 Stunden, passend zum Wetterzustand', en: 'Precipitation over the last 3 hours, consistent with the significant weather', fr: 'Précipitations des 3 dernières heures cohérentes avec le temps significatif'}
+    'forecast.RR3': {de: 'Niederschlag der letzten 3 Stunden', en: 'Precipitation over the last 3 hours', fr: 'Précipitations des 3 dernières heures'}
+    'forecast.RRS1c': {de: 'Schneeniederschlag als Wasseräquivalent der letzten Stunde', en: 'Snowfall water equivalent over the last hour', fr: 'Équivalent en eau de la neige de la dernière heure'}
+    'forecast.RRS3c': {de: 'Schneeniederschlag als Wasseräquivalent der letzten 3 Stunden', en: 'Snowfall water equivalent over the last 3 hours', fr: 'Équivalent en eau de la neige des 3 dernières heures'}
+    'forecast.ww': {de: 'Signifikanter Wetterzustand', en: 'Significant weather', fr: 'Temps significatif'}
+    'forecast.W1W2': {de: 'Vergangenes Wetter der letzten 6 Stunden', en: 'Past weather over the last 6 hours', fr: 'Temps passé des 6 dernières heures'}
+    'forecast.N': {de: 'Gesamtbewölkung', en: 'Total cloud cover', fr: 'Nébulosité totale'}
+    'forecast.Neff': {de: 'Effektive Bewölkung', en: 'Effective cloud cover', fr: 'Nébulosité effective'}
+    'forecast.N05': {de: 'Bewölkung unter 500 Fuß', en: 'Cloud cover below 500 ft', fr: 'Nébulosité sous 500 pieds'}
+    'forecast.Nl': {de: 'Tiefe Bewölkung unter 2 km', en: 'Low cloud cover below 2 km', fr: 'Nuages bas sous 2 km'}
+    'forecast.Nm': {de: 'Mittelhohe Bewölkung zwischen 2 und 7 km', en: 'Mid-level cloud cover between 2 and 7 km', fr: 'Nuages moyens entre 2 et 7 km'}
+    'forecast.Nh': {de: 'Hohe Bewölkung über 7 km', en: 'High cloud cover above 7 km', fr: 'Nuages élevés au-dessus de 7 km'}
+    'forecast.PPPP': {de: 'Reduzierter Luftdruck', en: 'Reduced air pressure', fr: 'Pression atmosphérique réduite'}
+    'forecast.QNH': {de: 'Luftdruck auf Meereshöhe nach ICAO-Standardatmosphäre', en: 'Sea-level pressure according to the ICAO standard atmosphere', fr: 'Pression au niveau de la mer selon l’atmosphère standard OACI'}
+    'forecast.T5cm': {de: 'Temperatur in 5 cm Höhe', en: 'Temperature at 5 cm above ground', fr: 'Température à 5 cm du sol'}
+    'forecast.RadS3': {de: 'Kurzwellige Strahlungsbilanz der letzten 3 Stunden', en: 'Shortwave radiation balance over the last 3 hours', fr: 'Bilan radiatif à ondes courtes des 3 dernières heures'}
+    'forecast.Rad1h': {de: 'Globalstrahlung', en: 'Global radiation', fr: 'Rayonnement global'}
+    'forecast.RadL3': {de: 'Langwellige Strahlungsbilanz der letzten 3 Stunden', en: 'Longwave radiation balance over the last 3 hours', fr: 'Bilan radiatif à ondes longues des 3 dernières heures'}
+    'forecast.VV': {de: 'Sichtweite', en: 'Visibility', fr: 'Visibilité'}
+    'forecast.SunD1': {de: 'Sonnenscheindauer der letzten Stunde', en: 'Sunshine duration over the last hour', fr: 'Durée d’ensoleillement de la dernière heure'}
+    'forecast.FXh25': {de: 'Wahrscheinlichkeit für Böen ab 25 kn in den letzten 12 Stunden', en: 'Probability of gusts of at least 25 kn over the last 12 hours', fr: 'Probabilité de rafales dès 25 kn sur les 12 dernières heures'}
+    'forecast.FXh40': {de: 'Wahrscheinlichkeit für Böen ab 40 kn in den letzten 12 Stunden', en: 'Probability of gusts of at least 40 kn over the last 12 hours', fr: 'Probabilité de rafales dès 40 kn sur les 12 dernières heures'}
+    'forecast.FXh55': {de: 'Wahrscheinlichkeit für Böen ab 55 kn in den letzten 12 Stunden', en: 'Probability of gusts of at least 55 kn over the last 12 hours', fr: 'Probabilité de rafales dès 55 kn sur les 12 dernières heures'}
+    'forecast.wwM': {de: 'Nebelwahrscheinlichkeit der letzten Stunde', en: 'Probability of fog over the last hour', fr: 'Probabilité de brouillard de la dernière heure'}
+    'forecast.wwM6': {de: 'Nebelwahrscheinlichkeit der letzten 6 Stunden', en: 'Probability of fog over the last 6 hours', fr: 'Probabilité de brouillard des 6 dernières heures'}
+    'forecast.wwMh': {de: 'Nebelwahrscheinlichkeit der letzten 12 Stunden', en: 'Probability of fog over the last 12 hours', fr: 'Probabilité de brouillard des 12 dernières heures'}
+    'forecast.Rh00': {de: 'Wahrscheinlichkeit für Niederschlag über 0,0 mm während der letzten 12 Stunden', en: 'Probability of precipitation above 0.0 mm over the last 12 hours', fr: 'Probabilité de précipitations supérieures à 0,0 mm pendant les 12 dernières heures'}
+    'forecast.R602': {de: 'Wahrscheinlichkeit für Niederschlag über 0,2 mm während der letzten 6 Stunden', en: 'Probability of precipitation above 0.2 mm over the last 6 hours', fr: 'Probabilité de précipitations supérieures à 0,2 mm pendant les 6 dernières heures'}
+    'forecast.Rh02': {de: 'Wahrscheinlichkeit für Niederschlag über 0,2 mm während der letzten 12 Stunden', en: 'Probability of precipitation above 0.2 mm over the last 12 hours', fr: 'Probabilité de précipitations supérieures à 0,2 mm pendant les 12 dernières heures'}
+    'forecast.Rd02': {de: 'Wahrscheinlichkeit für Niederschlag über 0,2 mm während der letzten 24 Stunden', en: 'Probability of precipitation above 0.2 mm over the last 24 hours', fr: 'Probabilité de précipitations supérieures à 0,2 mm pendant les 24 dernières heures'}
+    'forecast.Rh10': {de: 'Wahrscheinlichkeit für Niederschlag über 1,0 mm während der letzten 12 Stunden', en: 'Probability of precipitation above 1.0 mm over the last 12 hours', fr: 'Probabilité de précipitations supérieures à 1,0 mm pendant les 12 dernières heures'}
+    'forecast.R650': {de: 'Wahrscheinlichkeit für Niederschlag über 5,0 mm während der letzten 6 Stunden', en: 'Probability of precipitation above 5.0 mm over the last 6 hours', fr: 'Probabilité de précipitations supérieures à 5,0 mm pendant les 6 dernières heures'}
+    'forecast.Rh50': {de: 'Wahrscheinlichkeit für Niederschlag über 5,0 mm während der letzten 12 Stunden', en: 'Probability of precipitation above 5.0 mm over the last 12 hours', fr: 'Probabilité de précipitations supérieures à 5,0 mm pendant les 12 dernières heures'}
+    'forecast.Rd50': {de: 'Wahrscheinlichkeit für Niederschlag über 5,0 mm während der letzten 24 Stunden', en: 'Probability of precipitation above 5.0 mm over the last 24 hours', fr: 'Probabilité de précipitations supérieures à 5,0 mm pendant les 24 dernières heures'}
+    'forecast.TG': {de: 'Minimale Bodentemperatur in 5 cm während der letzten 12 Stunden', en: 'Minimum ground temperature at 5 cm over the last 12 hours', fr: 'Température minimale à 5 cm du sol pendant les 12 dernières heures'}
+    'forecast.TM': {de: 'Mittlere Temperatur der letzten 24 Stunden', en: 'Mean temperature over the last 24 hours', fr: 'Température moyenne des 24 dernières heures'}
+    'forecast.DRR1': {de: 'Niederschlagsdauer der letzten Stunde', en: 'Precipitation duration over the last hour', fr: 'Durée des précipitations de la dernière heure'}
+    'forecast.wwZ': {de: 'Nieselregenwahrscheinlichkeit der letzten Stunde', en: 'Probability of drizzle over the last hour', fr: 'Probabilité de bruine de la dernière heure'}
+    'forecast.wwD': {de: 'Wahrscheinlichkeit für flächigen Niederschlag der letzten Stunde', en: 'Probability of stratiform precipitation over the last hour', fr: 'Probabilité de précipitations stratiformes de la dernière heure'}
+    'forecast.wwC': {de: 'Wahrscheinlichkeit für konvektiven Niederschlag der letzten Stunde', en: 'Probability of convective precipitation over the last hour', fr: 'Probabilité de précipitations convectives de la dernière heure'}
+    'forecast.wwT': {de: 'Gewitterwahrscheinlichkeit der letzten Stunde', en: 'Probability of thunderstorms over the last hour', fr: 'Probabilité d’orage de la dernière heure'}
+    'forecast.wwL': {de: 'Wahrscheinlichkeit für flüssigen Niederschlag der letzten Stunde', en: 'Probability of liquid precipitation over the last hour', fr: 'Probabilité de précipitations liquides de la dernière heure'}
+    'forecast.wwS': {de: 'Wahrscheinlichkeit für festen Niederschlag der letzten Stunde', en: 'Probability of solid precipitation over the last hour', fr: 'Probabilité de précipitations solides de la dernière heure'}
+    'forecast.wwF': {de: 'Wahrscheinlichkeit für gefrierenden Regen der letzten Stunde', en: 'Probability of freezing rain over the last hour', fr: 'Probabilité de pluie verglaçante de la dernière heure'}
+    'forecast.wwP': {de: 'Niederschlagswahrscheinlichkeit der letzten Stunde', en: 'Probability of precipitation over the last hour', fr: 'Probabilité de précipitations de la dernière heure'}
+    'forecast.VV10': {de: 'Wahrscheinlichkeit für Sichtweite unter 1000 m', en: 'Probability of visibility below 1000 m', fr: 'Probabilité d’une visibilité inférieure à 1000 m'}
+    'forecast.E_TTT': {de: 'Absoluter Fehler der Temperatur in 2 m Höhe', en: 'Absolute temperature error at 2 m', fr: 'Erreur absolue de température à 2 m'}
+    'forecast.E_FF': {de: 'Absoluter Fehler der Windgeschwindigkeit in 10 m Höhe', en: 'Absolute wind speed error at 10 m', fr: 'Erreur absolue de vitesse du vent à 10 m'}
+    'forecast.E_DD': {de: 'Absoluter Fehler der Windrichtung', en: 'Absolute wind direction error', fr: 'Erreur absolue de direction du vent'}
+    'forecast.E_Td': {de: 'Absoluter Fehler des Taupunkts in 2 m Höhe', en: 'Absolute dew point error at 2 m', fr: 'Erreur absolue du point de rosée à 2 m'}
+    'forecast.RR6': {de: 'Niederschlag der letzten 6 Stunden', en: 'Precipitation over the last 6 hours', fr: 'Précipitations des 6 dernières heures'}
+    'forecast.RR6c': {de: 'Niederschlag der letzten 6 Stunden, passend zum Wetterzustand', en: 'Precipitation over the last 6 hours, consistent with the significant weather', fr: 'Précipitations des 6 dernières heures cohérentes avec le temps significatif'}
+    'forecast.R600': {de: 'Wahrscheinlichkeit für Niederschlag über 0,0 mm während der letzten 6 Stunden', en: 'Probability of precipitation above 0.0 mm over the last 6 hours', fr: 'Probabilité de précipitations supérieures à 0,0 mm pendant les 6 dernières heures'}
+    'forecast.R101': {de: 'Wahrscheinlichkeit für Niederschlag über 0,1 mm während der letzten Stunde', en: 'Probability of precipitation above 0.1 mm over the last hour', fr: 'Probabilité de précipitations supérieures à 0,1 mm pendant la dernière heure'}
+    'forecast.R102': {de: 'Wahrscheinlichkeit für Niederschlag über 0,2 mm während der letzten Stunde', en: 'Probability of precipitation above 0.2 mm over the last hour', fr: 'Probabilité de précipitations supérieures à 0,2 mm pendant la dernière heure'}
+    'forecast.R103': {de: 'Wahrscheinlichkeit für Niederschlag über 0,3 mm während der letzten Stunde', en: 'Probability of precipitation above 0.3 mm over the last hour', fr: 'Probabilité de précipitations supérieures à 0,3 mm pendant la dernière heure'}
+    'forecast.R105': {de: 'Wahrscheinlichkeit für Niederschlag über 0,5 mm während der letzten Stunde', en: 'Probability of precipitation above 0.5 mm over the last hour', fr: 'Probabilité de précipitations supérieures à 0,5 mm pendant la dernière heure'}
+    'forecast.R107': {de: 'Wahrscheinlichkeit für Niederschlag über 0,7 mm während der letzten Stunde', en: 'Probability of precipitation above 0.7 mm over the last hour', fr: 'Probabilité de précipitations supérieures à 0,7 mm pendant la dernière heure'}
+    'forecast.R110': {de: 'Wahrscheinlichkeit für Niederschlag über 1,0 mm während der letzten Stunde', en: 'Probability of precipitation above 1.0 mm over the last hour', fr: 'Probabilité de précipitations supérieures à 1,0 mm pendant la dernière heure'}
+    'forecast.R120': {de: 'Wahrscheinlichkeit für Niederschlag über 2,0 mm während der letzten Stunde', en: 'Probability of precipitation above 2.0 mm over the last hour', fr: 'Probabilité de précipitations supérieures à 2,0 mm pendant la dernière heure'}
+    'forecast.SunD': {de: 'Sonnenscheindauer des Vortags', en: 'Sunshine duration on the previous day', fr: 'Durée d’ensoleillement de la veille'}
+    'forecast.RSunD': {de: 'Relative Sonnenscheindauer der letzten 24 Stunden', en: 'Relative sunshine duration over the last 24 hours', fr: 'Durée relative d’ensoleillement des 24 dernières heures'}
+    'forecast.PSd00': {de: 'Wahrscheinlichkeit für relative Sonnenscheindauer über 0 % in 24 Stunden', en: 'Probability of relative sunshine duration above 0% in 24 hours', fr: 'Probabilité d’ensoleillement relatif supérieur à 0 % en 24 heures'}
+    'forecast.PSd30': {de: 'Wahrscheinlichkeit für relative Sonnenscheindauer über 30 % in 24 Stunden', en: 'Probability of relative sunshine duration above 30% in 24 hours', fr: 'Probabilité d’ensoleillement relatif supérieur à 30 % en 24 heures'}
+    'forecast.PSd60': {de: 'Wahrscheinlichkeit für relative Sonnenscheindauer über 60 % in 24 Stunden', en: 'Probability of relative sunshine duration above 60% in 24 hours', fr: 'Probabilité d’ensoleillement relatif supérieur à 60 % en 24 heures'}
+    'forecast.RRad1': {de: 'Globalstrahlung der letzten Stunde', en: 'Global radiation over the last hour', fr: 'Rayonnement global de la dernière heure'}
+    'forecast.PEvap': {de: 'Potenzielle Evapotranspiration der letzten 24 Stunden', en: 'Potential evapotranspiration over the last 24 hours', fr: 'Évapotranspiration potentielle des 24 dernières heures'}
+    'forecast.R130': {de: 'Wahrscheinlichkeit für Niederschlag über 3,0 mm während der letzten Stunde', en: 'Probability of precipitation above 3.0 mm over the last hour', fr: 'Probabilité de précipitations supérieures à 3,0 mm pendant la dernière heure'}
+    'forecast.R150': {de: 'Wahrscheinlichkeit für Niederschlag über 5,0 mm während der letzten Stunde', en: 'Probability of precipitation above 5.0 mm over the last hour', fr: 'Probabilité de précipitations supérieures à 5,0 mm pendant la dernière heure'}
+    'forecast.RR1o1': {de: 'Wahrscheinlichkeit für Niederschlag über 10 mm während der letzten Stunde', en: 'Probability of precipitation above 10 mm over the last hour', fr: 'Probabilité de précipitations supérieures à 10 mm pendant la dernière heure'}
+    'forecast.RR1w1': {de: 'Wahrscheinlichkeit für Niederschlag über 15 mm während der letzten Stunde', en: 'Probability of precipitation above 15 mm over the last hour', fr: 'Probabilité de précipitations supérieures à 15 mm pendant la dernière heure'}
+    'forecast.RR1u1': {de: 'Wahrscheinlichkeit für Niederschlag über 25 mm während der letzten Stunde', en: 'Probability of precipitation above 25 mm over the last hour', fr: 'Probabilité de précipitations supérieures à 25 mm pendant la dernière heure'}
+    'forecast.wwD6': {de: 'Wahrscheinlichkeit für flächigen Niederschlag der letzten 6 Stunden', en: 'Probability of stratiform precipitation over the last 6 hours', fr: 'Probabilité de précipitations stratiformes des 6 dernières heures'}
+    'forecast.wwC6': {de: 'Wahrscheinlichkeit für konvektiven Niederschlag der letzten 6 Stunden', en: 'Probability of convective precipitation over the last 6 hours', fr: 'Probabilité de précipitations convectives des 6 dernières heures'}
+    'forecast.wwT6': {de: 'Gewitterwahrscheinlichkeit der letzten 6 Stunden', en: 'Probability of thunderstorms over the last 6 hours', fr: 'Probabilité d’orage des 6 dernières heures'}
+    'forecast.wwP6': {de: 'Niederschlagswahrscheinlichkeit der letzten 6 Stunden', en: 'Probability of precipitation over the last 6 hours', fr: 'Probabilité de précipitations des 6 dernières heures'}
+    'forecast.wwL6': {de: 'Wahrscheinlichkeit für flüssigen Niederschlag der letzten 6 Stunden', en: 'Probability of liquid precipitation over the last 6 hours', fr: 'Probabilité de précipitations liquides des 6 dernières heures'}
+    'forecast.wwF6': {de: 'Wahrscheinlichkeit für gefrierenden Regen der letzten 6 Stunden', en: 'Probability of freezing rain over the last 6 hours', fr: 'Probabilité de pluie verglaçante des 6 dernières heures'}
+    'forecast.wwS6': {de: 'Wahrscheinlichkeit für festen Niederschlag der letzten 6 Stunden', en: 'Probability of solid precipitation over the last 6 hours', fr: 'Probabilité de précipitations solides des 6 dernières heures'}
+    'forecast.wwZ6': {de: 'Nieselregenwahrscheinlichkeit der letzten 6 Stunden', en: 'Probability of drizzle over the last 6 hours', fr: 'Probabilité de bruine des 6 dernières heures'}
+    'forecast.wwMd': {de: 'Nebelwahrscheinlichkeit der letzten 24 Stunden', en: 'Probability of fog over the last 24 hours', fr: 'Probabilité de brouillard des 24 dernières heures'}
+    'forecast.FX625': {de: 'Wahrscheinlichkeit für Böen ab 25 kn in den letzten 6 Stunden', en: 'Probability of gusts of at least 25 kn over the last 6 hours', fr: 'Probabilité de rafales dès 25 kn sur les 6 dernières heures'}
+    'forecast.FX640': {de: 'Wahrscheinlichkeit für Böen ab 40 kn in den letzten 6 Stunden', en: 'Probability of gusts of at least 40 kn over the last 6 hours', fr: 'Probabilité de rafales dès 40 kn sur les 6 dernières heures'}
+    'forecast.FX655': {de: 'Wahrscheinlichkeit für Böen ab 55 kn in den letzten 6 Stunden', en: 'Probability of gusts of at least 55 kn over the last 6 hours', fr: 'Probabilité de rafales dès 55 kn sur les 6 dernières heures'}
+    'forecast.wwDh': {de: 'Wahrscheinlichkeit für flächigen Niederschlag der letzten 12 Stunden', en: 'Probability of stratiform precipitation over the last 12 hours', fr: 'Probabilité de précipitations stratiformes des 12 dernières heures'}
+    'forecast.wwCh': {de: 'Wahrscheinlichkeit für konvektiven Niederschlag der letzten 12 Stunden', en: 'Probability of convective precipitation over the last 12 hours', fr: 'Probabilité de précipitations convectives des 12 dernières heures'}
+    'forecast.wwTh': {de: 'Gewitterwahrscheinlichkeit der letzten 12 Stunden', en: 'Probability of thunderstorms over the last 12 hours', fr: 'Probabilité d’orage des 12 dernières heures'}
+    'forecast.wwPh': {de: 'Niederschlagswahrscheinlichkeit der letzten 12 Stunden', en: 'Probability of precipitation over the last 12 hours', fr: 'Probabilité de précipitations des 12 dernières heures'}
+    'forecast.wwLh': {de: 'Wahrscheinlichkeit für flüssigen Niederschlag der letzten 12 Stunden', en: 'Probability of liquid precipitation over the last 12 hours', fr: 'Probabilité de précipitations liquides des 12 dernières heures'}
+    'forecast.wwFh': {de: 'Wahrscheinlichkeit für gefrierenden Regen der letzten 12 Stunden', en: 'Probability of freezing rain over the last 12 hours', fr: 'Probabilité de pluie verglaçante des 12 dernières heures'}
+    'forecast.wwSh': {de: 'Wahrscheinlichkeit für festen Niederschlag der letzten 12 Stunden', en: 'Probability of solid precipitation over the last 12 hours', fr: 'Probabilité de précipitations solides des 12 dernières heures'}
+    'forecast.wwZh': {de: 'Nieselregenwahrscheinlichkeit der letzten 12 Stunden', en: 'Probability of drizzle over the last 12 hours', fr: 'Probabilité de bruine des 12 dernières heures'}
+    'forecast.R610': {de: 'Wahrscheinlichkeit für Niederschlag über 1,0 mm während der letzten 6 Stunden', en: 'Probability of precipitation above 1.0 mm over the last 6 hours', fr: 'Probabilité de précipitations supérieures à 1,0 mm pendant les 6 dernières heures'}
+    'forecast.RRh': {de: 'Niederschlag der letzten 12 Stunden', en: 'Precipitation over the last 12 hours', fr: 'Précipitations des 12 dernières heures'}
+    'forecast.RRhc': {de: 'Niederschlag der letzten 12 Stunden, passend zum Wetterzustand', en: 'Precipitation over the last 12 hours, consistent with the significant weather', fr: 'Précipitations des 12 dernières heures cohérentes avec le temps significatif'}
+    'forecast.ww3': {de: 'Signifikanter Wetterzustand der letzten 3 Stunden', en: 'Significant weather over the last 3 hours', fr: 'Temps significatif des 3 dernières heures'}
+    'forecast.RRL1c': {de: 'Flüssiger Niederschlag der letzten Stunde, passend zum Wetterzustand', en: 'Liquid precipitation over the last hour, consistent with the significant weather', fr: 'Précipitations liquides de la dernière heure cohérentes avec le temps significatif'}
+    'forecast.Rd00': {de: 'Wahrscheinlichkeit für Niederschlag über 0,0 mm während der letzten 24 Stunden', en: 'Probability of precipitation above 0.0 mm over the last 24 hours', fr: 'Probabilité de précipitations supérieures à 0,0 mm pendant les 24 dernières heures'}
+    'forecast.Rd10': {de: 'Wahrscheinlichkeit für Niederschlag über 1,0 mm während der letzten 24 Stunden', en: 'Probability of precipitation above 1.0 mm over the last 24 hours', fr: 'Probabilité de précipitations supérieures à 1,0 mm pendant les 24 dernières heures'}
+    'forecast.RRd': {de: 'Niederschlag der letzten 24 Stunden', en: 'Precipitation over the last 24 hours', fr: 'Précipitations des 24 dernières heures'}
+    'forecast.RRdc': {de: 'Niederschlag der letzten 24 Stunden, passend zum Wetterzustand', en: 'Precipitation over the last 24 hours, consistent with the significant weather', fr: 'Précipitations des 24 dernières heures cohérentes avec le temps significatif'}
+    'forecast.Nlm': {de: 'Tiefe und mittelhohe Bewölkung unter 7000 m', en: 'Low- and mid-level cloud cover below 7000 m', fr: 'Nuages bas et moyens sous 7000 m'}
+    'forecast.wwPd': {de: 'Niederschlagswahrscheinlichkeit der letzten 24 Stunden', en: 'Probability of precipitation over the last 24 hours', fr: 'Probabilité de précipitations des 24 dernières heures'}
+    'forecast.H_BsC': {de: 'Untergrenze konvektiver Wolken', en: 'Base of convective clouds', fr: 'Base des nuages convectifs'}
+    'forecast.wwTd': {de: 'Gewitterwahrscheinlichkeit der letzten 24 Stunden', en: 'Probability of thunderstorms over the last 24 hours', fr: 'Probabilité d’orage des 24 dernières heures'}
+    'forecast.E_PPP': {de: 'Absoluter Fehler des Luftdrucks', en: 'Absolute air pressure error', fr: 'Erreur absolue de pression atmosphérique'}
+    'forecast.SunD3': {de: 'Sonnenscheindauer der letzten 3 Stunden', en: 'Sunshine duration over the last 3 hours', fr: 'Durée d’ensoleillement des 3 dernières heures'}
+    'forecast.WPc11': {de: 'Optionaler signifikanter Wetterzustand mit höchster Priorität der letzten Stunde', en: 'Optional significant weather with highest priority over the last hour', fr: 'Temps significatif optionnel prioritaire de la dernière heure'}
+    'forecast.WPc31': {de: 'Optionaler signifikanter Wetterzustand mit höchster Priorität der letzten 3 Stunden', en: 'Optional significant weather with highest priority over the last 3 hours', fr: 'Temps significatif optionnel prioritaire des 3 dernières heures'}
+    'forecast.WPc61': {de: 'Optionaler signifikanter Wetterzustand mit höchster Priorität der letzten 6 Stunden', en: 'Optional significant weather with highest priority over the last 6 hours', fr: 'Temps significatif optionnel prioritaire des 6 dernières heures'}
+    'forecast.WPch1': {de: 'Optionaler signifikanter Wetterzustand mit höchster Priorität der letzten 12 Stunden', en: 'Optional significant weather with highest priority over the last 12 hours', fr: 'Temps significatif optionnel prioritaire des 12 dernières heures'}
+    'forecast.WPcd1': {de: 'Optionaler signifikanter Wetterzustand mit höchster Priorität der letzten 24 Stunden', en: 'Optional significant weather with highest priority over the last 24 hours', fr: 'Temps significatif optionnel prioritaire des 24 dernières heures'}
+    'forecast.Sa3': {de: 'Neuschneesumme in 3 Stunden', en: 'New snow accumulation over 3 hours', fr: 'Cumul de neige fraîche en 3 heures'}
+    'forecast.Sa6': {de: 'Neuschneesumme in 6 Stunden aus 3-Stunden-Werten', en: 'New snow accumulation over 6 hours from 3-hour values', fr: 'Cumul de neige fraîche en 6 heures à partir des valeurs sur 3 heures'}
+    'forecast.Sah': {de: 'Neuschneesumme in 12 Stunden aus 6-Stunden-Werten', en: 'New snow accumulation over 12 hours from 6-hour values', fr: 'Cumul de neige fraîche en 12 heures à partir des valeurs sur 6 heures'}
+    'forecast.Sad': {de: 'Neuschneesumme in 24 Stunden aus 12-Stunden-Werten', en: 'New snow accumulation over 24 hours from 12-hour values', fr: 'Cumul de neige fraîche en 24 heures à partir des valeurs sur 12 heures'}
+    'forecast.Sa605': {de: 'Wahrscheinlichkeit für über 5 cm Neuschnee in 6 Stunden', en: 'Probability of more than 5 cm of new snow in 6 hours', fr: 'Probabilité de plus de 5 cm de neige fraîche en 6 heures'}
+    'forecast.Sa610': {de: 'Wahrscheinlichkeit für über 10 cm Neuschnee in 6 Stunden', en: 'Probability of more than 10 cm of new snow in 6 hours', fr: 'Probabilité de plus de 10 cm de neige fraîche en 6 heures'}
+    'forecast.Sa620': {de: 'Wahrscheinlichkeit für über 20 cm Neuschnee in 6 Stunden', en: 'Probability of more than 20 cm of new snow in 6 hours', fr: 'Probabilité de plus de 20 cm de neige fraîche en 6 heures'}
+    'forecast.Sah05': {de: 'Wahrscheinlichkeit für über 5 cm Neuschnee in 12 Stunden', en: 'Probability of more than 5 cm of new snow in 12 hours', fr: 'Probabilité de plus de 5 cm de neige fraîche en 12 heures'}
+    'forecast.Sah10': {de: 'Wahrscheinlichkeit für über 10 cm Neuschnee in 12 Stunden', en: 'Probability of more than 10 cm of new snow in 12 hours', fr: 'Probabilité de plus de 10 cm de neige fraîche en 12 heures'}
+    'forecast.Sah30': {de: 'Wahrscheinlichkeit für über 30 cm Neuschnee in 12 Stunden', en: 'Probability of more than 30 cm of new snow in 12 hours', fr: 'Probabilité de plus de 30 cm de neige fraîche en 12 heures'}
+    'forecast.Sad10': {de: 'Wahrscheinlichkeit für über 10 cm Neuschnee in 24 Stunden', en: 'Probability of more than 10 cm of new snow in 24 hours', fr: 'Probabilité de plus de 10 cm de neige fraîche en 24 heures'}
+    'forecast.Sad30': {de: 'Wahrscheinlichkeit für über 30 cm Neuschnee in 24 Stunden', en: 'Probability of more than 30 cm of new snow in 24 hours', fr: 'Probabilité de plus de 30 cm de neige fraîche en 24 heures'}
+    'forecast.Sad50': {de: 'Wahrscheinlichkeit für über 50 cm Neuschnee in 24 Stunden', en: 'Probability of more than 50 cm of new snow in 24 hours', fr: 'Probabilité de plus de 50 cm de neige fraîche en 24 heures'}
+    'forecast.SnCv': {de: 'Schneehöhe', en: 'Snow depth', fr: 'Hauteur de neige'}
