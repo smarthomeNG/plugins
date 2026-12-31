@@ -371,35 +371,36 @@ class PirateWeather(SmartPlugin):
             if flags.get('units') is not None and not isinstance(flags['units'], str):
                 raise ValueError('flags/units must be a string')
         for name in ('currently', 'daily', 'hourly'):
-            section = forecast.get(name)
-            if section is None:
-                continue
-            if not isinstance(section, dict):
-                raise ValueError(f'{name} must be an object')
-            if not section:
-                continue
-            if not isinstance(section.get('icon'), str):
-                raise ValueError(f'{name}/icon must be a string')
-            if name == 'currently':
-                entries = [section]
-            else:
-                entries = section.get('data')
-                if not isinstance(entries, list):
-                    raise ValueError(f'{name}/data must be a list')
-            for entry in entries:
-                if not isinstance(entry, dict) or not isinstance(entry.get('icon'), str):
-                    raise ValueError(f'{name} entries must be objects with an icon')
-                timestamp = entry.get('time')
-                if (
-                    not isinstance(timestamp, (int, float))
-                    or isinstance(timestamp, bool)
-                    or not math.isfinite(timestamp)
-                ):
-                    raise ValueError(f'{name} entries must have a finite numeric time')
-                try:
-                    datetime.datetime.fromtimestamp(timestamp)
-                except (ValueError, OverflowError, OSError) as error:
-                    raise ValueError(f'{name} entries have an out-of-range time') from error
+            self._validate_forecast_section(name, forecast.get(name))
+
+    def _validate_forecast_section(self, name: str, section: object) -> None:
+        if section is None:
+            return
+        if not isinstance(section, dict):
+            raise ValueError(f'{name} must be an object')
+        if not section:
+            return
+        if not isinstance(section.get('icon'), str):
+            raise ValueError(f'{name}/icon must be a string')
+        if name == 'currently':
+            self._validate_forecast_entry(name, section)
+            return
+        entries = section.get('data')
+        if not isinstance(entries, list):
+            raise ValueError(f'{name}/data must be a list')
+        for entry in entries:
+            self._validate_forecast_entry(name, entry)
+
+    def _validate_forecast_entry(self, name: str, entry: object) -> None:
+        if not isinstance(entry, dict) or not isinstance(entry.get('icon'), str):
+            raise ValueError(f'{name} entries must be objects with an icon')
+        timestamp = entry.get('time')
+        if not isinstance(timestamp, (int, float)) or isinstance(timestamp, bool) or not math.isfinite(timestamp):
+            raise ValueError(f'{name} entries must have a finite numeric time')
+        try:
+            datetime.datetime.fromtimestamp(timestamp)
+        except (ValueError, OverflowError, OSError) as error:
+            raise ValueError(f'{name} entries have an out-of-range time') from error
 
     def map_icon(self, icon):
         """
