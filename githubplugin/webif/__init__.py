@@ -27,8 +27,6 @@
 import cherrypy
 import os
 import json
-from copy import deepcopy
-
 from lib.item import Items
 from lib.model.smartplugin import SmartPluginWebIf
 # from ..Exception import Exception
@@ -57,16 +55,15 @@ class WebInterface(SmartPluginWebIf):
         self.plugin = plugin
         self.items = Items.get_instance()
 
-        self.tplenv = self.init_template_environment()
+        self.tplenv = self.init_template_environment(autoescape_templates=('index.html',))
 
     def collect_repos(self):
-        # remove object items from repos dict
-        repos = deepcopy(self.plugin.repos)
-        for repo in repos:
-            if 'repo' in repos[repo]:
-                del repos[repo]['repo']
-            repos[repo]['lc'] = repos[repo]['lcommit'][-8:]
-            repos[repo]['rc'] = repos[repo]['rcommit'][-8:]
+        """return the installed plugins without the git objects, with short commit ids"""
+        repos = {}
+        for name, entry in self.plugin.repos.items():
+            repos[name] = {key: value for key, value in entry.items() if key != 'repo'}
+            repos[name]['lc'] = entry['lcommit'][-8:]
+            repos[name]['rc'] = entry['rcommit'][-8:]
 
         return repos
 
@@ -145,7 +142,7 @@ class WebInterface(SmartPluginWebIf):
     @cherrypy.tools.json_out()
     def rescanDirs(self):
         try:
-            self.plugin.read_repos_from_dir(exc=True)
+            self.plugin.read_repos_from_dir()
         except Exception as e:
             cherrypy.response.status = ERR_CODE
             return {'error': str(e)}
@@ -166,8 +163,9 @@ class WebInterface(SmartPluginWebIf):
     @cherrypy.tools.json_out()
     def updateForks(self):
         try:
-            if self.plugin.fetch_github_forks(fetch=True):
-                return {'operation': 'request', 'result': 'success', 'data': self.plugin.get_github_forklist_sorted()}
+            if not self.plugin.fetch_github_forks(fetch=True):
+                raise Exception('Liste der Repos konnte nicht geladen werden')
+            return {'operation': 'request', 'result': 'success', 'data': self.plugin.get_github_forklist_sorted()}
         except Exception as e:
             cherrypy.response.status = ERR_CODE
             return {'error': str(e)}
@@ -175,7 +173,8 @@ class WebInterface(SmartPluginWebIf):
     @cherrypy.expose
     @cherrypy.tools.json_in()
     @cherrypy.tools.json_out()
-    def isRepoClean(self):
+    def getRemovalInfo(self):
+        """check whether a plugin can be removed, return the version of the original this puts back"""
         try:
             json = cherrypy.request.json
             name = json.get('name')
@@ -183,11 +182,8 @@ class WebInterface(SmartPluginWebIf):
             if not name or name not in self.plugin.repos:
                 raise Exception(f'Repo {name} ungültig oder nicht gefunden')
 
-            allow, remain, backoff = self.plugin.gh.get_rate_limit()
-            if not remain:
-                raise Exception(f'Rate limit aktiv, Vorgang nicht möglich. Bitte {int(backoff)} Sekunden warten...')
-            clean = self.plugin.is_repo_clean(name)
-            return {'operation': 'request', 'result': 'success', 'data': clean}
+            self.plugin.check_remove(name)
+            return {'operation': 'request', 'result': 'success', 'original': self.plugin.repos[name]['original']}
         except Exception as e:
             cherrypy.response.status = ERR_CODE
             return {'error': str(e)}
@@ -218,9 +214,6 @@ class WebInterface(SmartPluginWebIf):
         try:
             json = cherrypy.request.json
             plugin = json.get('plugin')
-
-            if self.plugin.supermode:
-                return {'operation': 'request', 'result': 'success', 'name': plugin}
 
             count = ''
             while os.path.exists(os.path.join(self.plugin.plg_path, f'priv_{plugin}{count}')) and int('0' + count) < 20:
@@ -274,8 +267,9 @@ class WebInterface(SmartPluginWebIf):
             force = json.get('force', False)
             if owner is not None and owner != '':
                 branches = self.plugin.fetch_github_branches_from(owner=owner, fetch=force)
-                if branches != {}:
-                    return {'operation': 'request', 'result': 'success', 'data': list(branches.keys())}
+                if not branches:
+                    raise Exception(f'Keine Branches von {owner} gefunden. Eventuell Liste der Repos neu laden')
+                return {'operation': 'request', 'result': 'success', 'data': list(branches.keys())}
         except Exception as e:
             cherrypy.response.status = ERR_CODE
             return {'error': str(e)}
@@ -291,8 +285,9 @@ class WebInterface(SmartPluginWebIf):
             branch = json.get('branch')
             if owner is not None and owner != '' and branch is not None and branch != '':
                 plugins = self.plugin.fetch_github_plugins_from(owner=owner, branch=branch, fetch=force)
-                if plugins != {}:
-                    return {'operation': 'request', 'result': 'success', 'data': plugins}
+                if not plugins:
+                    raise Exception(f'Keine Plugins in Branch {branch} von {owner} gefunden')
+                return {'operation': 'request', 'result': 'success', 'data': plugins}
         except Exception as e:
             cherrypy.response.status = ERR_CODE
             return {'error': str(e)}
@@ -307,8 +302,8 @@ class WebInterface(SmartPluginWebIf):
             if name is None or name == '' or name not in self.plugin.repos:
                 raise Exception(f'Repo {name} nicht vorhanden.')
 
-            if self.plugin.remove_plugin(name):
-                return {'operation': 'request', 'result': 'success'}
+            self.plugin.remove_plugin(name)
+            return {'operation': 'request', 'result': 'success'}
         except Exception as e:
             cherrypy.response.status = ERR_CODE
             return {'error': str(e)}
@@ -317,6 +312,12 @@ class WebInterface(SmartPluginWebIf):
     @cherrypy.tools.json_out()
     @cherrypy.tools.json_in()
     def selectPlugin(self):
+        """
+        Check (confirm not set) or execute (confirm set) the installation of a plugin
+
+        The check returns in 'warning' whether the githubplugin itself is to be replaced ('self'), and
+        whether the replacement is unable to put the original back ('self_no_restore').
+        """
         try:
             json = cherrypy.request.json
             owner = json.get('owner')
@@ -324,7 +325,11 @@ class WebInterface(SmartPluginWebIf):
             plugin = json.get('plugin')
             name = json.get('name')
             confirm = json.get('confirm')
-            rename = json.get('rename')
+            rename = bool(json.get('rename'))
+            replace = bool(json.get('replace'))
+            if replace:
+                name = plugin
+            warning = ''
 
             if owner is None or owner == '' or branch is None or branch == '' or plugin is None or plugin == '':
                 raise Exception(
@@ -332,17 +337,16 @@ class WebInterface(SmartPluginWebIf):
                 )
 
             if confirm:
-                res = self.plugin.create_repo(name, owner, plugin, branch, rename=rename)
+                res = self.plugin.create_repo(name, owner, plugin, branch, rename=rename, replace=replace)
                 msg = f'Fehler beim Erstellen des Repos "{owner}/plugins", Branch {branch}, Plugin {plugin}'
             else:
-                if not rename:
-                    res = self.plugin.check_for_repo_name(name)
-                else:
-                    res = True
-                msg = f'Repo {name} oder Plugin-Link "priv_{name}" schon vorhanden'
+                res = self.plugin.check_install(name, plugin, rename=rename, replace=replace)
+                if replace and plugin == 'githubplugin':
+                    warning = 'self' if self.plugin.can_restore(owner, branch) else 'self_no_restore'
+                msg = f'Plugin {plugin} kann nicht als {name} installiert werden'
 
             if res:
-                return {'operation': 'request', 'result': 'success'}
+                return {'operation': 'request', 'result': 'success', 'warning': warning}
             else:
                 raise Exception(msg)
         except Exception as e:

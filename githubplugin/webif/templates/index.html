@@ -64,6 +64,16 @@
 		</div>
 		<div>
 			<span id="install_modalButtons" display="block">
+				<div id="install_replace" class="my-2">
+					Das Plugin wird <strong>anstelle des Originals</strong> eingebunden. Das Original wird aufbewahrt und beim Entfernen wieder eingesetzt.
+					Von der neuen Version geänderte Daten (z.B. in einer Datenbank) werden dabei nicht zurückgesetzt.
+				</div>
+				<div id="install_self" class="my-2 alert alert-danger">
+					<span id="install_self_no_restore"><strong>Diese Version des githubplugin kann das Original nicht wieder einsetzen.</strong><br /></span>
+					Das githubplugin ersetzt sich selbst. Wenn die neue Version nicht startet oder das Original nicht wieder einsetzen kann,
+					muss das im SmartHomeNG-Verzeichnis von Hand erfolgen:<br />
+					<code>rm plugins/githubplugin &amp;&amp; mv plugins/priv_repos/_originals/githubplugin plugins/githubplugin</code>
+				</div>
 				<span>Soll das Plugin wirklich installiert werden?</span><br />
 				<button type="button" class="btn btn-danger btn-sm" onclick="installPlugin(this)">Installieren</button>
 				<button type="button" class="btn btn-shng btn-sm" onclick="document.getElementById('install_ConfirmModal').style.display = 'none';">Abbrechen</button>
@@ -82,11 +92,12 @@
 		</div>
 		<div>
 			<span id="remove_modalButtons" display="block">
-				<span>Soll das Plugin wirklich gelöscht werden?</span><br />
-				<button type="button" class="btn btn-danger btn-sm" onclick="doRemovePlugin(this)">Löschen</button>
+				<div id="remove_restore" class="my-2">Das Original-Plugin (Version <span id="remove_original"></span>) wird wieder eingesetzt.</div>
+				<span>Soll das Plugin wirklich entfernt werden?</span><br />
+				<button type="button" class="btn btn-danger btn-sm" onclick="doRemovePlugin(this)">Entfernen</button>
 				<button type="button" class="btn btn-shng btn-sm" onclick="document.getElementById('remove_ConfirmModal').style.display = 'none';">Abbrechen</button>
 			</span>
-			<span id="remove_modalSpinner" display="none">Löschen wird ausgeführt. Bitte Geduld, dies kann etwas dauern... </i></span>
+			<span id="remove_modalSpinner" display="none">Entfernen wird ausgeführt. Bitte Geduld, dies kann etwas dauern... </span>
 		</div>
 	</div>		
 </div>
@@ -152,9 +163,15 @@
 							</td>
 						</tr>
 						<tr>
-							<td colspan=2>alte Version umbenennen:</td>
+							<td colspan=2><label for="rename">alte Version umbenennen:</label></td>
 							<td><input id="rename" type="checkbox" /></td>
 						</tr>
+						{% if p.allow_replace %}
+						<tr>
+							<td colspan=2><label for="replace">Original-Plugin ersetzen:</label></td>
+							<td><input id="replace" type="checkbox" onchange="javascript:Plugin_onchange(this);" /></td>
+						</tr>
+						{% endif %}
 					</table>
 				</div>
 			</form>
@@ -168,9 +185,6 @@
 {{ super() }}
 <script type="text/javascript">
 
-	var supermode = {% if p.supermode %}true{% else %}false{% endif %};
-	var plg_prefix = "{% if not p.supermode %}priv_{% endif %}";
-	
 	var rateInterval = null;
 
 	function handleUpdatedData(response, dataSet='overview') {
@@ -191,20 +205,11 @@
                         $('td:eq(6)', newRow).attr('id', plugin+'_action');
                     }
                 }
-                shngInsertText(plugin+'_name', plugin, 'plugintable', 2);
+                shngInsertText(plugin+'_name', plugin + (objResponse[plugin]['original'] ? ' (ersetzt Original ' + objResponse[plugin]['original'] + ')' : ''), 'plugintable', 2);
                 shngInsertText(plugin+'_plugin', objResponse[plugin]['plugin'], 'plugintable', 2);
                 shngInsertText(plugin+'_owner', objResponse[plugin]['owner'], 'plugintable', 2);
                 shngInsertText(plugin+'_branch', objResponse[plugin]['branch'], 'plugintable', 2);
                 shngInsertText(plugin+'_wtpath', objResponse[plugin]['disp_wt_path'], 'plugintable', 2);
-                if (objResponse[plugin]['clean']) {
-                	txt = 
-                    	'<button type="button" title="Plugin entfernen" class="btn btn-danger btn-sm" onclick="javascript:removePlugin(' +
-                    	objResponse[plugin]['owner'] + ', ' + objResponse[plugin]['branch'] + ', ' + objResponse[plugin]['plugin'] + ', ' + plugin + ');"><i class="fas fa-times"></i></button>' + 
-                    	'<button type="button" title="Pull für aktuelle Version ausführen" class="btn btn-shng btn-sm" onclick="javascript:pullRepo(' + plugin + ');"><i class="fas fa-download"></i></button>';
-                } else {
-                	txt = 'Änderungen vorhanden';
-                }
-                shngInsertText(plugin+'_action', txt, 'plugintable', 2, true);
             }
 		}
 	}
@@ -452,25 +457,38 @@
 		}
 	}
 
+	function isReplace() {
+		// replacing is only offered if enabled in the plugin configuration
+		var box = document.getElementById('replace');
+		return box !== null && box.checked;
+	}
+
+	function show(id, visible) {
+		document.getElementById(id).style.display = visible ? 'block' : 'none';
+	}
+
 	function Plugin_onchange(selObj) {
 		// called if plugin selection field is changed, get suggested priv_ name
 		var owner = document.getElementById('owner').value;
 		var branch = document.getElementById('branch').value;
 		var plugin = document.getElementById('plugin').value;
 
+		var replace = isReplace();
+
+		document.getElementById('rename').disabled = replace;
 		if (plugin != '') {
-			document.getElementById('name').value = plg_prefix + plugin;
-			if (!supermode) {
+			document.getElementById('name').value = (replace ? '' : 'priv_') + plugin;
+			if (!replace) {
 				sendData("getNameSuggestion", {"plugin": plugin},
 					function(response) {},
 					function(response) {
-						if (response["name"] != undefined && response["name"] != "") {
-							document.getElementById('name').value = plg_prefix + response["name"];
+						if (response["name"] != undefined && response["name"] != "" && !isReplace()) {
+							document.getElementById('name').value = 'priv_' + response["name"];
 						}
 					}
 				);
 			};
-			document.getElementById('name').disabled = false;
+			document.getElementById('name').disabled = replace;
 			document.getElementById('btn-plugin').disabled = false;
 		}		
 	}
@@ -484,12 +502,15 @@
 		var rename = document.getElementById('rename').checked;
 
 		if (owner != '' && branch != '' && plugin != '') {
-			sendData("selectPlugin", {'owner': owner, 'branch': branch, 'plugin': plugin, 'name': name, 'confirm': false, 'rename': rename},
+			sendData("selectPlugin", {'owner': owner, 'branch': branch, 'plugin': plugin, 'name': name, 'confirm': false, 'rename': rename, 'replace': isReplace()},
 				function(response) {
 					document.getElementById('installModal').style.display = 'none';
 				},
 				function(response) {
 					document.getElementById('installModal').style.display = 'none';
+					show('install_replace', isReplace());
+					show('install_self', response['warning'] != '');
+					show('install_self_no_restore', response['warning'] == 'self_no_restore');
 					showModal('install', owner, branch, plugin);
 				}
 			)
@@ -508,7 +529,7 @@
 		showModal('install', owner, branch, plugin);
 		if (owner != '' && branch != '' && plugin != '') {
 			spinModal('install');
-			sendData("selectPlugin", {'owner': owner, 'branch': branch, 'plugin': plugin, 'name': name, 'confirm': true, 'rename': rename},
+			sendData("selectPlugin", {'owner': owner, 'branch': branch, 'plugin': plugin, 'name': name, 'confirm': true, 'rename': rename, 'replace': isReplace()},
 				function(response) {
 					hideModal('install');
 				},
@@ -520,8 +541,9 @@
 		}
 	}
 
-	function pullRepo(name) {
+	function pullRepo(button) {
 		// try to pull from origin for given repo
+		var name = button.dataset.name;
 		if (name != '') {
 			sendData("pullRepo", {'name': name},
 				function(response) {},
@@ -531,20 +553,18 @@
 			);
 		}
 	}
-	function removePlugin(owner, branch, plugin, name) {
-		// check if plugin can be removed, show confirmation
-		if (name != '') {
-			sendData("isRepoClean", {'name': name},
+	function removePlugin(button) {
+		// show what removing the plugin will do, ask for confirmation
+		var data = button.dataset;
+		if (data.name != '') {
+			sendData("getRemovalInfo", {'name': data.name},
 				function(response) {
 					hideModal('remove');
 				},
 				function(response){
-					var clean = response['data'];
-					if (clean) {
-						showModal('remove', owner, branch, plugin, name);
-					} else {
-						alertMsg('Plugin ' + name + ' kann nicht entfernt werden, Repo ist nicht sauber (lose Dateien im Arbeitsverzeichnis, Änderungen am Index, commits nicht gepushed).')
-					}
+					document.getElementById('remove_original').textContent = response['original'];
+					show('remove_restore', response['original'] != '');
+					showModal('remove', data.owner, data.branch, data.plugin, data.name);
 				}
 			);
 		}
@@ -570,7 +590,17 @@
 	function refetch(what) {
 		// reload given HTML select field data
 		if (what == 'owner') {
-
+			sendData('updateForks', {},
+				function(response) {},
+				function(response) {
+					var item = document.getElementById('owner');
+					clearSelect(item);
+					for (const owner of response['data']) {
+						addOption(item, owner, false);
+					}
+					clearBranches();
+				}
+			);
 		}
 		if (what == 'pr') {
 			updatePulls(null, true);
@@ -666,7 +696,7 @@
 		{% for plugin in repos %}
 			<tr>
 				<td></td>
-				<td id="{{ plugin }}_name">{{ plugin }}</td>
+				<td id="{{ plugin }}_name">{{ plugin }}{% if repos[plugin].original %} (ersetzt Original {{ repos[plugin].original }}){% endif %}</td>
 				<td id="{{ plugin }}_plugin">{{ repos[plugin].plugin }}</td>
 				<td id="{{ plugin }}_owner">{{ repos[plugin].owner }}</td>
 				<td id="{{ plugin }}_branch">{{ repos[plugin].branch }}</td>
@@ -675,10 +705,11 @@
 					title="local: {{ repos[plugin].lcommit }}
 remote: {{ repos[plugin].rcommit }}">
 					{{ repos[plugin].lc }}/{{ repos[plugin].rc }}</td>
-				<td id="{{ plugin }}_action">{% if not repos[plugin].clean %}Änderungen vorhanden{% else %}
-					<button type="button" title="Plugin entfernen" class="btn btn-danger btn-sm" onclick="javascript:removePlugin('{{ repos[plugin].owner }}', '{{ repos[plugin].branch }}', '{{ repos[plugin].plugin }}', '{{ plugin }}');"><i class="fas fa-times"></i></button>
-					<button type="button" title="Pull für aktuelle Version ausführen" class="btn btn-shng btn-sm" onclick="javascript:pullRepo('{{ plugin }}');"><i class="fas fa-download"></i></button>
-					{% endif %}</td>
+				<td id="{{ plugin }}_action">
+					<button type="button" title="Plugin entfernen" class="btn btn-danger btn-sm" data-name="{{ plugin }}" data-owner="{{ repos[plugin].owner }}" data-branch="{{ repos[plugin].branch }}" data-plugin="{{ repos[plugin].plugin }}" onclick="javascript:removePlugin(this);"><i class="fas fa-times"></i></button>
+					{% if repos[plugin].clean %}
+					<button type="button" title="Pull für aktuelle Version ausführen" class="btn btn-shng btn-sm" data-name="{{ plugin }}" onclick="javascript:pullRepo(this);"><i class="fas fa-download"></i></button>
+					{% elif not repos[plugin].rcommit %}Stand auf GitHub unbekannt{% else %}Änderungen vorhanden{% endif %}</td>
 				</tr>
 		{% endfor %}
 		</tbody>

@@ -26,19 +26,19 @@
 #########################################################################
 
 import os
+from collections.abc import Iterator
 from shutil import rmtree
-from pathlib import Path
-from typing import Tuple, Union
+from typing import TypedDict, Union
 
 from lib.model.smartplugin import SmartPlugin
-from lib.shyaml import yaml_load
 from .webif import WebInterface
 from .gperror import GPError
+from .slot import REPO_DIR, PluginSlot, SlotError, SlotState, plugin_version
 
 from github import Auth
-from github import Github
+from github import Github, GithubException
 from git import Repo
-from git.exc import GitCommandError
+from git.exc import GitCommandError, GitError
 
 
 #
@@ -127,9 +127,11 @@ class GitHubHelper(object):
         """return list of allowed and remaining requests and backoff seconds"""
         try:
             rl = self._github.get_rate_limit()
-            allow = rl.core.limit
-            remain = rl.core.remaining
-            backoff = (rl.core.reset - self.dt.now()).total_seconds()
+            # PyGithub < 2.7 has no 'resources'
+            core = getattr(rl, 'resources', rl).core
+            allow = core.limit
+            remain = core.remaining
+            backoff = (core.reset - self.dt.now()).total_seconds()
             if backoff < 0:
                 backoff = 0
         except Exception as e:
@@ -279,6 +281,29 @@ class GitHubHelper(object):
         return sorted(plugins)
 
 
+PUBLISHED_REFS = 'refs/githubplugin'
+"""git refs with the last state of the branches fetched from GitHub"""
+
+
+class RepoEntry(TypedDict):
+    """An installed plugin: a link in the plugins directory into the worktree of a fork's branch."""
+
+    plugin: str  # name of the plugin directory in the worktree
+    owner: str  # owner of the GitHub fork
+    branch: str  # branch in the fork
+    gh_repo: str  # name of the fork, always 'plugins'
+    url: str  # clone URL of the fork
+    repo_path: str  # absolute path of the clone
+    wt_path: str  # absolute path of the worktree
+    disp_wt_path: str  # path of the worktree relative to the shng base directory
+    link: str  # absolute path of the link
+    repo: Repo | None  # the worktree, None if it is missing or damaged
+    clean: bool  # worktree has no changes and is not ahead of GitHub
+    lcommit: str  # local head commit
+    rcommit: str  # head commit on GitHub, '' if it could not be read
+    original: str  # version of the original plugin this one replaces, '' if none
+
+
 #
 # this IS the plugin class :)
 #
@@ -289,11 +314,12 @@ class GithubPlugin(SmartPlugin):
     This class supports testing foreign plugins by letting the user select a
     shng plugins fork and branch, and then setting up a local repo containing
     that fork. Additionally, the specified plugin will be soft-linked into the
-    "live" plugins repo worktree as a private plugin.
+    "live" plugins repo worktree, either as a private plugin ``priv_<name>`` or
+    in place of the original plugin, which is put back on removal.
     """
 
-    PLUGIN_VERSION = '2.0.0'
-    REPO_DIR = 'priv_repos'
+    PLUGIN_VERSION = '3.0.0'
+    ALLOW_MULTIINSTANCE = False
 
     def loggerr(self, msg: str):
         """log error message and raise GPError to signal WebIf"""
@@ -303,46 +329,17 @@ class GithubPlugin(SmartPlugin):
     def __init__(self, sh):
         super().__init__()
 
-        # self.repos enthält die Liste der lokal eingebundenen Fremd-Repositories
-        # mit den jeweils zugehörigen Daten über das installierte Plugin, den
-        # jeweiligen Worktree/Branch und Pfadangaben.
-        #
-        # self.repos = {
-        #   '<id1>': {
-        #     'plugin': '<plugin>',                                 # Name des installierten Plugins
-        #     'owner': '<owner>',                                    # Owner des GitHub-Forks
-        #     'branch': '<branch>'',                                # Branch im GitHub-Fork
-        #     'gh_repo': 'plugins',                                 # fix, Repo smarthomeNG/plugins
-        #     'url': f'https://github.com/{owner}/plugins.git',     # URL des Forks
-        #     'repo_path': repo_path,                               # absoluter Pfad zum Repo
-        #     'wt_path': wt_path,                                   # absoluter Pfad zum Worktree
-        #     'disp_wt_path': 'plugins/priv_repos/...'              # relativer Pfad zum Worktree vom shng-Basisverzeichnis aus
-        #     'rel_wt_path': os.path.join('..', '..', wt_path),     # relativer Pfad zum Worktree vom Repo aus
-        #     'link': os.path.join('plugins', f'priv_{plugin}'),    # absoluter Pfad-/Dateiname des Plugin-Symlinks
-        #     'rel_link_path': os.path.join(wt_path, plugin),       # Ziel der Plugin-Symlinks: relativer Pfad des Ziel-Pluginordners "unterhalb" von plugins/
-        #     'repo': repo,                                         # git.Repo(path)
-        #     'clean': bool,                                        # repo is clean and synced?
-        #     'lcommit': str,                                       # local commit head
-        #     'rcommit': str                                        # remote commit head
-        #   },
-        #   '<id2>': {...}
-        # }
-        self.repos = {}
+        # installed plugins by link name
+        self.repos: dict[str, RepoEntry] = {}
 
         # to make sure we really hit the right path, don't use relative paths
         # but use shngs BASE path attribute
         self.plg_path = os.path.join(self._sh.get_basedir(), 'plugins')
-        self.repo_path = os.path.join(self.plg_path, self.REPO_DIR)
-
-        # make plugins/priv_repos if not present
-        if not os.path.exists(self.repo_path):
-            self.logger.debug(f'creating repo dir {self.repo_path}')
-            os.mkdir(self.repo_path)
+        self.repo_path = os.path.join(self.plg_path, REPO_DIR)
+        os.makedirs(self.repo_path, exist_ok=True)
 
         self.gh_apikey = self.get_parameter_value('app_token')
-        self.supermode = self.get_parameter_value('supermode') == "'I KNOW WHAT I'M DOING!'"
-        if self.supermode:
-            self.logger.warning('supermode active, be very careful...')
+        self.allow_replace = bool(self.get_parameter_value('allow_replace'))
         self.gh = GitHubHelper(self._sh.shtime, apikey=self.gh_apikey, logger=self.logger)
 
         self.init_webinterface(WebInterface)
@@ -351,284 +348,220 @@ class GithubPlugin(SmartPlugin):
     # methods for handling local repos
     #
 
-    def read_repos_from_dir(self, exc: bool = False):
-        # clear stored repos
+    def read_repos_from_dir(self):
+        """
+        Rebuild the list of installed plugins from the links in the plugins directory.
+
+        Neither GitHub nor an intact worktree is needed for a plugin to be listed.
+        """
         self.repos = {}
-
-        # plugins/priv_repos not present -> no previous plugin action
-        if not os.path.exists(self.repo_path):
-            return
-
-        self.logger.debug('checking plugin links')
-        pathlist = Path(self.plg_path).glob('*')
-        for item in pathlist:
-            if not item.is_symlink():
-                # self.logger.debug(f'ignoring {item}, is not symlink')
+        for slot in self._links():
+            # '<owner>_wt_<branch>/<plugin>', the branch may contain slashes
+            worktree, plugin = os.path.split(str(slot.target))
+            owner, separator, branch = worktree.partition('_wt_')
+            if not (owner and separator and branch and plugin):
+                self.logger.debug(f'ignoring {slot.path}, target {slot.target} is not in *_wt_*/plugin form')
                 continue
-            target = os.path.join(self.plg_path, os.readlink(str(item)))
-            if not os.path.isdir(target):
-                self.logger.debug(f'ignoring link {item}, target {target} is not directory')
-                continue
+
+            self.repos[slot.name] = self._make_entry(slot, owner, plugin, branch)
+            self.logger.info(f'added plugin {plugin} with name {slot.name} in {slot.path}')
+
+        # all plugins are listed before the first, possibly slow, request to GitHub
+        for name, entry in list(self.repos.items()):
             try:
-                # plugins/priv_repos/foo_wt_bar/baz/ ->
-                # pr = 'priv_repos'
-                # wt = 'foo_wt_bar'
-                # plugin = 'baz'
-                pr, wt, plugin = self._get_last_3_path_parts(target)
-                if pr != 'priv_repos' or '_wt_' not in wt:
-                    self.logger.debug(f'ignoring {target}, not in priv_repos/*_wt_*/plugin form ')
-                    continue
-            except Exception:
-                continue
+                self.is_repo_clean(name)
+            except GPError:
+                self.logger.warning(
+                    f'state of {name} on GitHub is unknown, branch {entry["branch"]} of {entry["owner"]} deleted?'
+                )
 
-            try:
-                # owner_wt_branch
-                owner, branch = wt.split('_wt_')
-            except Exception:
-                self.logger.debug(f'ignoring {target}, not in priv_repos/*_wt_*/plugin form ')
-                continue
+        for slot in PluginSlot.all_parked(self.plg_path):
+            if slot.state is not SlotState.REPLACED:
+                self.logger.warning(
+                    f'original plugin {slot.name} is parked in {slot.parked}, but not replaced by an installed plugin. '
+                    f'Move it back to {slot.path} or remove it manually'
+                )
 
-            # surely it is possible to deduce the different path names from previously uses paths
-            # but this seems more consistent...
-            wtpath, _ = os.path.split(target)
-            repo = Repo(wtpath)
-            repo_path = os.path.join(self.repo_path, owner)
-            wt_path = os.path.join(self.repo_path, f'{owner}_wt_{branch}')
+    def _links(self) -> Iterator[PluginSlot]:
+        """iterate over all links from the plugins directory into the repo directory"""
+        for name in sorted(os.listdir(self.plg_path)):
+            if os.path.islink(os.path.join(self.plg_path, name)) and not name.startswith('.'):
+                slot = PluginSlot(self.plg_path, name)
+                if slot.target is not None:
+                    yield slot
 
-            name = str(item)[len(self.plg_path) + 1 :]
+    def _slot(self, name: str) -> PluginSlot:
+        """return the slot for the given plugin name, raise GPError if the name is invalid"""
+        try:
+            return PluginSlot(self.plg_path, name)
+        except SlotError as e:
+            self.loggerr(str(e))
+            raise
 
-            self.repos[name] = {
-                'plugin': plugin,
-                'owner': owner,
-                'branch': branch,
-                'gh_repo': 'plugins',
-                'url': f'https://github.com/{owner}/plugins.git',
-                'repo_path': repo_path,
-                'wt_path': wt_path,
-                'disp_wt_path': wt_path[len(self._sh.get_basedir()) + 1 :],
-                'rel_wt_path': os.path.join('..', f'{owner}_wt_{branch}'),
-                'link': str(item),
-                'rel_link_path': str(target),
-                'repo': repo,
-                'lcommit': '',
-                'rcommit': '',
-            }
-            self.repos[name]['clean'] = self.is_repo_clean(name, exc)
-
-            # fill head commits for local and remote branches
-            if not self.repos[name]['lcommit'] or not self.repos[name]['rcommit']:
-                self.get_head_commits(name)
-
-            self.logger.info(f'added plugin {plugin} with name {name} in {item}')
+    def _make_entry(self, slot: PluginSlot, owner: str, plugin: str, branch: str) -> RepoEntry:
+        """return the entry for a plugin; the state on GitHub is not filled in"""
+        wt_path = os.path.join(self.repo_path, f'{owner}_wt_{branch}')
+        try:
+            repo = Repo(wt_path)
+        except Exception:
+            repo = None
+        return {
+            'plugin': plugin,
+            'owner': owner,
+            'branch': branch,
+            'gh_repo': 'plugins',
+            'url': f'https://github.com/{owner}/plugins.git',
+            'repo_path': os.path.join(self.repo_path, owner),
+            'wt_path': wt_path,
+            'disp_wt_path': os.path.relpath(wt_path, self._sh.get_basedir()),
+            'link': str(slot.path),
+            'repo': repo,
+            'clean': False,
+            'lcommit': '',
+            'rcommit': '',
+            'original': slot.original_version,
+        }
 
     def check_for_repo_name(self, name: str) -> bool:
-        """check if name exists in repos or link exists"""
-        if name in self.repos or os.path.exists(os.path.join(self.plg_path, 'priv_' + name)):
+        """check that name is not in use, raise GPError if it is"""
+        if name in self.repos or os.path.lexists(os.path.join(self.plg_path, name)):
             self.loggerr(f'name {name} already taken, delete old plugin first or choose a different name.')
             return False
 
         return True
 
-    def create_repo(self, name: str, owner: str, plugin: str, branch: str = '', rename: bool = False) -> bool:
-        """create repo from given parameters"""
+    def check_install(self, name: str, plugin: str, rename: bool = False, replace: bool = False) -> PluginSlot:
+        """
+        Check whether a plugin can be installed under the given name.
 
-        if any(x in name for x in ['/', '..']) or name == self.REPO_DIR:
-            self.loggerr(f'Invalid characters in name {name} (no dirs, not "{self.REPO_DIR}")')
-            return False
+        :param name: name of the link to create
+        :param plugin: name of the plugin directory in the fork
+        :param rename: an existing plugin of that name will be renamed
+        :param replace: the plugin takes the place of the original
+        :return: slot for the name
+        :raises GPError: if it can not be installed
+        """
+        slot = self._slot(name)
+        if replace:
+            if not self.allow_replace:
+                self.loggerr('replacing original plugins is not enabled, set parameter "allow_replace"')
+            if name != plugin:
+                self.loggerr(f'plugin {plugin} can only replace {plugin}, not {name}')
+            if slot.state is SlotState.CONFLICT:
+                self.loggerr(f'{slot.path} exists beside its parked original {slot.parked}, clean up manually first')
+        elif not name.startswith('priv_'):
+            self.loggerr(f'Name {name} invalid, must start with "priv_"')
+        elif not rename:
+            self.check_for_repo_name(name)
+        return slot
 
-        if not self.supermode:
-            if not name.startswith('priv_'):
-                self.loggerr(f'Name {name} invalid, must start with "priv_"')
-                return False
+    def create_repo(
+        self, name: str, owner: str, plugin: str, branch: str = '', rename: bool = False, replace: bool = False
+    ) -> bool:
+        """
+        Install a plugin from a fork.
 
-            if not rename:
-                try:
-                    self.check_for_repo_name(name)
-                except Exception as e:
-                    self.loggerr(e.__repr__())
-                    return False
-
+        :param name: name of the link to create, ``priv_<name>`` unless replace is set
+        :param owner: owner of the fork
+        :param plugin: name of the plugin directory in the fork
+        :param branch: branch of the fork, defaults to the name of the plugin
+        :param rename: rename an existing plugin of that name to ``<name>_<version>``
+        :param replace: put the plugin in place of the original, ``remove_plugin()`` puts that back
+        :return: True, errors raise
+        :raises GPError: if the plugin could not be installed; plugins in use are as they were before
+        """
         if not owner or not plugin:
             self.loggerr(
                 f'Insufficient parameters, github user {owner} or plugin {plugin} empty, unable to fetch repo, aborting.'
             )
-            return False
-
         # if branch is not given, assume that the branch is named like the plugin
-        if not branch:
-            branch = plugin
+        branch = branch or plugin
+        if '/' in owner + plugin or any(x.startswith(('.', '-')) or '..' in x for x in (owner, plugin, branch)):
+            self.loggerr(f'Invalid characters in owner {owner}, plugin {plugin} or branch {branch}')
 
-        repo = {
-            'plugin': plugin,
-            'owner': owner,
-            'branch': branch,
-            # default to plugins repo. No further repos are managed right now
-            'gh_repo': 'plugins',
-        }
-
-        # build GitHub url from parameters. Hope they don't change the syntax...
-        repo['url'] = f'https://github.com/{owner}/{repo["gh_repo"]}.git'
-
-        # path to git repo dir, default to "plugins/priv_repos/{owner}"
-        repo['repo_path'] = os.path.join(self.repo_path, owner)
-
-        # üath to git worktree dir, default to "plugins/priv_repos/{owner}_wt_{branch}"
-        repo['wt_path'] = os.path.join(self.repo_path, f'{owner}_wt_{branch}')
-        repo['disp_wt_path'] = repo['wt_path'][len(self._sh.get_basedir()) + 1 :]
-        repo['rel_wt_path'] = os.path.join('..', f'{owner}_wt_{branch}')
-
-        # set link location from plugin name
-        repo['link'] = os.path.join(self.plg_path, name)
-        repo['rel_link_path'] = os.path.join(self.REPO_DIR, f'{owner}_wt_{branch}', plugin)
-
-        # make plugins/priv_repos if not present
-        if not os.path.exists(self.repo_path):
-            self.logger.debug(f'creating dir {self.repo_path}')
-            os.mkdir(self.repo_path)
-
-        self.logger.debug(f'check for repo at {repo["repo_path"]}...')
-
-        if os.path.exists(repo['repo_path']) and os.path.isdir(repo['repo_path']):
-            # path exists, try to load existing repo
-            repo['repo'] = Repo(repo['repo_path'])
-
-            self.logger.debug(f'found repo {repo["repo"]} at {repo["repo_path"]}')
-
-            if 'origin' not in repo['repo'].remotes:
-                self.loggerr(f'repo at {repo["repo_path"]} has no "origin" remote set')
-                return False
-
-            origin = repo['repo'].remotes.origin
-            if origin.url != repo['url']:
-                self.loggerr(f'origin of existing repo is {origin.url}, expecting {repo["url"]}')
-                return False
-
-        else:
-            self.logger.debug(f'cloning repo at {repo["repo_path"]} from {repo["url"]}...')
-
-            # clone repo from url
-            try:
-                repo['repo'] = Repo.clone_from(repo['url'], repo['repo_path'])
-            except Exception as e:
-                self.loggerr(f'error while cloning: {e}')
-                return False
-
-        # fetch repo data
-        self.logger.debug('fetching from origin...')
-        repo['repo'].remotes.origin.fetch()
-
-        wtr = ''
-
-        # cleanup worktrees (just in case...)
+        slot = self.check_install(name, plugin, rename, replace)
+        entry = self._make_entry(slot, owner, plugin, branch)
+        self._refuse_local_work(entry)
+        if replace and name in self.repos:
+            self.check_remove(name)
         try:
-            self.logger.debug('pruning worktree')
-            repo['repo'].git.worktree('prune')
-        except Exception:
-            pass
+            self._setup_worktree(entry)
+            target = os.path.join(REPO_DIR, os.path.relpath(entry['wt_path'], self.repo_path), plugin)
+            if not os.path.isfile(os.path.join(self.plg_path, target, 'plugin.yaml')):
+                raise SlotError(f'branch {branch} of {owner} does not contain a plugin {plugin}')
+            if rename and not replace:
+                self._rename_old(name)
+            self.logger.debug(f'creating link {slot.path} to {target}...')
+            slot.link(target)
+        except (GitError, SlotError, OSError, ValueError) as e:
+            self._discard_worktree(entry)
+            self.loggerr(f'error while installing {plugin} from {owner}/{branch}: {e}')
 
-        # setup worktree
-        if not os.path.exists(repo['wt_path']):
-            self.logger.debug(f'creating worktree at {repo["wt_path"]}...')
-            wtr = repo['repo'].git.worktree('add', repo['rel_wt_path'], repo['branch'])
-
-        # path exists, try to load existing worktree
-        repo['wt'] = Repo(repo['wt_path'])
-        self.logger.debug(f'found worktree {repo["wt"]} at {repo["wt_path"]}')
-
-        # worktree not created from branch, checkout branch of existing worktree manually
-        if not wtr:
-            # get remote branch ref
-            rbranch = getattr(repo['repo'].remotes.origin.refs, repo['branch'])
-            if not rbranch:
-                self.loggerr(f'Ref {repo["branch"]} not found at origin {repo["url"]}')
-                return False
-
-            # create local branch
-            self.logger.debug(f'creating local branch {repo["branch"]}')
-            try:
-                branchref = repo['wt'].create_head(repo['branch'], rbranch)
-                branchref.set_tracking_branch(rbranch)
-                branchref.checkout()
-            except Exception as e:
-                self.loggerr(f'setting up local branch {repo["branch"]} failed: {e}')
-                return False
-
-        repo['clean'] = True
-
-        # try to rename if requested or in supermode
-        if rename or self.supermode:
-            self.logger.debug(f'renaming old link {repo["link"]}')
-            if not self._move_old_link(repo['link']):
-                # moving not possible...
-                if not self.supermode:
-                    # quit in normal mode
-                    self.loggerr(f'unable to move old link {repo["link"]}, installation needs to be repaired manually')
-                    return False
-                else:
-                    # delete in supermode
-                    self.logger.warning(f'unable to move old link {repo["link"]}, deleting it')
-                    if os.path.isdir(repo['link']):
-                        self._rmtree(repo['link'])
-                    else:
-                        os.path.delete(repo['link'])
-                    if os.path.exists(repo['link']):
-                        self.loggerr(f'error removing old link/dir {repo["link"]}')
-                        return False
-
-        self.logger.debug(f'creating link {repo["link"]} to {repo["rel_link_path"]}...')
+        previous = self.repos.get(name)
+        self.repos[name] = self._make_entry(slot, owner, plugin, branch)
+        if previous:
+            self._discard_worktree(previous)
         try:
-            os.symlink(repo['rel_link_path'], repo['link'])
-        except FileExistsError:
-            self.loggerr(
-                f'plugin link {repo["link"]} was created by someone else while we were setting up repo. Not overwriting, check link file manually'
-            )
-            return False
-
-        self.repos[name] = repo
-        self.get_head_commits(name)
-
+            self.is_repo_clean(name)
+        except GPError:
+            self.logger.warning(f'{name} is installed, but its state on GitHub is unknown')
         return True
 
-    def _move_old_link(self, name: str) -> bool:
-        if not self.supermode and not os.path.basename(name).startswith('priv_'):
-            self.loggerr(f'unable to move plugin with illegal name {name}')
-            return False
+    def _setup_worktree(self, entry: RepoEntry):
+        """
+        Clone the fork if needed and check out the branch in its worktree, updated to the state on GitHub.
 
-        """ rename old plugin link or folder and repo entry """
-        link = os.path.join(self.plg_path, name)
-        if not os.path.exists(link):
-            self.logger.debug(f'old link/folder not found: {link}')
-            return True
+        An existing worktree must not contain local work.
+        """
+        if os.path.isdir(entry['repo_path']):
+            clone = Repo(entry['repo_path'])
+            if 'origin' not in clone.remotes:
+                raise ValueError(f'repo at {entry["repo_path"]} has no "origin" remote set')
+            if clone.remotes.origin.url != entry['url']:
+                raise ValueError(f'origin of existing repo is {clone.remotes.origin.url}, expecting {entry["url"]}')
+        else:
+            self.logger.debug(f'cloning repo at {entry["repo_path"]} from {entry["url"]}...')
+            # an interrupted clone must not be taken for a usable one
+            partial = f'{entry["repo_path"]}.part'
+            if os.path.exists(partial):
+                self._rmtree(partial)
+            Repo.clone_from(entry['url'], partial)
+            os.rename(partial, entry['repo_path'])
+            clone = Repo(entry['repo_path'])
+            # a branch checked out here could not be checked out in a worktree
+            clone.git.checkout('--detach')
 
-        self.logger.debug(f'found old link/folder {link}')
+        clone.git.fetch('origin')
+        clone.git.worktree('prune')
+        remote = f'refs/remotes/origin/{entry["branch"]}'
+        if os.path.exists(entry['wt_path']):
+            Repo(entry['wt_path']).git.checkout('-B', entry['branch'], remote)
+        else:
+            self.logger.debug(f'creating worktree at {entry["wt_path"]}...')
+            clone.git.worktree('add', '--track', '-B', entry['branch'], entry['wt_path'], remote)
+        self._mark_published(clone, entry['branch'])
 
-        # try plugin.yaml
-        plgyml = os.path.join(link, 'plugin.yaml')
-        if not os.path.exists(plgyml):
-            self.loggerr(f'plugin.yaml not found for {link}, aborting')
-            return False
+    def _mark_published(self, repo: Repo, branch: str):
+        """remember the state on GitHub, so its commits are not taken for local ones after a force-push"""
+        repo.git.update_ref(f'{PUBLISHED_REFS}/{branch}', f'refs/remotes/origin/{branch}')
 
-        try:
-            yaml = yaml_load(plgyml, ignore_notfound=True)
-            ver = yaml['plugin']['version']
-            self.logger.debug(f'found old version {ver}')
-            newlink = f'{link}_{ver}'
-            os.rename(link, newlink)
-            self.logger.debug(f'renamed {link} to {newlink}')
-            try:
-                # try to move repo entry to new name (if repo exists)
-                # ignore if repo name is not existent
-                name_new = f'{name}_{ver}'
-                self.repos[name_new] = self.repos[name]
-                del self.repos[name]
-                # also change stored link
-                self.repos[name_new]['link'] += f'_{ver}'
-            except KeyError:
-                pass
-            return True
-        except Exception as e:
-            self.loggerr(f'error renaming old plugin: {e}')
-            return False
+    def _rename_old(self, name: str):
+        """rename an existing plugin and its entry to ``<name>_<version>``"""
+        path = os.path.join(self.plg_path, name)
+        if not os.path.lexists(path):
+            return
+        version = plugin_version(self._slot(name).path)
+        if not version:
+            raise SlotError(f'version of {path} not found, not renaming it')
+        name_new = f'{name}_{version}'
+        path_new = os.path.join(self.plg_path, name_new)
+        if os.path.lexists(path_new):
+            raise SlotError(f'{path_new} already exists, not renaming {path}')
+        os.rename(path, path_new)
+        self.logger.debug(f'renamed {path} to {path_new}')
+        if name in self.repos:
+            self.repos[name_new] = self.repos.pop(name)
+            self.repos[name_new]['link'] = path_new
 
     def _rmtree(self, path: str):
         """remove path tree, also try to remove .DS_Store if present"""
@@ -648,82 +581,110 @@ class GithubPlugin(SmartPlugin):
                 # Try again, but finally give up if error persists
                 rmtree(path)
 
-    def remove_plugin(self, name: str) -> bool:
-        """remove plugin link, worktree and if not longer needed, local repo"""
+    def _worktree_in_use(self, entry: RepoEntry, ignore: str = '') -> bool:
+        """tell whether a link other than ignore points into the worktree of the entry"""
+        worktree = os.path.relpath(entry['wt_path'], self.repo_path)
+        return any(
+            slot.target is not None and slot.target.is_relative_to(worktree)
+            for slot in self._links()
+            if slot.name != ignore
+        )
+
+    def _has_local_work(self, path: str, *revisions: str) -> bool:
+        """
+        Tell whether a repository contains anything that was never on GitHub.
+
+        Needs no connection, and commits count as published even if their branch has been deleted on GitHub.
+
+        :param path: path of the clone or worktree
+        :param revisions: git revisions to check for commits
+        """
+        try:
+            repo = Repo(path)
+            return repo.is_dirty(untracked_files=True) or bool(
+                repo.git.rev_list('--max-count=1', *revisions, '--not', '--remotes', f'--glob={PUBLISHED_REFS}')
+            )
+        except Exception as e:
+            self.logger.warning(f'unable to check {path} for local changes: {e}')
+            return True
+
+    def _refuse_local_work(self, entry: RepoEntry):
+        """raise GPError if the worktree of the entry contains local work"""
+        if os.path.exists(entry['wt_path']) and self._has_local_work(entry['wt_path'], 'HEAD'):
+            self.loggerr(
+                f'{entry["disp_wt_path"]} contains local changes or commits, or can not be checked. '
+                f'Push or discard them there with git, or delete that directory to discard them, then try again.'
+            )
+
+    def check_remove(self, name: str):
+        """
+        Check whether a plugin can be removed or replaced without losing local work.
+
+        A worktree that other plugins use as well is not removed and may contain local work.
+
+        :param name: name of the link
+        :raises GPError: if it can not be removed
+        """
         if name not in self.repos:
             self.loggerr(f'plugin entry {name} not found.')
-            return False
+        if not self._worktree_in_use(self.repos[name], ignore=name):
+            self._refuse_local_work(self.repos[name])
 
-        (allow, remain, backoff) = self.gh.get_rate_limit()
-        if not remain:
-            self.loggerr(f'rate limit active, operation not possible. Wait {backoff} seconds...')
-            return False
+    def _discard_worktree(self, entry: RepoEntry):
+        """
+        Remove worktree and clone of an entry, as far as they are neither in use nor contain local work.
 
-        if not self.is_repo_clean(name):
-            self.loggerr(f'repo {name} is not synced or dirty, not removing.')
-            return False
-
-        # get all data to remove
-        repo = self.repos[name]
-        link_path = repo['link']
-        wt_path = repo['wt_path']
-        repo_path = repo['repo_path']
-        owner = repo['owner']
-        branch = repo['branch']
-        # check if repo is used by other plugins
-        last_repo = True
-        last_branch = True
-        for r in self.repos:
-            if r == name:
-                continue
-            if self.repos[r]['owner'] == owner:
-                last_repo = False
-
-                if self.repos[r]['branch'] == branch:
-                    last_branch = False
-                    break
-
-                break
-
-        err = []
+        Errors are logged only, the plugin itself is already removed.
+        """
+        if not os.path.isdir(entry['repo_path']) or self._worktree_in_use(entry):
+            return
+        wt_path = entry['wt_path']
         try:
-            self.logger.debug(f'removing link {link_path}')
-            os.remove(link_path)
-        except Exception as e:
-            err.append(e)
-
-        if last_branch:
-            try:
+            clone = Repo(entry['repo_path'])
+            if os.path.exists(wt_path):
+                if self._has_local_work(wt_path, 'HEAD'):
+                    self.logger.warning(f'keeping {wt_path}, it contains local changes')
+                    return
                 self.logger.debug(f'removing worktree {wt_path}')
-                self._rmtree(wt_path)
-            except Exception as e:
-                err.append(e)
-            try:
-                self.logger.debug('pruning worktree')
-                repo['repo'].git.worktree('prune')
-            except Exception as e:
-                err.append(e)
+                clone.git.worktree('remove', '--force', wt_path)
+            # a branch with slashes has its worktree in subdirectories
+            parent = os.path.dirname(wt_path)
+            while parent != self.repo_path and os.path.isdir(parent) and not os.listdir(parent):
+                os.rmdir(parent)
+                parent = os.path.dirname(parent)
 
-            if last_repo:
-                try:
-                    self.logger.debug(f'repo {repo_path} is no longer used, removing')
-                    self._rmtree(repo_path)
-                except Exception as e:
-                    err.append(e)
+            clone.git.worktree('prune')
+            if entry['branch'] in clone.heads:
+                clone.git.branch('-D', entry['branch'])
+            worktrees = clone.git.worktree('list', '--porcelain').splitlines()
+            if sum(line.startswith('worktree ') for line in worktrees) > 1:
+                self.logger.info(f'keeping repo {entry["repo_path"]} as it is still in use')
+            elif self._has_local_work(entry['repo_path'], '--branches') or clone.git.stash('list'):
+                self.logger.warning(f'keeping repo {entry["repo_path"]}, it contains local changes')
             else:
-                self.logger.info(f'keeping repo {repo_path} as it is still in use')
-        else:
-            self.logger.info(f'keeping worktree {wt_path} as it is still in use')
+                self.logger.debug(f'repo {entry["repo_path"]} is no longer used, removing')
+                self._rmtree(entry['repo_path'])
+        except Exception as e:
+            self.logger.warning(f'error while cleaning up {wt_path}: {e}')
 
-        # remove repo entry from plugin dict
-        del self.repos[name]
-        del repo
+    def remove_plugin(self, name: str) -> bool:
+        """
+        Remove a plugin with its worktree and put the original back if it replaced one.
 
-        if err:
-            msg = ', '.join([str(x) for x in err])
-            self.loggerr(f'error(s) occurred while removing plugin: {msg}')
-            return False
+        Needs no connection to GitHub. Worktree and clone stay if other plugins use them.
 
+        :param name: name of the link
+        :return: True, errors raise
+        :raises GPError: if there is local work, the link could not be removed or the original not be put back
+        """
+        self.check_remove(name)
+        try:
+            restored = self._slot(name).unlink()
+        except (SlotError, OSError) as e:
+            self.loggerr(f'error while removing plugin {name}: {e}')
+            raise
+        self.logger.info(f'removed {name}' + (', original plugin is back in place' if restored else ''))
+        self._discard_worktree(self.repos.pop(name))
         return True
 
     #
@@ -735,13 +696,15 @@ class GithubPlugin(SmartPlugin):
 
         entry = self.repos[name]
         local = entry['repo']
+        if local is None:
+            return False
 
         # get remote and local branch heads
         try:
+            entry['lcommit'] = local.head.commit.hexsha
             remote = self.gh.get_repo(entry['owner'], entry['gh_repo'])
             r_branch = remote.get_branch(branch=entry['branch'])
             entry['rcommit'] = r_branch.commit.sha
-            entry['lcommit'] = local.heads[entry['branch']].commit.hexsha
             return True
         except AttributeError:
             if exc:
@@ -762,6 +725,10 @@ class GithubPlugin(SmartPlugin):
 
         entry = self.repos[name]
         local = entry['repo']
+        if local is None:
+            return False
+
+        published = self.get_head_commits(name, exc)
 
         # abort if worktree isn't clean
         if local.is_dirty() or local.untracked_files != []:
@@ -769,7 +736,7 @@ class GithubPlugin(SmartPlugin):
             self.repos[name]['clean'] = False
             return False
 
-        if not self.get_head_commits(name, exc):
+        if not published:
             return False
 
         clean = entry['lcommit'] == entry['rcommit']
@@ -801,6 +768,8 @@ class GithubPlugin(SmartPlugin):
             return False
 
         repo = self.repos[name]['repo']
+        if repo is None:
+            return False
         org = None
         try:
             org = repo.remotes.origin
@@ -813,7 +782,8 @@ class GithubPlugin(SmartPlugin):
             return False
 
         try:
-            org.pull()
+            org.pull(ff_only=True)
+            self._mark_published(repo, self.repos[name]['branch'])
             self.get_head_commits(name)
             return True
         except Exception as e:
@@ -893,6 +863,17 @@ class GithubPlugin(SmartPlugin):
             return self.gh.pulls.get(number, {})
         else:
             return self.gh.pulls
+
+    def can_restore(self, owner: str, branch: str) -> bool:
+        """tell whether the githubplugin in the given branch is able to put replaced originals back"""
+        fork = self.gh.get_repo(owner, 'plugins')
+        if fork is None:
+            return False
+        try:
+            fork.get_contents('githubplugin/slot.py', ref=branch)
+            return True
+        except GithubException:
+            return False
 
     #
     # methods to run git actions based on github data
@@ -978,13 +959,13 @@ class GithubPlugin(SmartPlugin):
         self.logger.dbghigh(self.translate("Methode '{method}' aufgerufen", {'method': 'run()'}))
         self.alive = True  # if using asyncio, do not set self.alive here. Set it in the session coroutine
 
+        self.read_repos_from_dir()
         try:
             self.setup_github()
             self.fetch_github_pulls()
             self.fetch_github_forks()
-            self.read_repos_from_dir()
-        except GPError:
-            pass
+        except Exception as e:
+            self.logger.warning(f'GitHub data not available: {e}')
 
     def stop(self):
         """
@@ -992,17 +973,3 @@ class GithubPlugin(SmartPlugin):
         """
         self.logger.dbghigh(self.translate("Methode '{method}' aufgerufen", {'method': 'stop()'}))
         self.alive = False  # if using asyncio, do not set self.alive here. Set it in the session coroutine
-
-    #
-    # helper methods
-    #
-
-    def _get_last_3_path_parts(self, path: str) -> Tuple[str, str, str]:
-        """return last 3 parts of a path"""
-        try:
-            head, l3 = os.path.split(path)
-            head, l2 = os.path.split(head)
-            _, l1 = os.path.split(head)
-            return (l1, l2, l3)
-        except Exception:
-            return ('', '', '')

@@ -12,7 +12,7 @@ plugin:
 #    documentation: ''              # An url to optional plugin doc - NOT the url to user_doc!!!
 #    support: https://knx-user-forum.de/forum/supportforen/smarthome-py
 
-    version: 2.0.0                  # Plugin version (must match the version specified in __init__.py)
+    version: 3.0.0                  # Plugin version (must match the version specified in __init__.py)
 
     # these min/max-versions MUST be given in quotes, or e.g. 3.10 will be interpreted as 3.1 (3.1 < 3.9 < 3.10)
     sh_minversion: '2.0.0'                 # minimum shNG version to use this plugin
@@ -34,13 +34,12 @@ parameters:
             de: 'App-Token zum Zugriff auf GitHub (optional)'
             en: 'App token for accessing GitHub (optional)'
 
-    # allow arbitrary targets to be set and overwritten. Do not use this.
-    supermode:
-        type: str
-        default: ''
+    allow_replace:
+        type: bool
+        default: false
         description:
-            de: 'Nur zu Entwicklungszwecken. Nicht verwenden.'
-            en: 'Only for development, do not use.'
+            de: 'Erlaubt, Plugins anstelle des Originals zu installieren, z.B. um einen Pull Request zu testen. Das Original wird beim Entfernen wieder eingesetzt. Während des Tests zeigt git Änderungen im plugins-Verzeichnis an.'
+            en: 'Allow installing plugins in place of the original, e.g. to try out a pull request. The original is put back on removal. During the test, git reports changes in the plugins directory.'
 
 
 item_attributes: NONE
