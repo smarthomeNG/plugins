@@ -419,8 +419,9 @@ class TestInstanceItems(unittest.TestCase):
         self.assertEqual(self.rig.item('weather.home.upcoming.sturm.str')(), 'Upcoming wind')
 
         self.get.side_effect = requests.ConnectionError('unavailable')
+        job = self.rig.job('update_warnings')
         with self.assertRaises(requests.ConnectionError):
-            self.rig.job('update_warnings').fire()
+            job.fire()
         self.assertEqual(late(), 1)
         self.assertEqual(self.rig.item('weather.home.upcoming.sturm')(), 1)
         self.assertEqual(self.rig.item('weather.home.upcoming.sturm.str')(), 'Upcoming wind')
