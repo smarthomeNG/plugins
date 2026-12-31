@@ -74,7 +74,7 @@ class GitHubHelper(object):
         # github class instance
         self._github = None
 
-        # contains a list of all smarthomeNG/plugins forks after fetching from GitHub:
+        # contains smarthomeNG/plugins and all its forks after fetching from GitHub:
         #
         # self.forks = {
         #   'owner': {
@@ -188,6 +188,12 @@ class GitHubHelper(object):
         return True
 
     def get_forks(self, fetch: bool = False) -> bool:
+        """
+        read the forks of smarthomeNG/plugins and the main repo itself into self.forks
+
+        :param fetch: ask GitHub even if the forks are cached
+        :return: False if GitHub is not available
+        """
         if not self._github:
             self.login()
 
@@ -201,7 +207,7 @@ class GitHubHelper(object):
 
         self.forks = {}
         try:
-            for fork in self.git_repo.get_forks():
+            for fork in [self.git_repo, *self.git_repo.get_forks()]:
                 self.forks[fork.full_name.split('/')[0]] = {'repo': fork}
         except AttributeError:
             self.logger.warning('github object not created. Check rate limit.')

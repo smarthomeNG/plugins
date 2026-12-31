@@ -15,9 +15,11 @@ from tests.plugin_contract.base import make_plugin_instance
 class FakeRepo:
     """the parts of the GitHub repo API that list folders and compare branches"""
 
-    def __init__(self, git):
+    def __init__(self, git, owner: str = 'alice'):
         self.git = git
-        self.owner = SimpleNamespace(login='alice')
+        self.owner = SimpleNamespace(login=owner)
+        self.full_name = f'{owner}/plugins'
+        self.forks: list[FakeRepo] = []
         self.error: Exception | None = None
         self.compared = 0
 
@@ -25,11 +27,14 @@ class FakeRepo:
         tree = self.git.heads[ref].commit.tree
         return [SimpleNamespace(path=entry.path, type='dir' if entry.type == 'tree' else 'file') for entry in tree]
 
+    def get_forks(self):
+        return self.forks
+
     def compare(self, base: str, head: str):
         self.compared += 1
         if self.error:
             raise self.error
-        branch = head.removeprefix('alice:')
+        branch = head.split(':', maxsplit=1)[1]
         names = self.git.git.diff('--name-only', f'{base}...{branch}').splitlines()
         return SimpleNamespace(files=[SimpleNamespace(filename=name) for name in names[:300]])
 
@@ -126,3 +131,25 @@ def test_comparison_is_cached_with_the_branch(plugin, github, alice):
     assert github.compared == 1
     alice.commit('fix', bar='1.3.0')
     assert plugin.identify_plugin('alice', 'fix', plugins, fetch=True) == (['bar', 'foo'], '')
+
+
+def test_branches_of_the_main_repo_are_available(alice):
+    main = FakeRepo(alice.repo, 'smarthomeNG')
+    fork = FakeRepo(alice.repo, 'alice')
+    main.forks = [fork]
+    helper = GitHubHelper(None, logging.getLogger('test'))
+    helper._github = object()
+    helper.git_repo = main
+    alice.commit('add-new', new='1.0.0')
+
+    assert helper.get_forks()
+    assert sorted(helper.forks) == ['alice', 'smarthomeNG']
+    assert 'new' in helper.get_plugins_from(owner='smarthomeNG', branch='add-new')
+    assert helper.get_changed_dirs('smarthomeNG', 'add-new') == {'new'}
+
+
+def test_forks_are_fetched_again_after_github_was_unavailable():
+    helper = GitHubHelper(None, logging.getLogger('test'))
+    helper._github = SimpleNamespace(get_repo=lambda name: None)
+    assert not helper.get_forks()
+    assert helper.forks == {}
