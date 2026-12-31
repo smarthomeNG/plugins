@@ -27,16 +27,17 @@
 
 /* Modal Content/Box */
 .or-modal-content {
-  background-color: #fefefe;
+  background-color: var(--bs-body-bg, #fefefe);
+  color: var(--bs-body-color, #212529);
   margin: 15% auto; /* 15% from the top and centered */
   padding: 20px;
-  border: 1px solid #888;
+  border: 1px solid var(--bs-border-color, #888);
   width: 80%; /* Could be more or less, depending on screen size */
 }
 
 /* The Close Button */
 .or-close {
-  color: #aaa;
+  color: var(--bs-secondary-color, #aaa);
   float: right;
   font-size: 28px;
   font-weight: bold;
@@ -44,7 +45,7 @@
 
 .or-close:hover,
 .or-close:focus {
-  color: black;
+  color: var(--bs-emphasis-color, black);
   text-decoration: none;
   cursor: pointer;
 }

@@ -145,7 +145,7 @@
 								<button id='btn-ref-branch' type="button" class="btn btn-shng btn-sm" onclick="javascript:refetch('branch');">&#8635;</i></button>
 							</td>
 							<td style='padding-left: 15px;'>
-								<button id='btn-branch' disabled type="button" class="btn btn-shng btn-sm" onclick="javascript:updatePlugins(this);">Auswählen</button>
+								<button id='btn-branch' disabled type="button" class="btn btn-shng btn-sm" onclick="javascript:updatePlugins(this);">Plugins laden</button>
 							</td>
 						</tr>
 						<tr>
@@ -158,9 +158,6 @@
 							</td>
 							<td style='padding-left: 15px;'>Pluginname: </td>
 							<td><input id='name' disabled/></td>
-							<td style='padding-left: 15px;'>
-								<button id='btn-plugin' disabled type="button" class="btn btn-shng btn-sm" onclick="javascript:selectPlugin(this);">Auswählen</button>					
-							</td>
 						</tr>
 						<tr>
 							<td colspan=2><label for="rename">alte Version umbenennen:</label></td>
@@ -173,6 +170,10 @@
 						</tr>
 						{% endif %}
 					</table>
+					<div class="mt-3">
+						<button id='btn-plugin' disabled type="button" class="btn btn-shng btn-sm" onclick="javascript:selectPlugin(this);">Installieren</button>
+						<button type="button" class="btn btn-shng btn-sm" onclick="document.getElementById('installModal').style.display = 'none';">Abbrechen</button>
+					</div>
 				</div>
 			</form>
 		</div>
@@ -641,7 +642,7 @@
 
 	    			document.getElementById('installBtn').disabled = true;
 	    		} else {
-	    			bo.style.color = 'black';
+	    			bo.style.color = '';
 	    			bo.textContent = '---';	    			
 
 	    			if (rateInterval != null) {
