@@ -171,8 +171,10 @@ Folgende Informationen können im Webinterface angezeigt werden:
 Oben rechts werden allgemeine Parameter zum Plugin angezeigt.
 Der API-Schlüssel ist standardmäßig maskiert. Über das Augen-Symbol lässt er sich anzeigen
 und anschließend wieder verbergen. Das Kopier-Symbol kopiert den vollständigen Schlüssel
-auch im maskierten Zustand in die Zwischenablage; ein Häkchen zeigt für 1,5 Sekunden Erfolg,
-danach erscheint wieder das Kopier-Symbol. Ein Warnsymbol zeigt einen Fehler an.
+auch im maskierten Zustand in die Zwischenablage. Neben der URL kopiert ein weiteres
+Kopier-Symbol die vollständige Abruf-URL einschließlich des API-Schlüssels.
+Ein Häkchen zeigt Erfolg, ein Warnsymbol einen Fehler an. Die Rückmeldung bleibt bestehen,
+bis an einer anderen Stelle der Seite geklickt wird; dann erscheint wieder das Kopier-Symbol.
 Die Meldung erscheint als Tooltip am Kopier-Symbol und wird für Screenreader bereitgestellt,
 ohne die Höhe des Kopfbereichs zu verändern.
 Die Anzeige übernimmt den Hintergrund der Tabelle.

@@ -68,7 +68,7 @@
     width: 32ch;
     min-width: 0;
   }
-  .api-key-controls {
+  .api-key-controls, .url-controls {
     display: flex;
     align-items: center;
     gap: 0.5rem;
@@ -107,27 +107,41 @@
         icon.classList.toggle('fa-eye-slash', reveal);
     }
 
-    let apiKeyCopyFeedbackTimer = null;
+    const copyFeedbackRequests = new WeakMap();
 
-    async function copyApiKey() {
-        const input = document.getElementById('pirateweather-api-key');
-        const button = document.getElementById('pirateweather-copy-api-key');
-        const status = document.getElementById('pirateweather-copy-status');
+    function resetCopyFeedback(button) {
+        copyFeedbackRequests.delete(button);
+        const status = document.getElementById(button.getAttribute('aria-describedby'));
         const icon = button.querySelector('i');
-        clearTimeout(apiKeyCopyFeedbackTimer);
-        apiKeyCopyFeedbackTimer = null;
         status.textContent = '';
-        button.title = {{ _('API-Schlüssel kopieren') | tojson }};
+        button.title = button.getAttribute('aria-label');
         icon.classList.remove('fa-check', 'fa-exclamation-triangle');
         icon.classList.add('fa-copy');
+    }
+
+    document.addEventListener('click', function (event) {
+        document.querySelectorAll('.pirateweather-copy-button').forEach(function (button) {
+            if (!button.contains(event.target)) {
+                resetCopyFeedback(button);
+            }
+        });
+    }, true);
+
+    async function copyValue(buttonId, value, successMessage, failureMessage) {
+        const button = document.getElementById(buttonId);
+        const status = document.getElementById(button.getAttribute('aria-describedby'));
+        const icon = button.querySelector('i');
+        resetCopyFeedback(button);
+        const request = {};
+        copyFeedbackRequests.set(button, request);
         button.disabled = true;
         try {
             if (navigator.clipboard && navigator.clipboard.writeText) {
-                await navigator.clipboard.writeText(input.value);
+                await navigator.clipboard.writeText(value);
             } else {
                 // Plain HTTP web interfaces do not expose the Clipboard API.
                 const temporary = document.createElement('textarea');
-                temporary.value = input.value;
+                temporary.value = value;
                 temporary.style.position = 'fixed';
                 temporary.style.left = '-9999px';
                 document.body.appendChild(temporary);
@@ -140,23 +154,41 @@
                     temporary.remove();
                 }
             }
-            status.textContent = {{ _('API-Schlüssel kopiert') | tojson }};
-            icon.classList.replace('fa-copy', 'fa-check');
-            apiKeyCopyFeedbackTimer = setTimeout(function () {
-                icon.classList.replace('fa-check', 'fa-copy');
-                button.title = {{ _('API-Schlüssel kopieren') | tojson }};
-                status.textContent = '';
-                apiKeyCopyFeedbackTimer = null;
-            }, 1500);
+            if (copyFeedbackRequests.get(button) === request) {
+                status.textContent = successMessage;
+                icon.classList.replace('fa-copy', 'fa-check');
+            }
         } catch (error) {
-            console.error('Could not copy Pirate Weather API key');
-            status.textContent = {{ _('Kopieren fehlgeschlagen. Bitte API-Schlüssel manuell kopieren.') | tojson }};
-            icon.classList.replace('fa-copy', 'fa-exclamation-triangle');
+            console.error('Could not copy Pirate Weather value');
+            if (copyFeedbackRequests.get(button) === request) {
+                status.textContent = failureMessage;
+                icon.classList.replace('fa-copy', 'fa-exclamation-triangle');
+            }
         } finally {
-            button.title = status.textContent;
             button.disabled = false;
-            button.focus();
+            if (copyFeedbackRequests.get(button) === request) {
+                button.title = status.textContent;
+                button.focus();
+            }
         }
+    }
+
+    function copyApiKey() {
+        return copyValue(
+            'pirateweather-copy-api-key',
+            document.getElementById('pirateweather-api-key').value,
+            {{ _('API-Schlüssel kopiert') | tojson }},
+            {{ _('Kopieren fehlgeschlagen. Bitte API-Schlüssel manuell kopieren.') | tojson }}
+        );
+    }
+
+    function copyForecastUrl() {
+        return copyValue(
+            'pirateweather-copy-url',
+            document.getElementById('pirateweather-forecast-url').getAttribute('href'),
+            {{ _('URL kopiert') | tojson }},
+            {{ _('Kopieren fehlgeschlagen. Bitte URL manuell kopieren.') | tojson }}
+        );
     }
 
     function defineTables() {
@@ -275,13 +307,14 @@
                             aria-label="{{ _('API-Schlüssel anzeigen') }}" title="{{ _('API-Schlüssel anzeigen') }}">
                         <i class="fas fa-eye fa-fw" aria-hidden="true"></i>
                     </button>
-                    <button id="pirateweather-copy-api-key" class="btn btn-shng btn-sm" type="button"
+                    <button id="pirateweather-copy-api-key" class="btn btn-shng btn-sm pirateweather-copy-button" type="button"
+                            aria-describedby="pirateweather-copy-status"
                             onclick="copyApiKey()" aria-label="{{ _('API-Schlüssel kopieren') }}"
                             title="{{ _('API-Schlüssel kopieren') }}">
                         <i class="fas fa-copy fa-fw" aria-hidden="true"></i>
                     </button>
                 </div>
-                <span id="pirateweather-copy-status" class="visually-hidden" role="status" aria-live="polite"></span>
+                <output id="pirateweather-copy-status" class="visually-hidden" aria-live="polite"></output>
             </td>
         </tr>
 		<tr>
@@ -291,7 +324,15 @@
             </td>
             <td class="py-1" style="font-weight:bold;">URL</td>
 			<td class="py-1" colspan="3">
-                <a  target="_blank" href="{{ p._build_url() }}">{{ p._base_url }}[apikey]/...</a>
+                <div class="url-controls">
+                    <a id="pirateweather-forecast-url" target="_blank" href="{{ p._build_url() | e }}">{{ p._base_url }}[apikey]/...</a>
+                    <button id="pirateweather-copy-url" class="btn btn-shng btn-sm pirateweather-copy-button" type="button"
+                            onclick="copyForecastUrl()" aria-describedby="pirateweather-url-copy-status"
+                            aria-label="{{ _('URL kopieren') }}" title="{{ _('URL kopieren') }}">
+                        <i class="fas fa-copy fa-fw" aria-hidden="true"></i>
+                    </button>
+                </div>
+                <output id="pirateweather-url-copy-status" class="visually-hidden" aria-live="polite"></output>
             </td>
         </tr>
     </tbody>

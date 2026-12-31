@@ -16,6 +16,7 @@ class _Elements(HTMLParser):
     def __init__(self):
         super().__init__()
         self.by_id = {}
+        self.tags = {}
         self.values = {}
         self._value_id = None
 
@@ -23,6 +24,7 @@ class _Elements(HTMLParser):
         attributes = dict(attrs)
         if 'id' in attributes:
             self.by_id[attributes['id']] = attributes
+            self.tags[attributes['id']] = tag
             if tag == 'td' and attributes['id'].endswith('_value'):
                 self._value_id = attributes['id']
                 self.values[self._value_id] = ''
@@ -62,9 +64,9 @@ class TestApiKeyDisplay(unittest.TestCase):
                 ]
             )
         )
-        for language, show, copy in (
-            ('en', 'Show API key', 'Copy API key'),
-            ('fr', 'Afficher la clé API', 'Copier la clé API'),
+        for language, show, copy, copy_url in (
+            ('en', 'Show API key', 'Copy API key', 'Copy URL'),
+            ('fr', 'Afficher la clé API', 'Copier la clé API', "Copier l'URL"),
         ):
             with (
                 self.subTest(language=language),
@@ -89,6 +91,7 @@ class TestApiKeyDisplay(unittest.TestCase):
 
                 self.assertEqual(elements.by_id['pirateweather-toggle-api-key']['aria-label'], show)
                 self.assertEqual(elements.by_id['pirateweather-copy-api-key']['aria-label'], copy)
+                self.assertEqual(elements.by_id['pirateweather-copy-url']['aria-label'], copy_url)
                 for parameter in ('Lang', 'Units', 'Key', 'Cycle'):
                     self.assertIn(f'>{parameter}</td>', rendered)
                 self.assertNotIn('API-Schlüssel', rendered)
@@ -137,8 +140,17 @@ class TestApiKeyDisplay(unittest.TestCase):
         copy_button = elements.by_id['pirateweather-copy-api-key']
         self.assertEqual(copy_button['type'], 'button')
         self.assertEqual(copy_button['aria-label'], 'API-Schlüssel kopieren')
-        self.assertEqual(elements.by_id['pirateweather-copy-status']['role'], 'status')
+        self.assertEqual(elements.tags['pirateweather-copy-status'], 'output')
+        self.assertNotIn('role', elements.by_id['pirateweather-copy-status'])
+        self.assertEqual(elements.by_id['pirateweather-copy-status']['aria-live'], 'polite')
         self.assertIn('visually-hidden', elements.by_id['pirateweather-copy-status']['class'].split())
+        url_button = elements.by_id['pirateweather-copy-url']
+        self.assertEqual(url_button['type'], 'button')
+        self.assertEqual(url_button['aria-label'], 'URL kopieren')
+        self.assertEqual(url_button['aria-describedby'], 'pirateweather-url-copy-status')
+        self.assertEqual(elements.tags['pirateweather-url-copy-status'], 'output')
+        self.assertEqual(elements.by_id['pirateweather-url-copy-status']['aria-live'], 'polite')
+        self.assertEqual(elements.by_id['pirateweather-forecast-url']['href'], plugin._build_url())
 
     def test_item_values_render_as_json_or_escaped_scalar_text(self):
         values = [

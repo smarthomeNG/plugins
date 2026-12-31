@@ -4,6 +4,12 @@ plugin_translations:
     'API-Schlüssel verbergen': {'de': '=', 'en': 'Hide API key', 'fr': 'Masquer la clé API'}
     'API-Schlüssel kopieren': {'de': '=', 'en': 'Copy API key', 'fr': 'Copier la clé API'}
     'API-Schlüssel kopiert': {'de': '=', 'en': 'API key copied', 'fr': 'Clé API copiée'}
+    'URL kopieren': {'de': '=', 'en': 'Copy URL', 'fr': "Copier l'URL"}
+    'URL kopiert': {'de': '=', 'en': 'URL copied', 'fr': 'URL copiée'}
+    'Kopieren fehlgeschlagen. Bitte URL manuell kopieren.':
+        de: '='
+        en: 'Copy failed. Please copy the URL manually.'
+        fr: "La copie a échoué. Veuillez copier l'URL manuellement."
     'Kopieren fehlgeschlagen. Bitte API-Schlüssel manuell kopieren.':
         de: '='
         en: 'Copy failed. Please copy the API key manually.'
