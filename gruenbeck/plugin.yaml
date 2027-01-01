@@ -1,0 +1,87 @@
+plugin:
+    type: web
+    description:
+        de: 'Liest Werte einer Grünbeck-Enthärtungsanlage aus der Cloud'
+        en: 'Reads values from a Grünbeck water softener via the cloud'
+        fr: "Lit les valeurs d'un adoucisseur d'eau Grünbeck via le cloud"
+    maintainer: psilo909
+    state: develop
+    support: 'https://knx-user-forum.de/forum/supportforen/smarthome-py/2119366-gr%C3%BCnbeck-plugin-f%C3%BCr-cloud-only-ger%C3%A4te'
+    version: 1.0.1
+    py_minversion: '3.12'
+    sh_minversion: '1.11.0'
+    multi_instance: true
+    restartable: true
+    classname: Gruenbeck
+
+parameters:
+    username:
+        type: str
+        mandatory: true
+        description:
+            de: 'Benutzername des Grünbeck-Cloud-Kontos'
+            en: 'Grünbeck cloud account username'
+            fr: "Nom d'utilisateur du compte cloud Grünbeck"
+    password:
+        type: str
+        mandatory: true
+        hide: true
+        description:
+            de: 'Passwort des Grünbeck-Cloud-Kontos'
+            en: 'Grünbeck cloud account password'
+            fr: 'Mot de passe du compte cloud Grünbeck'
+    device_id:
+        type: str
+        default: ''
+        description:
+            de: 'Cloud-Geräte-ID; erforderlich bei mehreren Geräten'
+            en: 'Cloud device ID; required when the account has multiple devices'
+            fr: "Identifiant cloud de l'appareil ; requis si le compte comporte plusieurs appareils"
+    cycle:
+        type: int
+        default: 300
+        valid_min: 30
+        description:
+            de: 'Aktualisierungs- und Wiederholungsintervall in Sekunden'
+            en: 'Refresh and retry interval in seconds'
+            fr: "Intervalle d'actualisation et de nouvelle tentative en secondes"
+    timeout:
+        type: int
+        default: 15
+        valid_min: 1
+        description:
+            de: 'Zeitüberschreitung für Cloud-Anfragen in Sekunden'
+            en: 'Timeout for cloud requests in seconds'
+            fr: "Délai maximal des requêtes cloud en secondes"
+item_attributes:
+    gruenbeck_value:
+        type: str
+        description:
+            de: 'Name des schreibgeschützten Gerätewerts'
+            en: 'Name of the read-only device value'
+            fr: "Nom de la valeur de l'appareil en lecture seule"
+
+item_structs:
+    softliq:
+        name: 'softliQ Messwerte'
+        error:
+            type: bool
+            gruenbeck_value: has_error
+        flow:
+            type: num
+            gruenbeck_value: current_flow_rate
+        water:
+            type: num
+            gruenbeck_value: soft_water_quantity
+        salt_range:
+            type: num
+            gruenbeck_value: salt_range
+        remaining_capacity:
+            type: num
+            gruenbeck_value: remaining_capacity_percentage
+        next_service:
+            type: num
+            gruenbeck_value: next_service
+
+plugin_functions: NONE
+logic_parameters: NONE

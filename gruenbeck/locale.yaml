@@ -1,0 +1,10 @@
+plugin_translations:
+    'Items': {de: '=', en: '=', fr: 'Éléments'}
+    'Item': {de: '=', en: '=', fr: 'Élément'}
+    'Gerätewert': {de: '=', en: 'Device value', fr: "Valeur de l'appareil"}
+    'Wert': {de: '=', en: 'Value', fr: 'Valeur'}
+    'Benutzername': {de: '=', en: 'Username', fr: "Nom d'utilisateur"}
+    'Passwort': {de: '=', en: 'Password', fr: 'Mot de passe'}
+    'Geräte-ID': {de: '=', en: 'Device ID', fr: "ID de l'appareil"}
+    'Abfrageintervall (s)': {de: '=', en: 'Polling interval (s)', fr: 'Intervalle de relevé (s)'}
+    'Zeitlimit (s)': {de: '=', en: 'Timeout (s)', fr: 'Délai maximal (s)'}
