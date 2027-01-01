@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#
+# vim: set encoding=utf-8 tabstop=4 softtabstop=4 shiftwidth=4 expandtab
 #########################################################################
 #  Copyright 2016 René Frieß                      rene.friess(a)gmail.com
 #  Copyright 2022 Michael Wenzel                  wenzel_michael(a)web.de
@@ -25,150 +25,152 @@
 #
 #########################################################################
 
-from lib.model.smartplugin import SmartPlugin
-from lib.item import Items
+import threading
+import time
+from collections.abc import Callable
+from datetime import datetime
+from typing import Any
 
 import requests
-import json
-from typing import Optional
+
+from lib.model.smartplugin import SmartPlugin
 
 from .webif import WebInterface
 
-'https://creativecommons.tankerkoenig.de/json/'
+BASE_URL = 'https://creativecommons.tankerkoenig.de/json'
+REQUEST_TIMEOUT = (5, 20)  # seconds to connect, seconds to wait for data
+MAX_STATIONS_PER_REQUEST = 10  # limit of prices.php
+MIN_PRICE_CYCLE = 300  # seconds, requested by the terms of use for home automation systems
+MAX_RADIUS = 25  # km, limit of list.php
+
+DAY = 24 * 60 * 60
+DETAIL_CYCLES = {'daily': DAY, 'weekly': 7 * DAY, 'monthly': 30 * DAY}
+DETAIL_CHECK_CYCLE = 60 * 60  # seconds between two checks for missing or outdated station details
+
+FUELS = ('e5', 'e10', 'diesel')
+
+# tankerkoenig_attr in lower case -> key in the data of a station
+STATUS_KEYS = {'e5': 'e5', 'e10': 'e10', 'diesel': 'diesel', 'open': 'open'}
+DETAIL_KEYS = {
+    key.lower(): key for key in ('street', 'houseNumber', 'postCode', 'place', 'address', 'brand', 'name', 'lng', 'lat')
+}
+
+
+class TankerkoenigError(Exception):
+    """
+    A request without usable answer
+
+    :param message: reason
+    :param station_only: True if the error may concern only the requested station, False if all requests would fail
+    """
+
+    def __init__(self, message: str, station_only: bool = False) -> None:
+        super().__init__(message)
+        self.station_only = station_only
 
 
 class TankerKoenig(SmartPlugin):
-    PLUGIN_VERSION = '3.0.0'
+    """Prices, opening state and master data of petrol stations from the free API of Tankerkönig."""
 
-    _base_url = 'https://creativecommons.tankerkoenig.de/json'
-    _detail_url_suffix = 'detail.php'
-    _prices_url_suffix = 'prices.php'
-    _list_url_suffix = 'list.php'
+    PLUGIN_VERSION = '4.0.0'
+    ALLOW_MULTIINSTANCE = False
 
-    def __init__(self, sh):
+    def __init__(self, sh, **kwargs):
         """
         Initializes the plugin
 
-        For accessing the free "Tankerkönig-Spritpreis-API" you need a personal api key. For your own key register to https://creativecommons.tankerkoenig.de
+        For accessing the free "Tankerkönig-Spritpreis-API" you need a personal api key. For your own key register to
+        https://creativecommons.tankerkoenig.de
         """
-
-        # Call init code of parent class (SmartPlugin)
         super().__init__()
 
-        self.item_dict = {}
-        self.station_ids = []
-        self.station_details = {}
-        self.station_prices = {}
-        self._lat = self.get_sh()._lat
-        self._lon = self.get_sh()._lon
-        self._session = requests.Session()
-        self.alive = False
+        self.station_details: dict[str, dict] = {}
+        self.station_prices: dict[str, dict] = {}
+        self.last_price_update: datetime | None = None  # time of the last answer with prices
+        self._detail_times: dict[str, float] = {}  # station id -> time of the last answer with details
+        self._write_known_details = False  # items may have been added since the last run
+        self._faults: set[str] = set()  # requests that failed last time and have been reported
+        self._price_lock = threading.Lock()
+        self._detail_lock = threading.Lock()
 
-        # get the parameters for the plugin (as defined in metadata plugin.yaml):
-        try:
-            self.webif_pagelength = self.get_parameter_value('webif_pagelength')
-            self._apikey = self.get_parameter_value('apikey')
-            self.price_update_cycle = self.get_parameter_value('price_update_cycle')
-            self.details_update_cycle = self.get_parameter_value('details_update_cycle')
-        except KeyError as e:
-            self.logger.critical(
-                f"Plugin '{self.get_shortname()}': Inconsistent plugin (invalid metadata definition: {e} not defined)."
+        self._apikey = self.get_parameter_value('apikey')
+        self.price_update_cycle = self.get_parameter_value('price_update_cycle')
+        self.details_update_cycle = self.get_parameter_value('details_update_cycle')
+
+        if 0 < self.price_update_cycle < MIN_PRICE_CYCLE:
+            self.logger.warning(
+                f'price_update_cycle is {self.price_update_cycle} s, but the terms of use of Tankerkönig allow home '
+                f'automation systems one request every {MIN_PRICE_CYCLE} s. The API key may get blocked.'
             )
-            self._init_complete = False
-            return
 
-        # init WebInterface
         self.init_webinterface(WebInterface)
 
     def run(self):
-        """
-        Run method for the plugin
-        """
-
+        """Run method for the plugin"""
         self.logger.debug('Run method called')
-
-        # create scheduler for price data updates
-        if self.price_update_cycle > 0:
-            self.scheduler_add('update_status_data', self.update_status_data, cycle=self.price_update_cycle)
-
-        # create scheduler for detailed data updates
-        if not self.details_update_cycle == 'disabled':
-            _cycle = {'daily': 24 * 60 * 60, 'weekly': 7 * 24 * 60 * 60, 'monthly': 30.5 * 24 * 60 * 60}[
-                self.details_update_cycle
-            ]
-            self.scheduler_add('update_detail_data', self.update_detail_data, cron='init+30', cycle=_cycle)
-
+        self._write_known_details = True
         self.alive = True
 
-    def stop(self):
-        """
-        Stop method for the plugin
-        """
-
-        self.logger.debug('Stop method called')
         if self.price_update_cycle > 0:
-            self.scheduler_remove('update_status_data')
-        if not self.details_update_cycle == 'disabled':
-            self.scheduler_remove('update_detail_data')
+            self.scheduler_add('update_status_data', self.update_status_data, cycle=self.price_update_cycle)
+        if self.details_update_cycle != 'disabled':
+            self.scheduler_add('update_detail_data', self._update_due_details, cycle=DETAIL_CHECK_CYCLE, offset=20)
 
+    def stop(self):
+        """Stop method for the plugin"""
+        self.logger.debug('Stop method called')
         self.alive = False
+        self.scheduler_remove_all()
 
-    def parse_item(self, item):
+    def parse_item(self, item) -> Callable[..., Any] | None:
         """
-        Default plugin parse_item method. Is called when the plugin is initialized.
-        The plugin can, corresponding to its attribute keywords, decide what to do with
-        the item in the future, like adding it to an internal array for future reference
-        :param item:    The item to process.
-        :return:        If the plugin needs to be informed of an items change you should return a call back function
-                        like the function update_item down below. An example when this is needed is the knx plugin
-                        where parse_item returns the update_item function when the attribute knx_send is found.
-                        This means that when the items value is about to be updated, the call back function is called
-                        with the item, caller, source and dest as arguments and in case of the knx plugin the value
-                        can be sent to the knx with a knx write function within the knx plugin.
+        Register items with the attributes of the plugin
+
+        :param item: The item to process.
+        :return: update_item for items that trigger an update, otherwise None
         """
+        station_id = self.get_iattr_value(item.conf, 'tankerkoenig_id')
+        attr = (self.get_iattr_value(item.conf, 'tankerkoenig_attr') or '').lower()
+        if not (station_id and attr):
+            # an id without attribute is allowed, e.g. as reference for the items below
+            station_id = None
+        elif attr not in STATUS_KEYS and attr not in DETAIL_KEYS:
+            self.logger.warning(f"Item {item.property.path}: unknown tankerkoenig_attr '{attr}'")
+            station_id = None
 
-        if self.has_iattr(item.conf, 'tankerkoenig_id'):
-            self.logger.debug(f'parse item: {item}')
-            station_id = self.get_iattr_value(item.conf, 'tankerkoenig_id')
-            tankerkoenig_attr = self.get_iattr_value(item.conf, 'tankerkoenig_attr')
-
-            if station_id and tankerkoenig_attr:
-                self.logger.debug(
-                    f'parse_item: tankerkoenig_attr={tankerkoenig_attr} with station_id={station_id} detected, item added'
-                )
-                self.item_dict[item] = {'station_id': station_id, 'tankerkoenig_attr': tankerkoenig_attr.lower()}
-
-                if station_id not in self.station_ids:
-                    self.station_ids.append(station_id)
-
-        if self.has_iattr(item.conf, 'tankerkoenig_admin'):
-            self.logger.debug(f'parse item: {item.property.path}')
-            tankerkoenig_admin = self.get_iattr_value(item.conf, 'tankerkoenig_admin')
-            if tankerkoenig_admin == 'update':
-                return self.update_item
+        updating = (self.get_iattr_value(item.conf, 'tankerkoenig_admin') or '').lower() == 'update'
+        if station_id or updating:
+            self.add_item(item, config_data_dict={'attr': attr, 'admin': updating}, mapping=station_id)
+        if station_id and attr in DETAIL_KEYS:
+            # the details of the station may be known already
+            self._write_known_details = True
+        return self.update_item if updating else None
 
     def update_item(self, item, caller=None, source=None, dest=None):
         """
-        Item has been updated
-
-        This method is called, if the value of an item has been updated by SmartHomeNG.
-        It should write the changed value out to the device (hardware/interface) that
-        is managed by this plugin.
+        Start an update of the prices if an item with tankerkoenig_admin: update is set, and reset the item
 
         :param item: item to be updated towards the plugin
         :param caller: if given it represents the callers name
         :param source: if given it represents the source
         :param dest: if given it represents the dest
         """
+        if not self.alive or caller == self.get_fullname():
+            return
+        if self.get_item_config(item)['admin'] and item():
+            self.logger.info(f'Update of the prices started by item {item.property.path}')
+            self.trigger_price_update()
+            item(False, self.get_fullname())
 
-        if self.alive and caller != self.get_shortname():
-            self.logger.info(f'Update item: {item.property.path}, item has been changed outside this plugin')
+    def trigger_price_update(self) -> None:
+        """Update the prices now, in a thread of the scheduler."""
+        self.scheduler_trigger('update_status_data', self.update_status_data)
 
-            if self.get_iattr_value(item.conf, 'tankerkoenig_admin').lower() == 'update' and item():
-                self.logger.debug('Data update has been initiated.')
-                self.update_status_data()
-                item(False)
-            return None
+    @property
+    def station_ids(self) -> list[str]:
+        """IDs of all petrol stations used by items, each once."""
+        mappings = (self.get_item_mapping(item) for item in self.get_item_list())
+        return list(dict.fromkeys(station_id for station_id in mappings if station_id))
 
     ###################################################
     #  Public Functions
@@ -176,76 +178,53 @@ class TankerKoenig(SmartPlugin):
 
     def get_petrol_stations(
         self,
-        lat: Optional[float] = None,
-        lon: Optional[float] = None,
+        lat: float | None = None,
+        lon: float | None = None,
         price: str = 'diesel',
         sort: str = 'price',
         rad: float = 4,
-    ) -> list:
+    ) -> list[dict]:
         """
         Returns a list of information for petrol stations around a specific location and radius
         Should not be used extensively, due to performance issues on tankerkoenig side.
 
-        @param lat: latitude of center to retrieve petrol station information for
-        @param lon: longitude of center to retrieve petrol station information for
-        @param price: price type, e.g. diesel
-        @param sort: sort type, e.g. price
-        @param rad: radius in kilometers
+        :param lat: latitude of center to retrieve petrol station information for, default is the location of shng
+        :param lon: longitude of center to retrieve petrol station information for, default is the location of shng
+        :param price: price type: 'e5', 'e10', 'diesel' or 'all'
+        :param sort: 'price' or 'dist'; price type 'all' is always sorted by distance
+        :param rad: radius in kilometers, max. 25
+        :return: one dict per station, with the key 'price', or 'e5', 'e10' and 'diesel' for price type 'all'; empty
+            list if there is no station or the request failed
         """
-
-        # set default for lat and lon
-        if lat is None:
-            lat = self._lat
-        if lon is None:
-            lon = self._lon
-
-        # check if value for price
-        if price not in ['e5', 'e10', 'diesel', 'all']:
-            self.logger.info(
-                f"Plugin '{self.get_fullname()}': Used value={price} for 'price' at 'get_petrol_stations' not allowed. Set to default 'all'."
-            )
+        if price not in (*FUELS, 'all'):
+            self.logger.warning(f"get_petrol_stations: price '{price}' is not allowed, using 'all'")
             price = 'all'
-
-        # check if value for sort
-        if sort not in ['price']:
-            self.logger.info(
-                f"Plugin '{self.get_fullname()}': Used value={sort} for 'sort' at 'get_petrol_stations' not allowed. Set to default 'price'."
-            )
+        if sort not in ('price', 'dist'):
+            self.logger.warning(f"get_petrol_stations: sort '{sort}' is not allowed, using 'price'")
             sort = 'price'
+        if float(rad) > MAX_RADIUS:
+            self.logger.warning(f'get_petrol_stations: radius {rad} km is too large, using {MAX_RADIUS} km')
+            rad = MAX_RADIUS
 
-        # limit radius to 25km
-        if float(rad) > 25:
-            self.logger.info(
-                f"Plugin '{self.get_fullname()}': Used value={rad} for 'rad' at 'get_petrol_stations' not allowed. Set to max allowed value '25km'."
-            )
-            rad = 25
+        params = {
+            'lat': self.get_sh()._lat if lat is None else lat,
+            'lng': self.get_sh()._lon if lon is None else lon,
+            'rad': rad,
+            'sort': 'dist' if price == 'all' else sort,
+            'type': price,
+        }
+        try:
+            stations = self._request('list.php', params).get('stations')
+        except TankerkoenigError as e:
+            self.logger.warning(f'get_petrol_stations: {e}')
+            return []
+        if not stations:
+            self.logger.info('get_petrol_stations: no station found')
+            return []
 
-        result_stations = []
-        json_obj = self._request_stations(lat=lat, lon=lon, price=price, sort=sort, rad=rad)
-
-        keys = [
-            'place',
-            'brand',
-            'houseNumber',
-            'street',
-            'id',
-            'lng',
-            'name',
-            'lat',
-            'price',
-            'dist',
-            'isOpen',
-            'postCode',
-        ]
-        if json_obj is None or json_obj.get('stations', None) is None:
-            self.logger.warning(f"Plugin '{self.get_fullname()}': Tankerkönig didn't return any station")
-        else:
-            for i in json_obj['stations']:
-                result_station = {}
-                for key in keys:
-                    result_station[key] = i[key]
-                result_stations.append(result_station)
-        return result_stations
+        keys = ['place', 'brand', 'houseNumber', 'street', 'id', 'lng', 'name', 'lat', 'dist', 'isOpen', 'postCode']
+        keys += FUELS if price == 'all' else ['price']
+        return [{key: station.get(key) for key in keys} for station in stations]
 
     def get_petrol_station_detail(self, station_id: str) -> dict:
         """
@@ -253,401 +232,236 @@ class TankerKoenig(SmartPlugin):
 
         Should not be used extensively, due to performance issues on tankerkoenig side.
 
-        @param station_id: Internal ID of petrol station to retrieve information for
+        :param station_id: Internal ID of petrol station to retrieve information for
+        :return: details, empty dict if the request failed
         """
-
-        json_obj = self._request_station_detail(station_id)
-
-        keys = [
-            'e5',
-            'e10',
-            'diesel',
-            'street',
-            'houseNumber',
-            'postCode',
-            'place',
-            'brand',
-            'id',
-            'lng',
-            'name',
-            'lat',
-            'isOpen',
-            'openingTimes',
-            'wholeDay',
-        ]
-        result_station = {}
-
         try:
-            i = json_obj['station']
-            for key in keys:
-                result_station[key] = i[key]
-        except Exception:
-            pass
-
-        return result_station
+            return self._fetch_detail(station_id)
+        except TankerkoenigError as e:
+            self.logger.warning(f'get_petrol_station_detail: station {station_id}: {e}')
+            return {}
 
     def get_petrol_station_detail_reduced(self, station_id: str) -> dict:
         """
-        Returns reduced detail information (no príces and "open" status) for a petrol station id
+        Returns reduced detail information (no prices and "open" status) for a petrol station id
 
         Should not be used extensively, due to performance issues on tankerkoenig side.
 
-        @param station_id: Internal ID of petrol station to retrieve information for
+        :param station_id: Internal ID of petrol station to retrieve information for
+        :return: details with the additional key 'address', empty dict if the request failed
         """
-        station_details = self.get_petrol_station_detail(station_id)
+        details = self.get_petrol_station_detail(station_id)
+        return self._reduce_detail(details) if details else {}
 
-        # clean dict
-        keys_to_be_deleted = ['e5', 'e10', 'diesel', 'isOpen']
-        for item in keys_to_be_deleted:
-            if item in station_details:
-                del station_details[item]
-
-        # add address
-        _street = station_details.get('street', None)
-        _housenumber = station_details.get('houseNumber', None)
-        _postcode = station_details.get('postCode', None)
-        _place = station_details.get('place', None)
-        station_details['address'] = f'{_street} {_housenumber}\n{_postcode} {_place}'
-
-        return station_details
-
-    def get_petrol_station_prices(self, station_ids: list) -> dict:
+    def get_petrol_station_prices(self, station_ids: list[str]) -> dict[str, dict]:
         """
         Returns a dict of prices for an array of petrol station ids
 
         Recommended to be used by tankerkoenig team due to performance issues!!!
 
-        @param station_ids: Array of tankerkoenig internal petrol station ids to retrieve the prices for
+        :param station_ids: Array of tankerkoenig internal petrol station ids to retrieve the prices for
+        :return: station id -> dict with 'status', 'open' and, for open stations, the prices ('e5', 'e10', 'diesel',
+            False if the station does not sell it); unknown stations are missing; empty dict if a request failed
         """
-        _station_id_prices = self._request_station_prices(station_ids)
-
-        if _station_id_prices is None:
-            self.logger.info(
-                'get_petrol_station_prices: self._request_station_prices(station_ids) returned invalid result'
-            )
+        prices, error = self._fetch_prices(station_ids)
+        if error:
+            self.logger.warning(f'get_petrol_station_prices: {error}')
             return {}
-        _price_dict = _station_id_prices.get('prices', None)
-        for station_id in station_ids:
-            if _price_dict and isinstance(_price_dict, dict) and (station_id not in _price_dict):
-                self.logger.info(
-                    f"Plugin '{self.get_fullname()}': No result for station with id {station_id}. Check manually!"
-                )
-
-        if _price_dict and isinstance(_price_dict, dict):
-            for station_id in _price_dict:
-                if 'status' in _price_dict[station_id]:
-                    _price_dict[station_id]['open'] = (
-                        True if _price_dict[station_id]['status'].lower() == 'open' else False
-                    )
-
-        return _price_dict
+        return prices
 
     ###################################################
-    #  Plugin Functions
+    #  Update of the items
     ###################################################
 
-    def update_status_data(self):
+    def update_status_data(self) -> None:
         """
-        Gets price and status data for all defined stations and updates item values
+        Get prices and opening state of all stations used by items and write them to the items
+
+        Does nothing if an update is already running. Without an answer the items stay unchanged.
         """
-
-        self.station_prices = self.get_petrol_station_prices(self.station_ids)
-        return self.set_item_status_values()
-
-    def update_detail_data(self):
-        """
-        Gets price and status data for all defined stations and updates item values
-        """
-
-        self.station_details = self.get_station_details()
-        return self.set_item_detail_values()
-
-    def get_station_details(self):
-        """
-        Gets details for all defined stations and put it to plugin dict.
-        """
-
-        stations_details = {}
-
-        for station_id in self.station_ids:
-            station_details = self.get_petrol_station_detail_reduced(station_id)
-            stations_details[station_id] = station_details
-
-        return stations_details
-
-    def set_item_status_values(self):
-        """
-        Set values of status items
-        """
-
-        for item in self.item_dict:
-            self.logger.debug(f'set_item_status_values: handle item {item} type {item.type()}')
-            station_id = self.item_dict[item]['station_id']
-            tankerkoenig_attr = self.item_dict[item]['tankerkoenig_attr']
-
-            station_price = self.station_prices.get(station_id, None) if self.station_prices is not None else None
-            if station_price is not None:
-                value = station_price.get(tankerkoenig_attr, None)
-            else:
-                self.logger.info(
-                    f'set_item_status_values: station_id with {station_id} does not exist in station_prices.'
-                )
-                continue
-
-            self.logger.debug(
-                f'set_item_status_values: station_id={station_id}, tankerkoenig_attr={tankerkoenig_attr}, value={value}'
-            )
-            if value:
-                item(value, self.get_shortname())
-
-    def set_item_detail_values(self):
-        """
-        Set values of details items
-        """
-
-        for item in self.item_dict:
-            station_id = self.item_dict[item]['station_id']
-            tankerkoenig_attr = self.item_dict[item]['tankerkoenig_attr']
-            station_detail = self.station_details.get(station_id, None)
-            if station_detail is not None:
-                value = station_detail.get(tankerkoenig_attr, None)
-            else:
-                self.logger.info(
-                    f'set_item_status_values: station_id with {station_id} does not exist in station_details.'
-                )
-                continue
-
-            self.logger.debug(
-                f'set_item_detail_values: station_id={station_id}, tankerkoenig_attr={tankerkoenig_attr}, value={value}'
-            )
-            if value:
-                item(value, self.get_shortname())
-
-    def _request_stations(
-        self,
-        lat: Optional[float] = None,
-        lon: Optional[float] = None,
-        price: str = 'diesel',
-        sort: str = 'price',
-        rad: float = 4,
-    ) -> dict:
-        """
-        Returns a dict of information for petrol stations around a specific location and radius
-
-        Should not be used extensively, due to performance issues on tankerkoenig side.
-        https://creativecommons.tankerkoenig.de/#techInfo
-
-        URL:
-        https://creativecommons.tankerkoenig.de/json/list.php?lat=52.521&lng=13.438&rad=1.5&sort=dist&type=all&apikey=00000000-0000-0000-0000-000000000002
-
-        Reponse:
-            [
-                {                                                     Datentyp, Bedeutung
-                    "id": "474e5046-deaf-4f9b-9a32-9797b778f047",   - UUID, eindeutige Tankstellen-ID
-                    "name": "TOTAL BERLIN",                         - String, Name
-                    "brand": "TOTAL",                               - String, Marke
-                    "street": "MARGARETE-SOMMER-STR.",              - String, Straße
-                    "place": "BERLIN",                              - String, Ort
-                    "lat": 52.53083,                                - float, geographische Breite
-                    "lng": 13.440946,                               - float, geographische Länge
-                    "dist": 1.1,                                    - float, Entfernung zum Suchstandort in km
-                    "diesel": 1.109,                                \
-                    "e5": 1.339,                                     - float, Spritpreise in Euro
-                    "e10": 1.319,                                   /
-                    "isOpen": true,                                 - boolean, true, wenn die Tanke zum Zeitpunkt der Abfrage offen hat, sonst false
-                    "houseNumber": "2",                             - String, Hausnummer
-                    "postCode": 10407                               - integer, PLZ
-                },
-                {weitere Tankstelle},
-                {}
-            ]
-
-        @param lat: latitude of center to retrieve petrol station information for
-        @param lon: longitude of center to retrieve petrol station information for
-        @param price: price type, e.g. diesel
-        @param sort: sort type, e.g. price
-        @param rad: radius in kilometers
-        """
-
-        url = self._build_url(
-            f'{self._list_url_suffix}?lat={lat}&lng={lon}&rad={rad}&sort={sort}&type={price}&apikey={self._apikey}'
-        )
-        try:
-            response = self._session.get(url)
-        except Exception as e:
-            self.logger.info(
-                f"Plugin '{self.get_fullname()}': Exception when sending GET request for _request_petrol_stations: {e}"
-            )
-            return {}
-
-        try:
-            return response.json()
-        except Exception as e:
-            self.logger.info(
-                f"Plugin '{self.get_fullname()}': Exception when handling GET response to JSON for _request_petrol_stations: {e}"
-            )
-            return {}
-
-    def _request_station_detail(self, station_id: str) -> dict:
-        r"""
-        Returns detail information for a petrol station id
-        Should not be used extensively, due to performance issues on tankerkoenig side.
-        https://creativecommons.tankerkoenig.de/#techInfo
-
-        URL: https://creativecommons.tankerkoenig.de/json/detail.php?id=24a381e3-0d72-416d-bfd8-b2f65f6e5802&apikey=00000000-0000-0000-0000-000000000002
-
-        Response:
-            {
-                "ok": true,
-                "license": "CC BY 4.0 -  https:\/\/creativecommons.tankerkoenig.de",
-                "data": "MTS-K",
-                "status": "ok",
-                "station": {
-                    "id": "24a381e3-0d72-416d-bfd8-b2f65f6e5802",
-                    "name": "Esso Tankstelle",
-                    "brand": "ESSO",
-                    "street": "HAUPTSTR. 7",
-                    "houseNumber": " ",
-                    "postCode": 84152,
-                    "place": "MENGKOFEN",
-                    "openingTimes": [                                               - Array mit regulären Öffnungszeiten
-                        {
-                            "text": "Mo-Fr",
-                            "start": "06:00:00",
-                            "end": "22:30:00"
-                        },
-                        {
-                            "text": "Samstag",
-                            "start": "07:00:00",
-                            "end": "22:00:00"
-                        },
-                        {
-                            "text": "Sonntag",
-                            "start": "08:00:00",
-                            "end": "22:00:00"
-                        }
-                    ],
-                    "overrides": [                                                  - Array mit geänderten Öffnungszeiten
-                        "13.04.2017, 15:00:00 - 13.11.2017, 15:00:00: geschlossen"  - im angegebenen Zeitraum geschlossen
-                    ],
-                    "wholeDay": false,                                              - nicht ganztägig geöffnet
-                    "isOpen": false,
-                    "e5": 1.379,
-                    "e10": 1.359,
-                    "diesel": 1.169,
-                    "lat": 48.72210601,
-                    "lng": 12.44438439,
-                    "state": null                                                   - Bundesland nicht angegeben
-                }
-            }
-
-        @param station_id: Internal ID of petrol station to retrieve information for
-        """
-
-        response = None
-        url = self._build_url(f'{self._detail_url_suffix}?id={station_id}&apikey={self._apikey}')
-        try:
-            response = self._session.get(url)
-        except Exception as e:
-            self.logger.info(
-                f"Plugin '{self.get_fullname()}': Exception when sending GET request for get_petrol_station_detail: {e}, response was {response}"
-            )
-            return {}
-
-        self.logger.debug(f'{response=}')
-
-        try:
-            return response.json()
-        except Exception as e:
-            self.logger.info(
-                f"Plugin '{self.get_fullname()}': Exception when handling GET response to JSON for get_petrol_station_detail: {e}"
-            )
-            return {}
-
-    def _request_station_prices(self, station_ids: list):
-        r"""
-        Returns a json object with prices for an array of petrol station ids
-
-        Recommended to be used by tankerkoenig team due to performance issues!!!
-        https://creativecommons.tankerkoenig.de/#techInfo
-
-        URL: https://creativecommons.tankerkoenig.de/json/prices.php?ids=4429a7d9-fb2d-4c29-8cfe-2ca90323f9f8,446bdcf5-9f75-47fc-9cfa-2c3d6fda1c3b,60c0eefa-d2a8-4f5c-82cc-b5244ecae955,44444444-4444-4444-4444-444444444444&apikey=00000000-0000-0000-0000-000000000002
-
-        Response:
-            {
-                "ok": true,
-                "license": "CC BY 4.0 -  https:\/\/creativecommons.tankerkoenig.de",
-                "data": "MTS-K",
-                "prices": {
-                    "60c0eefa-d2a8-4f5c-82cc-b5244ecae955": {
-                        "status": "open",                               - Tankstelle ist offen
-                        "e5": false,                                    - kein Super
-                        "e10": false,                                   - kein E10
-                        "diesel": 1.189                                 - Tankstelle führt nur Diesel
-                    },
-                    "446bdcf5-9f75-47fc-9cfa-2c3d6fda1c3b": {
-                        "status": "closed"                              - Tankstelle ist zu
-                    },
-                    "4429a7d9-fb2d-4c29-8cfe-2ca90323f9f8": {
-                        "status": "open",
-                        "e5": 1.409,
-                        "e10": 1.389,
-                        "diesel": 1.129
-                    },
-                    "44444444-4444-4444-4444-444444444444": {
-                        "status": "no prices"                           - keine Preise für Tankstelle verfügbar
-                    }
-                }
-            }
-
-        @param station_ids: Array of tankerkoenig internal petrol station ids to retrieve the prices for
-        """
-
-        station_ids_string = ','.join(station_ids)
-        url = self._build_url(f'{self._prices_url_suffix}?ids={station_ids_string}&apikey={self._apikey}')
-
-        try:
-            response = self._session.get(url)
-        except Exception as e:
-            self.logger.info(
-                f"Plugin '{self.get_fullname()}': Exception when sending GET request for _request_station_prices: {e}"
-            )
+        if not self._price_lock.acquire(blocking=False):
+            self.logger.debug('Update of the prices is already running')
             return
-
         try:
-            return response.json()
-        except Exception as e:
-            self.logger.info(
-                f"Plugin '{self.get_fullname()}': Exception when handling GET response to JSON for _request_station_prices: {e}"
-            )
+            station_ids = self.station_ids
+            if not station_ids:
+                return
+            prices, error = self._fetch_prices(station_ids)
+            self._report('Prices', error)
+            if prices:
+                self.station_prices.update(prices)
+                self.last_price_update = self.now()
+            if not error:
+                for station_id in station_ids:
+                    missing = None if station_id in prices else 'not contained in the answer, please check the id'
+                    self._report(f'Prices of station {station_id}', missing)
+            self._set_items(prices, STATUS_KEYS)
+        finally:
+            self._price_lock.release()
+
+    def update_detail_data(self) -> None:
+        """Get the master data of all stations used by items and write them to the items"""
+        self._update_details(self.station_ids)
+
+    def _update_due_details(self) -> None:
+        """Get the master data that are missing or older than details_update_cycle."""
+        oldest = time.time() - DETAIL_CYCLES[self.details_update_cycle]
+        station_ids = self.station_ids
+        current = {
+            station_id: self.station_details[station_id]
+            for station_id in station_ids
+            if self._detail_times.get(station_id, 0) > oldest
+        }
+        if self._write_known_details:
+            self._write_known_details = False
+            self._set_items(current, DETAIL_KEYS)
+        self._update_details([station_id for station_id in station_ids if station_id not in current])
+
+    def _update_details(self, station_ids: list[str]) -> None:
+        """
+        Get the master data of stations and write them to the items
+
+        :param station_ids: ids of the stations
+        """
+        if not self._detail_lock.acquire(blocking=False):
+            self.logger.debug('Update of the station details is already running')
             return
+        try:
+            for station_id in station_ids:
+                if not self.alive:
+                    return
+                try:
+                    details = self._reduce_detail(self._fetch_detail(station_id))
+                except TankerkoenigError as e:
+                    if not e.station_only:
+                        # the other stations would fail the same way, the next check tries again
+                        self._report('Station details', str(e))
+                        return
+                    self._report(f'Details of station {station_id}', str(e))
+                    continue
+                self._report('Station details', None)
+                self._report(f'Details of station {station_id}', None)
+                self.station_details[station_id] = details
+                self._detail_times[station_id] = time.time()
+                self._set_items({station_id: details}, DETAIL_KEYS)
+        finally:
+            self._detail_lock.release()
+
+    def _set_items(self, data: dict[str, dict], keys: dict[str, str]) -> None:
+        """
+        Write values to the items
+
+        :param data: station id -> values of the station
+        :param keys: handled tankerkoenig_attr -> key of its value
+        """
+        for station_id, values in data.items():
+            for item in list(self.get_items_for_mapping(station_id)):
+                if not self.alive:
+                    return
+                attr = self.get_item_config(item)['attr']
+                if attr not in keys:
+                    continue
+                value = values.get(keys[attr])
+                if value is None or (attr in FUELS and not value):
+                    # closed stations have no prices, and a price of False means the fuel is not sold
+                    continue
+                item(value, self.get_fullname())
+
+    def _report(self, subject: str, error: str | None) -> None:
+        """
+        Log the begin and the end of a fault once
+
+        :param subject: what has been requested
+        :param error: reason of the fault, None if the request was successful
+        """
+        if error:
+            if subject in self._faults:
+                self.logger.debug(f'{subject}: {error}')
+            else:
+                self._faults.add(subject)
+                self.logger.warning(f'{subject}: {error}. Further failures are logged at debug level only.')
+        elif subject in self._faults:
+            self._faults.discard(subject)
+            self.logger.notice(f'{subject}: available again')
 
     ###################################################
-    #  Helper Functions
+    #  Requests
     ###################################################
 
-    def _build_url(self, suffix):
+    def _request(self, script: str, params: dict[str, Any]) -> dict:
         """
-        Builds a request url
-        @param suffix: url suffix
-        @return: string of the url
-        """
-        return f'{self._base_url}/{suffix}'
+        Send a request to the API, see https://creativecommons.tankerkoenig.de/#techInfo
 
-    @property
-    def station_list(self):
+        :param script: list.php, detail.php or prices.php
+        :param params: parameters of the request without the api key
+        :return: answer
+        :raises TankerkoenigError: if there is no answer or the answer is an error
         """
-        Returns a list of station ids to be requested
-        """
-        return self.station_ids
+        try:
+            response = requests.get(
+                f'{BASE_URL}/{script}', params={**params, 'apikey': self._apikey}, timeout=REQUEST_TIMEOUT
+            )
+        except requests.RequestException as e:
+            # the exception text contains the url including the api key
+            raise TankerkoenigError(f'no connection to Tankerkönig ({type(e).__name__})') from None
 
-    @property
-    def item_list(self):
-        """
-        Returns a list of items with defined station_ids
-        """
-        return list(self.item_dict.keys())
+        self.logger.debug(f'{script}: HTTP {response.status_code}, {len(response.content)} bytes')
+        try:
+            answer = response.json()
+        except ValueError:
+            answer = None
+        if not isinstance(answer, dict):
+            raise TankerkoenigError(f'invalid answer from Tankerkönig (HTTP {response.status_code})')
+        if not answer.get('ok'):
+            message = str(answer.get('message', 'unknown error'))
+            # there is no error code, only the text tells an invalid api key from an unknown station
+            raise TankerkoenigError(f"Tankerkönig reports '{message}'", station_only='key' not in message.lower())
+        return answer
 
-    @property
-    def log_level(self):
-        return self.logger.getEffectiveLevel()
+    def _fetch_prices(self, station_ids: list[str]) -> tuple[dict[str, dict], str | None]:
+        """
+        Get the prices of stations, with as many requests as the API needs for their number
+
+        :param station_ids: ids of the stations
+        :return: prices per station, and the error if a request failed
+        """
+        prices: dict[str, dict] = {}
+        for start in range(0, len(station_ids), MAX_STATIONS_PER_REQUEST):
+            ids = ','.join(station_ids[start : start + MAX_STATIONS_PER_REQUEST])
+            try:
+                answer = self._request('prices.php', {'ids': ids}).get('prices')
+            except TankerkoenigError as e:
+                return prices, str(e)
+            # without any station the answer contains an empty list
+            for station_id, station in answer.items() if isinstance(answer, dict) else ():
+                prices[station_id] = {**station, 'open': str(station.get('status')).lower() == 'open'}
+        return prices, None
+
+    def _fetch_detail(self, station_id: str) -> dict:
+        """
+        Get the details of a station
+
+        :param station_id: id of the station
+        :return: details
+        :raises TankerkoenigError: if there is no answer or the answer is an error
+        """
+        station = self._request('detail.php', {'id': station_id}).get('station')
+        if not isinstance(station, dict):
+            raise TankerkoenigError('answer without station', station_only=True)
+        keys = ('e5', 'e10', 'diesel', 'street', 'houseNumber', 'postCode', 'place', 'brand', 'id', 'lng', 'name')
+        keys += ('lat', 'isOpen', 'openingTimes', 'wholeDay')
+        return {key: station.get(key) for key in keys}
+
+    @staticmethod
+    def _reduce_detail(details: dict) -> dict:
+        """
+        Remove prices and opening state from details and add the address
+
+        :param details: details of a station
+        :return: reduced details
+        """
+        reduced = {key: value for key, value in details.items() if key not in (*FUELS, 'isOpen')}
+        street = f'{details["street"] or ""} {details["houseNumber"] or ""}'
+        place = f'{details["postCode"] or ""} {details["place"] or ""}'
+        reduced['address'] = '\n'.join(' '.join(line.split()) for line in (street, place))
+        return reduced

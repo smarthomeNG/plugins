@@ -1,10 +1,23 @@
 # translations for the web interface
 plugin_translations:
-    # Translations for the plugin specially for the web interface
-    'Wert 2':         {'de': '=', 'en': 'Value 2'}
-    'Wert 4':         {'de': '=', 'en': 'Value 4'}
-
-    # Alternative format for translations of longer texts:
-    'Hier kommt der Inhalt des Webinterfaces hin.':
-        de: '='
-        en: 'Here goes the content of the web interface.'
+    'Tankstellen':                  {'de': '=', 'en': 'Petrol stations', 'fr': 'Stations-service'}
+    'Preise aktualisieren alle':    {'de': '=', 'en': 'Update prices every', 'fr': 'Actualiser les prix toutes les'}
+    'Letzte Preisabfrage':          {'de': '=', 'en': 'Last price update', 'fr': 'Dernière actualisation des prix'}
+    'Stammdaten aktualisieren':     {'de': '=', 'en': 'Update master data', 'fr': 'Actualiser les données des stations'}
+    'täglich':                      {'de': '=', 'en': 'daily', 'fr': 'chaque jour'}
+    'wöchentlich':                  {'de': '=', 'en': 'weekly', 'fr': 'chaque semaine'}
+    'monatlich':                    {'de': '=', 'en': 'monthly', 'fr': 'chaque mois'}
+    'deaktiviert':                  {'de': '=', 'en': 'disabled', 'fr': 'désactivé'}
+    'Datenquelle':                  {'de': '=', 'en': 'Data source', 'fr': 'Source des données'}
+    'Preise jetzt abfragen':        {'de': '=', 'en': 'Get prices now', 'fr': 'Demander les prix'}
+    'Attribut':                     {'de': '=', 'en': 'Attribute', 'fr': 'Attribut'}
+    'Tankstellen-ID':               {'de': '=', 'en': 'Station ID', 'fr': 'ID de la station'}
+    'Name':                         {'de': '=', 'en': 'Name', 'fr': 'Nom'}
+    'Marke':                        {'de': '=', 'en': 'Brand', 'fr': 'Marque'}
+    'Adresse':                      {'de': '=', 'en': 'Address', 'fr': 'Adresse'}
+    'Status':                       {'de': '=', 'en': 'State', 'fr': 'État'}
+    'Öffnungszeiten':               {'de': '=', 'en': 'Opening hours', 'fr': "Heures d'ouverture"}
+    'geöffnet':                     {'de': '=', 'en': 'open', 'fr': 'ouverte'}
+    'geschlossen':                  {'de': '=', 'en': 'closed', 'fr': 'fermée'}
+    'keine Preise':                 {'de': '=', 'en': 'no prices', 'fr': 'aucun prix'}
+    'durchgehend':                  {'de': '=', 'en': 'around the clock', 'fr': '24 heures sur 24'}
