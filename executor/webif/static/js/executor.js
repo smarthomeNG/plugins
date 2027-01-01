@@ -6,6 +6,7 @@ document.addEventListener('DOMContentLoaded', () => {
 	const MAX_HINTS = 200;
 	const POLL_INTERVAL = 300;  // ms between two requests for new output
 	const POLL_RETRIES = 5;     // failed requests in a row until the page gives up
+	const FILE_TIMEOUT = 15000; // ms until the page stops waiting for a script being loaded, saved or deleted
 	const text = window.executorTexts;
 	const $id = (id) => document.getElementById(id);
 
@@ -15,6 +16,7 @@ document.addEventListener('DOMContentLoaded', () => {
 	let running = false;
 	let runId = '';            // started code that can be cancelled
 	let cancelling = false;
+	let fileBusy = false;      // a script is being loaded, saved or deleted
 	let errorLine = null;      // line handle marked in the editor
 	let messageTimer = null;
 
@@ -30,12 +32,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
 	// ---------------------------------------------------------------- requests
 
-	async function request(path, params, post) {
+	async function request(path, params, post, signal) {
 		const body = new URLSearchParams(params || {});
 		const response = await fetch(post ? path : path + '?' + body, {
 			method: post ? 'POST' : 'GET',
 			headers: { 'X-Requested-With': 'XMLHttpRequest' },
 			body: post ? body : undefined,
+			signal: signal,
 		});
 		if (!response.ok) throw new Error(response.status + ' ' + response.statusText);
 		return response.json();
@@ -189,18 +192,43 @@ document.addEventListener('DOMContentLoaded', () => {
 
 	// ---------------------------------------------------------------- files
 
-	async function load(name) {
-		if (!mayDiscard()) return;
+	/*
+	 * Sends a request for a script and passes the answer to apply(). Until then the editor is locked and no other
+	 * script can be requested, so that the answer always belongs to what the editor shows.
+	 */
+	async function requestFile(path, params, post, apply) {
+		const abort = new AbortController();
+		const timer = setTimeout(() => abort.abort(), FILE_TIMEOUT);
+		lockEditor(true);
 		try {
-			const result = await request('get_code', { filename: name });
+			const result = await request(path, params, post, abort.signal);
 			if (!result.ok) return showMessage(result.message, true);
+			apply(result);
+		} catch (error) {
+			showFailure(error);
+		} finally {
+			clearTimeout(timer);
+			lockEditor(false);
+		}
+	}
+
+	function lockEditor(locked) {
+		fileBusy = locked;
+		editor.setOption('readOnly', locked);
+		$id('filename').readOnly = locked;
+	}
+
+	async function load(name) {
+		if (fileBusy || !mayDiscard()) return;
+		await requestFile('get_code', { filename: name }, false, (result) => {
 			setCode(result.code, name);
 			showMessage('');
 			editor.focus();
-		} catch (error) { showFailure(error); }
+		});
 	}
 
 	async function save() {
+		if (fileBusy) return;
 		let name = $id('filename').value.trim();
 		if (!name) {
 			$id('filename').focus();
@@ -209,27 +237,23 @@ document.addEventListener('DOMContentLoaded', () => {
 		if (!name.endsWith('.py')) name += '.py';
 		if (name !== current && scripts.scripts.some((entry) => entry.name === name)
 			&& !confirm(name + '\n' + text.overwrite)) return;
-		const saved = editor.changeGeneration(true);
-		try {
-			const result = await request('save_code', { filename: name, code: editor.getValue() }, true);
-			if (!result.ok) return showMessage(result.message, true);
+		await requestFile('save_code', { filename: name, code: editor.getValue() }, true, (result) => {
 			current = result.filename;
 			$id('filename').value = current;
-			if (editor.isClean(saved)) editor.markClean();
+			editor.markClean();
+			updateState();
 			showMessage(text.saved);
-			await refreshLists();
-		} catch (error) { showFailure(error); }
+			refreshLists().catch(showFailure);
+		});
 	}
 
 	async function remove() {
-		if (!current || !confirm(current + '\n' + text.delete)) return;
-		try {
-			const result = await request('delete_file', { filename: current }, true);
-			if (!result.ok) return showMessage(result.message, true);
+		if (fileBusy || !current || !confirm(current + '\n' + text.delete)) return;
+		await requestFile('delete_file', { filename: current }, true, () => {
 			setCode('', '');
 			showMessage(text.deleted);
-			await refreshLists();
-		} catch (error) { showFailure(error); }
+			refreshLists().catch(showFailure);
+		});
 	}
 
 	// ---------------------------------------------------------------- execution
@@ -388,7 +412,7 @@ document.addEventListener('DOMContentLoaded', () => {
 	$id('btn-run').addEventListener('click', run);
 	$id('btn-cancel').addEventListener('click', cancel);
 	$id('btn-new').addEventListener('click', () => {
-		if (!mayDiscard()) return;
+		if (fileBusy || !mayDiscard()) return;
 		setCode('', '');
 		editor.focus();
 	});
