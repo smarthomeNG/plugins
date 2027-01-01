@@ -188,6 +188,25 @@ Werte für vergangene Tage sind berechnete, keine gemessenen Erträge.
 Je Fläche wird bei jedem Abruf eine zusätzliche Abfrage an die API gesendet. Schlägt eine
 davon fehl, behalten alle Items der PV-Prognose ihren Wert.
 
+pv_loss an die eigene Anlage anpassen
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Der Standardwert von 14 % ist ein üblicher Richtwert. Mit gemessenen Erträgen lässt er sich anpassen:
+
+1. kWp, Neigung und Ausrichtung jeder Fläche prüfen. Fehler darin gleicht ``pv_loss`` nur scheinbar aus.
+2. Über mehrere Wochen den Tagesertrag des Wechselrichters (nicht die Einspeisung) und die Prognose
+   ``pv/total/daily/N`` für dieselben Tage aufzeichnen. Die Prognose immer zum gleichen Zeitpunkt
+   übernehmen, z.B. am Vorabend mit ``N`` = 1, und ``pv_loss`` in dieser Zeit nicht ändern.
+3. Aus den Summen aller vollständigen Tage den neuen Wert berechnen::
+
+    pv_loss neu = 100 * (1 - (1 - pv_loss / 100) * gemessene kWh / prognostizierte kWh)
+
+Beispiel: Bei ``pv_loss: 14``, 860 kWh Prognose und 800 kWh Ertrag ergeben sich 20 %.
+
+Tage mit Schnee oder Abregelung auslassen. Verschattung und Fehler der Wettervorhersage fließen in das
+Ergebnis ein, es ist also ein Korrekturwert und keine Messung der elektrischen Verluste. Ist das Ergebnis
+negativ, stimmen vermutlich die Angaben zu den Flächen nicht.
+
 
 Funktionen
 ----------
