@@ -427,7 +427,7 @@ document.addEventListener('DOMContentLoaded', () => {
 	document.addEventListener('keydown', (event) => {
 		if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 's') {
 			event.preventDefault();
-			save();
+			save().catch(showFailure);
 		}
 	});
 	window.addEventListener('beforeunload', (event) => {
