@@ -270,6 +270,63 @@ def test_refresh_without_cache_value_keeps_the_item(plugin):
     assert plugin._cache_ga_response_no_value == []
 
 
+@pytest.mark.parametrize('attribute', ['knx_cache', 'knx_init'])
+def test_removed_item_is_not_read_for_a_listening_one(plugin, attribute):
+    item = FakeItem('a', knx_dpt='1', **{attribute: '1/3/1'})
+    plugin.parse_item(item)
+    plugin.parse_item(FakeItem('listener', knx_dpt='1', knx_listen='1/3/1'))
+    plugin.run()
+
+    plugin.remove_item(item)
+    plugin.run()
+
+    assert connect(plugin) == []
+
+
+@pytest.mark.parametrize('attribute', ['knx_cache', 'knx_init'])
+def test_removed_item_is_not_refreshed_for_a_listening_one(plugin, attribute):
+    item = FakeItem('a', knx_dpt='1', **{attribute: '1/3/1'})
+    plugin.parse_item(item)
+    plugin.parse_item(FakeItem('listener', knx_dpt='1', knx_listen='1/3/1'))
+    plugin.run()
+    connect(plugin)
+
+    plugin.remove_item(item)
+    plugin.run()
+
+    assert connect(plugin) == []
+    assert plugin.get_unsatisfied_cache_read_ga() == []
+
+
+def test_address_of_two_items_is_read_while_one_of_them_is_left(plugin):
+    first, second = (FakeItem(path, knx_dpt='1', knx_cache='1/3/1') for path in ('first', 'second'))
+    plugin.parse_item(first)
+    plugin.parse_item(second)
+    plugin.run()
+
+    plugin.remove_item(first)
+    plugin.run()
+
+    assert connect(plugin) == [(KNXD.CACHE_READ, '1/3/1')]
+
+
+def test_value_missing_so_far_is_initial_even_after_a_new_item(plugin):
+    item = FakeItem('a', knx_dpt='1', knx_cache='1/3/1')
+    logic = mock.Mock(conf={'knx_dpt': '1', 'knx_listen': '1/3/1'})
+    plugin.parse_item(item)
+    plugin.parse_logic(logic)
+    plugin.run()
+    connect(plugin)
+    plugin.parse_item(FakeItem('b', knx_dpt='1', knx_cache='1/3/2'))
+    connect(plugin)
+
+    assert plugin.get_unsatisfied_cache_read_ga() == ['1/3/1', '1/3/2']
+    receive(plugin, '1/3/1', OFF, KNXD.CACHE_READ_NOWAIT)
+
+    assert item.updates == 1
+    logic.trigger.assert_called_once()
+
+
 def test_statistics_can_be_switched_at_runtime(plugin):
     plugin.disable_stats()
     receive(plugin, '1/1/2', ON)
