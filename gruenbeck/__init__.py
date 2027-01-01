@@ -262,9 +262,10 @@ class Gruenbeck(SmartPlugin):
                 item(value, self.get_fullname())
 
     def _set_online(self, online: bool, reason: str = '') -> None:
-        if self._online != online:
+        if self._online != online or (not online and getattr(self, '_offline_reason', None) != reason):
             if online:
                 self.logger.info('Connected to Grünbeck cloud')
             else:
                 self.logger.warning(f'Grünbeck cloud unavailable: {reason}')
         self._online = online
+        self._offline_reason = None if online else reason
