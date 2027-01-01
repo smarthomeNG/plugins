@@ -10,7 +10,7 @@
   table th.value {
     width: 100px;
   }
-  These are used for highligt effect in web interface when a value changes. If you don't want to overwrite the
+  /* These are used for highlight effect in web interface when a value changes. If you don't want to overwrite the
   default color, you can remove the entries here as the classes are already defined in smarthomeng.css
   */
   .shng_effect_highlight {
@@ -95,10 +95,10 @@
   function reply_click(button_value)
   {
       if (button_value == 0) {
-        if (confirm('{{ _('Plugins pausieren?') }}')) { jQuery.get('suspend'); }
+        if (confirm('{{ _('Plugins pausieren?') }}')) { jQuery.post('suspend'); }
       }
       if (button_value == 1) {
-        if (confirm('{{ _('Plugin fortsetzen?') }}')) { jQuery.get('activate'); }
+        if (confirm('{{ _('Plugin fortsetzen?') }}')) { jQuery.post('activate'); }
       }
   }
 </script>
@@ -137,7 +137,7 @@ In the example the update is deactivated on the 12th of December 2022 (what migh
 			<td class="py-1">{{ p.rpi_ram }}</td>
 			<td></td>
 			<td class="py-1"><strong>Update aktiv</strong></td>
-			<td class="py-1">{% if p._cyclic_update_active %}{{ _('Ja') }}{% else %}{{ _('Nein') }}{% endif %}</td>
+			<td class="py-1">{% if p._poll_lock.locked() %}{{ _('Ja') }}{% else %}{{ _('Nein') }}{% endif %}</td>
 			<td></td>
 		</tr>
 	</tbody>
@@ -194,9 +194,9 @@ In the example the update is deactivated on the 12th of December 2022 (what migh
 			{% for item in items %}
 			<tr><td></td>
 			    <td class="py-1">{{ item._path }}</td>
-				<td class="py-1">{{ p.get_iattr_value(item.conf, 'rpiinfo_func') }}</td>
+				<td class="py-1">{{ p.get_item_config(item)['func'] }}</td>
 				<td class="py-1">{{ item._type }}</td>
-				<td class="py-1" id="{{ item._path }}_value" style="text-align: right">.{{ item._value }}</td>
+				<td class="py-1" id="{{ item._path }}_value" style="text-align: right">{{ item._value }}</td>
 				<td class="py-1" id="{{ item._path }}_last_update" style="text-align: center">{{ item.property.last_update.strftime('%d.%m.%Y %H:%M:%S') }}</td>
 				<td class="py-1" id="{{ item._path }}_last_change" style="text-align: center">{{ item.property.last_change.strftime('%d.%m.%Y %H:%M:%S') }}</td>
 			</tr>
@@ -225,14 +225,14 @@ In the example the update is deactivated on the 12th of December 2022 (what migh
                 <td class="py-1">{{ p.suspended }}</td>
             </tr>
             <tr>
-                <td class="py-1">{{ _('_item_dict') }}</td>
-                <td class="py-1">{{ len(p._item_dict) }}</td>
-                <td class="py-1">{{ p._item_dict }}</td>
+                <td class="py-1">{{ _('items') }}</td>
+                <td class="py-1">{{ item_count }}</td>
+                <td class="py-1">{{ items }}</td>
             </tr>
             <tr>
                 <td class="py-1">{{ _('_cpu_info') }}</td>
-                <td class="py-1">{{ len(p._cpu_info) }}</td>
-                <td class="py-1">{{ p._cpu_info }}</td>
+                <td class="py-1">{{ len(p._cpu_info or {}) }}</td>
+                <td class="py-1">{{ p._cpu_info or '-' }}</td>
             </tr>
         </tbody>
     </table>
