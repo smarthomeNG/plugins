@@ -34,7 +34,7 @@ class HomeConnect:
         self.client_secret = client_secret
         self.redirect_uri = redirect_uri
         self.simulate = simulate
-        self._oauth = None
+        self._oauth: OAuth2Session
         self._token_cache = token_cache or 'homeconnect_oauth_token.json'
         self.logger = logging.getLogger(__name__)
         self.token_listener = token_listener
@@ -51,7 +51,8 @@ class HomeConnect:
         """Dump the token to a JSON file."""
         with open(self._token_cache, 'w') as f:
             json.dump(token, f)
-            self.token_listener(token)
+            if self.token_listener is not None:
+                self.token_listener(token)
 
     def token_load(self):
         """Load the token from the cache if exists it and is not expired,
@@ -116,7 +117,7 @@ class HomeConnect:
     def get(self, endpoint):
         """Get data as dictionary from an endpoint."""
         uri = self.get_uri(endpoint)
-        res = self._oauth.get(uri)
+        res = self._oauth.get(uri, timeout=TIMEOUT_S)
         if not res.content:
             return {}
         try:
@@ -136,30 +137,37 @@ class HomeConnect:
             uri,
             json.dumps(data),
             headers={'Content-Type': 'application/vnd.bsh.sdk.v1+json', 'accept': 'application/vnd.bsh.sdk.v1+json'},
+            timeout=TIMEOUT_S,
         )
         if not res.content:
+            res.raise_for_status()
             return {}
         try:
-            res = res.json()
-        except Exception:
-            raise ValueError('Cannot parse {} as JSON'.format(res))
-        if 'error' in res:
-            raise HomeConnectError(res['error'])
-        return res
+            payload = res.json()
+        except ValueError as error:
+            res.raise_for_status()
+            raise ValueError('Cannot parse {} as JSON'.format(res)) from error
+        if 'error' in payload:
+            raise HomeConnectError(payload['error'])
+        res.raise_for_status()
+        return payload
 
     def delete(self, endpoint):
         """Delete an endpoint."""
         uri = self.get_uri(endpoint)
-        res = self._oauth.delete(uri)
+        res = self._oauth.delete(uri, timeout=TIMEOUT_S)
         if not res.content:
+            res.raise_for_status()
             return {}
         try:
-            res = res.json()
-        except Exception:
-            raise ValueError('Cannot parse {} as JSON'.format(res))
-        if 'error' in res:
-            raise HomeConnectError(res['error'])
-        return res
+            payload = res.json()
+        except ValueError as error:
+            res.raise_for_status()
+            raise ValueError('Cannot parse {} as JSON'.format(res)) from error
+        if 'error' in payload:
+            raise HomeConnectError(payload['error'])
+        res.raise_for_status()
+        return payload
 
     def get_appliances(self):
         """Return a list of `HomeConnectAppliance` instances for all

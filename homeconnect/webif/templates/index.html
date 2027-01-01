@@ -2,27 +2,197 @@
 
 {% set logo_frame = false %}
 {% set use_bodytabs = true %}
-{% set tab2title = "OAuth2 Data" %}
-{% set tab3title = "Plugin-API" %}
-{% set tab4title = "Appliances" %}
+{% set tab2title = _('OAuth2 Daten') %}
+{% set tab3title = _('Plugin-API') %}
+{% set tab4title = _('Geräte') %}
 {% set language = p.get_sh().get_defaultlanguage() %}
 {% if token %}{% set tabcount = 4 %}{% endif %}
 
+{% macro credential(field_id, value, label, show_label, hide_label, copy_label) %}
+<div class="homeconnect-credential-controls">
+    <input id="{{ field_id }}" class="homeconnect-credential" type="password" value="{{ value | e }}"
+           size="{{ [value | string | length, 32] | max }}"
+           readonly autocomplete="off" spellcheck="false" aria-label="{{ label | e }}">
+    <button class="btn btn-shng btn-sm" type="button" onclick="homeconnectToggleCredential(this)"
+            aria-controls="{{ field_id }}" aria-pressed="false" aria-label="{{ show_label | e }}"
+            title="{{ show_label | e }}" data-show-label="{{ show_label | e }}" data-hide-label="{{ hide_label | e }}">
+        <i class="fas fa-eye fa-fw" aria-hidden="true"></i>
+    </button>
+    <button class="btn btn-shng btn-sm homeconnect-copy-button" type="button"
+            onclick="homeconnectCopyCredential(this)" aria-controls="{{ field_id }}"
+            aria-describedby="{{ field_id }}-copy-status" aria-label="{{ copy_label | e }}" title="{{ copy_label | e }}">
+        <i class="fas fa-copy fa-fw" aria-hidden="true"></i>
+    </button>
+</div>
+<output id="{{ field_id }}-copy-status" class="visually-hidden" aria-live="polite"></output>
+{% endmacro %}
+
+{% macro program_details(value) %}
+    {% if value is mapping %}
+        <dl class="homeconnect-program-details">
+        {% for key, entry in value.items() %}
+            <div>
+                <dt>{{ key | e }}</dt>
+                <dd>{{ program_details(entry) }}</dd>
+            </div>
+        {% endfor %}
+        </dl>
+    {% elif value is sequence and value is not string %}
+        <ul class="homeconnect-program-list">
+        {% for entry in value %}
+            <li>{{ program_details(entry) }}</li>
+        {% endfor %}
+        </ul>
+    {% else %}
+        {{ value | e }}
+    {% endif %}
+{% endmacro %}
+
+{% macro show_program_data(value) %}
+    {% if value is none %}
+        <span>{{ _('Programme konnten nicht geladen werden. Siehe Protokoll.') }}</span>
+    {% elif not value %}
+        <span>{{ _('Keine Programme gemeldet.') }}</span>
+    {% else %}
+        {{ program_details(value) }}
+    {% endif %}
+{% endmacro %}
+
+{% block pluginstyles %}
+<style>
+    .homeconnect-headtable { width: 100%; table-layout: fixed; }
+    .homeconnect-headtable td:first-child { width: 9rem; }
+    .homeconnect-credential-controls { display: flex; align-items: center; gap: 0.5rem; }
+    .homeconnect-credential {
+        background: transparent;
+        border: 0;
+        box-shadow: none;
+        color: inherit;
+        font: inherit;
+        font-family: monospace;
+        padding: 0;
+        width: auto;
+        min-width: 0;
+        max-width: 100%;
+    }
+    .homeconnect-credential-controls button { flex-shrink: 0; }
+    .homeconnect-programs, .homeconnect-programs .homeconnect-program-section { overflow-wrap: anywhere; }
+    .homeconnect-program-section + .homeconnect-program-section { margin-top: 0.75rem; }
+    .homeconnect-program-details { margin-bottom: 0; }
+    .homeconnect-program-details > div { display: grid; grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr); gap: 0.5rem; }
+    .homeconnect-program-details dd { margin-bottom: 0; min-width: 0; }
+    .homeconnect-program-list { margin-bottom: 0; padding-left: 1.25rem; }
+    @media (max-width: 600px) {
+        .homeconnect-program-details > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+        .homeconnect-program-details dd { margin-left: 0.5rem; }
+    }
+</style>
+{% endblock pluginstyles %}
+
+{% block pluginscripts %}
+<script>
+    function homeconnectToggleCredential(button) {
+        const input = document.getElementById(button.getAttribute('aria-controls'));
+        const reveal = input.type === 'password';
+        const label = reveal ? button.dataset.hideLabel : button.dataset.showLabel;
+        input.type = reveal ? 'text' : 'password';
+        button.setAttribute('aria-pressed', String(reveal));
+        button.setAttribute('aria-label', label);
+        button.title = label;
+        button.querySelector('i').classList.toggle('fa-eye', !reveal);
+        button.querySelector('i').classList.toggle('fa-eye-slash', reveal);
+    }
+
+    const homeconnectCopyRequests = new WeakMap();
+
+    function homeconnectResetCopyFeedback(button) {
+        homeconnectCopyRequests.delete(button);
+        const status = document.getElementById(button.getAttribute('aria-describedby'));
+        const icon = button.querySelector('i');
+        status.textContent = '';
+        button.title = button.getAttribute('aria-label');
+        icon.classList.remove('fa-check', 'fa-exclamation-triangle');
+        icon.classList.add('fa-copy');
+    }
+
+    document.addEventListener('click', function (event) {
+        document.querySelectorAll('.homeconnect-copy-button').forEach(function (button) {
+            if (!button.contains(event.target)) {
+                homeconnectResetCopyFeedback(button);
+            }
+        });
+    }, true);
+
+    async function homeconnectCopyCredential(button) {
+        const value = document.getElementById(button.getAttribute('aria-controls')).value;
+        const status = document.getElementById(button.getAttribute('aria-describedby'));
+        const icon = button.querySelector('i');
+        homeconnectResetCopyFeedback(button);
+        const request = {};
+        homeconnectCopyRequests.set(button, request);
+        button.disabled = true;
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                await navigator.clipboard.writeText(value);
+            } else {
+                const temporary = document.createElement('textarea');
+                temporary.value = value;
+                temporary.style.position = 'fixed';
+                temporary.style.left = '-9999px';
+                document.body.appendChild(temporary);
+                try {
+                    temporary.select();
+                    if (!document.execCommand('copy')) {
+                        throw new Error('Clipboard copy was rejected');
+                    }
+                } finally {
+                    temporary.remove();
+                }
+            }
+            if (homeconnectCopyRequests.get(button) === request) {
+                status.textContent = {{ _('Wert kopiert') | tojson }};
+                icon.classList.replace('fa-copy', 'fa-check');
+            }
+        } catch (error) {
+            console.error('Could not copy Home Connect credential');
+            if (homeconnectCopyRequests.get(button) === request) {
+                status.textContent = {{ _('Kopieren fehlgeschlagen. Bitte den Wert manuell kopieren.') | tojson }};
+                icon.classList.replace('fa-copy', 'fa-exclamation-triangle');
+            }
+        } finally {
+            button.disabled = false;
+            if (homeconnectCopyRequests.get(button) === request) {
+                button.title = status.textContent;
+                if (document.activeElement === document.body) {
+                    button.focus();
+                }
+            }
+        }
+    }
+</script>
+{% endblock pluginscripts %}
+
 {% block headtable %}
-<table class="table table-striped table-hover">
+<table class="table table-striped table-hover homeconnect-headtable">
 	<tbody>
 		<tr>
-			<td class="py-1">Client ID</td>
-			<td class="py-1">{{ p.get_client_id() }}</td>
+			<td class="py-1">{{ _('Client ID') }}</td>
+			<td class="py-1">{{ credential('homeconnect-client-id', p.get_client_id(), _('Client ID'),
+                _('Client ID anzeigen'), _('Client ID verbergen'), _('Client ID kopieren')) }}</td>
 		</tr>
 		<tr>
-			<td class="py-1">Client Secret</td>
-			<td class="py-1" colspan="3">{{ p.get_client_secret() }}</td>
+			<td class="py-1">{{ _('Client Secret') }}</td>
+			<td class="py-1">{{ credential('homeconnect-client-secret', p.get_client_secret(), _('Client Secret'),
+                _('Client Secret anzeigen'), _('Client Secret verbergen'), _('Client Secret kopieren')) }}</td>
 		</tr>
 		<tr>
-			<td class="py-1">Redirect URI</td>
+			<td class="py-1">{{ _('Redirect URI') }}</td>
 			<td class="py-1">{{ p.get_redirect_uri()}}</td>
 		</tr>
+        <tr>
+            <td class="py-1">{{ _('Abfragezyklus') }}</td>
+            <td class="py-1">{{ p._cycle }} {{ _('Sekunden') }}</td>
+        </tr>
 	</tbody>
 </table>
 {% endblock %}
@@ -35,7 +205,7 @@
 	{{ _('Code Parameter für OAuth2 an Callback gesendet. Bitte Prüfen, ob die Werte, insbesondere Token Expiry aktualisiert wurden. Der Code ist nur einmal gültig, daher ist bspw. beim Reload der Seite mit gestztem "code" Parameter keine Änderung an Token Expiry mehr zu sehen!') }}<hr/>
 	{{ _('Code') }}: {{ code }}
 	{% if state %}<br/>{{ _('State') }}: {{ state }}{% endif %}
-	<button type="button" class="close" data-dismiss="alert" aria-label="Close">
+	<button type="button" class="close" data-dismiss="alert" aria-label="{{ _('Schließen') }}">
 		<span aria-hidden="true">&times;</span>
 	</button>
 </div>
@@ -95,13 +265,13 @@
         </tr>
         {% if token %}
         {% if p.get_hc().token_expired(token) %}
-            <tr><td colspan="2" style="color: red; font-weight:bold;">Token expired!</td></tr>
+            <tr><td colspan="2" style="color: red; font-weight:bold;">{{ _('Token abgelaufen!') }}</td></tr>
         {% endif %}
         {% endif %}
         {% if token and not p.get_hc().token_expired(token) %}
         <tr>
             <td class="py-1" style="width:200px;">
-                Token Expires in<br/>Token Expires at
+                {{ _('Token läuft ab in') }}<br/>{{ _('Token läuft ab am') }}
             </td>
             <td class="py-1">
                 {% set absSeconds = token['expires_in'] %}
@@ -109,13 +279,13 @@
                 {% set absMinutes = ((absSeconds-30)/60)|round|abs %}
                 {% set relMinutes = absMinutes%60 %}
                 {% set absHours = ((absMinutes-30)/60)|round|abs %}
-                {{ absHours|int }} Stunden, {{ relMinutes|int }} Minuten, {{ relSeconds|int }} Sekunden<br/>
-                {{ token_expiry_date.strftime('%m/%d/%Y %H:%M:%S') }}
+                {{ absHours|int }} {{ _('Stunden') }}, {{ relMinutes|int }} {{ _('Minuten') }}, {{ relSeconds|int }} {{ _('Sekunden') }}<br/>
+                {% if language == 'en' %}{{ token_expiry_date.strftime('%m/%d/%Y %H:%M:%S') }}{% else %}{{ token_expiry_date.strftime('%d.%m.%Y %H:%M:%S') }}{% endif %}
             </td>
         </tr>
         <tr>
             <td class="py-1">
-                Refresh Token
+                {{ _('Refresh Token') }}
             </td>
             <td class="py-1">
                 {{ token['refresh_token'] }}
@@ -123,7 +293,7 @@
         </tr>
         <tr>
             <td class="py-1">
-                Token Type
+                {{ _('Token-Typ') }}
             </td>
             <td class="py-1">
                 {{ token['token_type'] }}
@@ -131,7 +301,7 @@
         </tr>
         <tr>
             <td class="py-1">
-                Scope
+                {{ _('Scope') }}
             </td>
             <td class="py-1">
                 {{ token['scope']|join(', ') }}
@@ -142,7 +312,7 @@
 </div>
 {% endblock %}
 {% block bodytab3 %}
-    <div class="container ml-1 pl-1 mr-1 pr-1">
+    <div class="container mt-3 ml-1 pl-1 mr-1 pr-1">
     {%  for function, dict in p.metadata.plugin_functions.items() %}
         <div class="card mb-2">
             <div class="card-header p-2">
@@ -199,7 +369,7 @@
             </tr>
             <tr>
                  <td class="py-1">
-                     Brand
+                     {{ _('Marke') }}
                  </td>
                  <td class="py-1">
                      {{ appliance.brand }}
@@ -207,7 +377,7 @@
             </tr>
             <tr>
                  <td class="py-1">
-                     Type
+                     {{ _('Typ') }}
                  </td>
                  <td class="py-1">
                      {{ appliance.type }}
@@ -215,7 +385,7 @@
             </tr>
             <tr>
                  <td class="py-1">
-                     Name
+                     {{ _('Name') }}
                  </td>
                  <td class="py-1">
                      {{ appliance.name }}
@@ -231,22 +401,34 @@
             </tr>
             <tr style="border-bottom: 1px solid black;">
                  <td class="py-1">
-                     Connected
+                     {{ _('Verbunden') }}
                  </td>
                  <td class="py-1">
                      {{ appliance.connected }}
                  </td>
             </tr>
+            <tr style="border-bottom: 1px solid black;">
+                 <td class="py-1">
+                     {{ _('Status') }}
+                 </td>
+                 <td class="py-1">
+                     {% for status, value in appliance.get_status().items() %}
+                         {{ status }}: {{ value.value }}<br/>
+                     {% endfor %}
+                 </td>
+            </tr>
             <tr>
-                <td>Programs</td>
-                <td>
-                    <ul>
-                    {% for program in appliance.get_programs_available() %}
-                    <li>
-                        {{ program }}
-                    </li>
+                <td>{{ _('Programme') }}</td>
+                <td class="homeconnect-programs">
+                    {% for category, title in [('all', _('Alle Programme')), ('available', _('Verfügbare Programme')),
+                        ('selected', _('Ausgewähltes Programm')), ('active', _('Aktives Programm'))] %}
+                    <section class="card homeconnect-program-section">
+                        <h6 class="card-header p-2 mb-0"><strong>{{ title }}</strong></h6>
+                        <div class="card-body p-2">
+                            {{ show_program_data(get_program_data(appliance, category)) }}
+                        </div>
+                    </section>
                     {% endfor %}
-                    </ul>
                 </td>
             </tr>
             {% endfor %}

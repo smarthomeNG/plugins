@@ -1,9 +1,102 @@
 plugin_translations:
-    'Warnung':  {'de': 'Warnung', 'en': 'Warning'}
-    'Info':     {'de': 'Info', 'en': 'Info'}
+    'OAuth2 Daten':     {'de': '=', 'en': 'OAuth2 Data', 'fr': 'Données OAuth2'}
+    'Plugin-API':       {'de': '=', 'en': '=', 'fr': 'API du plugin'}
+    'Geräte':           {'de': '=', 'en': 'Appliances', 'fr': 'Appareils'}
+    'Client ID':        {'de': '=', 'en': '=', 'fr': 'ID client'}
+    'Client Secret':    {'de': '=', 'en': '=', 'fr': 'Secret client'}
+    'Redirect URI':     {'de': '=', 'en': '=', 'fr': 'URI de redirection'}
+    'HomeConnect Items':     {'de': '=', 'en': '=', 'fr': 'Items HomeConnect'}
+    'HomeConnect Data Type': {'de': 'HomeConnect Datentyp', 'en': '=', 'fr': 'Type de données HomeConnect'}
+    'Pfad':             {'de': '=', 'en': 'Path', 'fr': 'Chemin'}
+    'Typ':              {'de': '=', 'en': 'Type', 'fr': 'Type'}
+    'Wert':             {'de': '=', 'en': 'Value', 'fr': 'Valeur'}
+    'Letztes Update':   {'de': '=', 'en': 'Last Update', 'fr': 'Dernière mise à jour'}
+    'Letzter Change':   {'de': '=', 'en': 'Last Change', 'fr': 'Dernière modification'}
+    'Token abgelaufen!':  {'de': '=', 'en': 'Token expired!', 'fr': 'Jeton expiré !'}
+    'Token läuft ab in':  {'de': '=', 'en': 'Token expires in', 'fr': 'Le jeton expire dans'}
+    'Token läuft ab am':  {'de': '=', 'en': 'Token expires at', 'fr': 'Le jeton expire le'}
+    'Stunden':          {'de': '=', 'en': 'hours', 'fr': 'heures'}
+    'Minuten':          {'de': '=', 'en': 'minutes', 'fr': 'minutes'}
+    'Refresh Token':    {'de': '=', 'en': '=', 'fr': 'Jeton d’actualisation'}
+    'Token-Typ':        {'de': '=', 'en': 'Token Type', 'fr': 'Type de jeton'}
+    'Scope':            {'de': '=', 'en': '=', 'fr': 'Portée'}
+    'Parameter':        {'de': '=', 'en': '=', 'fr': 'Paramètres'}
+    'Marke':            {'de': '=', 'en': 'Brand', 'fr': 'Marque'}
+    'Name':             {'de': '=', 'en': '=', 'fr': 'Nom'}
+    'Verbunden':        {'de': '=', 'en': 'Connected', 'fr': 'Connecté'}
+    'Status':           {'de': '=', 'en': '=', 'fr': 'État'}
+    'Schließen':        {'de': '=', 'en': 'Close', 'fr': 'Fermer'}
+    'Programme':        {'de': '=', 'en': 'Programs', 'fr': 'Programmes'}
+    'Alle Programme':
+        'de': 'Alle Programme'
+        'en': 'All Programs'
+        'fr': 'Tous les programmes'
+    'Verfügbare Programme':
+        'de': '='
+        'en': 'Available Programs'
+        'fr': 'Programmes disponibles'
+    'Ausgewähltes Programm':
+        'de': '='
+        'en': 'Selected Program'
+        'fr': 'Programme sélectionné'
+    'Aktives Programm':
+        'de': '='
+        'en': 'Active Program'
+        'fr': 'Programme actif'
+    'Keine Programme gemeldet.':
+        'de': 'Keine Programme gemeldet.'
+        'en': 'No programs reported.'
+        'fr': 'Aucun programme signalé.'
+    'Programme konnten nicht geladen werden. Siehe Protokoll.':
+        'de': 'Programme konnten nicht geladen werden. Siehe Protokoll.'
+        'en': 'Could not load programs. See the log.'
+        'fr': 'Impossible de charger les programmes. Voir le journal.'
+    'Abfragezyklus':
+        'de': 'Abfragezyklus'
+        'en': 'Polling cycle'
+        'fr': 'Cycle d’interrogation'
+    'Sekunden':
+        'de': 'Sekunden'
+        'en': 'seconds'
+        'fr': 'secondes'
+    'Client ID anzeigen':
+        'de': 'Client ID anzeigen'
+        'en': 'Show client ID'
+        'fr': 'Afficher l’ID client'
+    'Client ID verbergen':
+        'de': 'Client ID verbergen'
+        'en': 'Hide client ID'
+        'fr': 'Masquer l’ID client'
+    'Client ID kopieren':
+        'de': 'Client ID kopieren'
+        'en': 'Copy client ID'
+        'fr': 'Copier l’ID client'
+    'Client Secret anzeigen':
+        'de': 'Client Secret anzeigen'
+        'en': 'Show client secret'
+        'fr': 'Afficher le secret client'
+    'Client Secret verbergen':
+        'de': 'Client Secret verbergen'
+        'en': 'Hide client secret'
+        'fr': 'Masquer le secret client'
+    'Client Secret kopieren':
+        'de': 'Client Secret kopieren'
+        'en': 'Copy client secret'
+        'fr': 'Copier le secret client'
+    'Wert kopiert':
+        'de': 'Wert kopiert'
+        'en': 'Value copied'
+        'fr': 'Valeur copiée'
+    'Kopieren fehlgeschlagen. Bitte den Wert manuell kopieren.':
+        'de': 'Kopieren fehlgeschlagen. Bitte den Wert manuell kopieren.'
+        'en': 'Copy failed. Please copy the value manually.'
+        'fr': 'Échec de la copie. Veuillez copier la valeur manuellement.'
+    'Warnung':  {'de': 'Warnung', 'en': 'Warning', 'fr': 'Avertissement'}
+    'Info':     {'de': 'Info', 'en': 'Info', 'fr': 'Info'}
     'Das Token ist abgelaufen und wurde nicht verlängert. Bitte den OAuth2 Prozess neu starten.':
         'de': 'Das Token ist abgelaufen und wurde nicht verlängert. Bitte den OAuth2 Prozess neu starten.'
         'en': 'The token has expired and was not renewed. Please start OAuth2 process again.'
+        'fr': 'Le jeton a expiré et n’a pas été renouvelé. Veuillez relancer le processus OAuth2.'
     'Withings Health Items':
         'de': 'Withings Health Items'
         'en': 'Withings Health Items'
@@ -13,27 +106,35 @@ plugin_translations:
     'Hier klicken, um OAuth2 Prozess zu starten!':
         'de': 'Hier klicken, um OAuth2 Prozess zu starten!'
         'en': 'Click here, to start OAuth2 process!'
+        'fr': 'Cliquez ici pour démarrer le processus OAuth2 !'
     'OAuth2 Authorization URL':
         'de': 'OAuth2 Authorization URL'
         'en': 'OAuth2 Authorization URL'
+        'fr': 'URL d’autorisation OAuth2'
     'Callback URL':
         'de': 'Callback URL'
         'en': 'Callback URL'
+        'fr': 'URL de rappel'
     'Code Parameter für OAuth2 an Callback gesendet. Bitte Prüfen, ob die Werte, insbesondere Token Expiry aktualisiert wurden. Der Code ist nur einmal gültig, daher ist bspw. beim Reload der Seite mit gestztem "code" Parameter keine Änderung an Token Expiry mehr zu sehen!':
         'de': 'Code Parameter für OAuth2 an Callback Funktion gesendet. Bitte prüfen, ob die Werte, insbesondere Token Expiry aktualisiert wurden. Der Code ist nur einmal gültig, daher ist bspw. beim Reload der Seite mit gesetztem "code" Parameter keine Änderung an Token Expiry mehr zu sehen!'
         'en': 'Code parameter sent to callback function for OAuth2. Please verify, if the values, especially Token Expiry have updated. The code is valid only for one time. So when e.g. reloading the page with set "code" parameter, no change will happend anymore.'
+        'fr': 'Le paramètre code OAuth2 a été envoyé à la fonction de rappel. Veuillez vérifier que les valeurs, en particulier Token Expiry, ont été actualisées. Le code n’est valable qu’une fois : en rechargeant la page avec le paramètre "code", l’expiration du jeton ne change plus.'
     'Code':
         'de': 'Code'
         'en': 'Code'
+        'fr': 'Code'
     'State':
         'de': 'State'
         'en': 'State'
+        'fr': 'State'
     'OAuth2 noch nicht durchlaufen. Bitte unter dem Tab "OAuth2 Data" via Link starten. Erst danach funktioniert das Plugin.':
-        'de': 'OAuth2 noch nicht durchlaufen. Bitte unter dem Tab "OAuth2 Data" via Link starten. Erst danach funktioniert das Plugin.'
+        'de': 'OAuth2 noch nicht durchlaufen. Bitte unter dem Tab "OAuth2 Daten" via Link starten. Erst danach funktioniert das Plugin.'
         'en': 'OAuth2 was not run. Please start under the tab "OAuth2 Data" by clicking the link. Otherwise the plugin won`t work properly'
+        'fr': 'OAuth2 n’a pas encore été exécuté. Veuillez le démarrer via le lien dans l’onglet "Données OAuth2". Sinon le plugin ne fonctionnera pas.'
     'Hier zuerst registrieren:':
         'de': 'Hier zuerst registrieren:'
         'en': 'Register here first:'
+        'fr': 'Inscrivez-vous d’abord ici :'
     'starkes Untergewicht':
         'de': '='
         'en': 'Severely underweight'

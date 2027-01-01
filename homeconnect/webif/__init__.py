@@ -28,9 +28,11 @@ from datetime import datetime
 import time
 import os
 import cherrypy
+from requests.exceptions import RequestException
 
 from lib.item import Items
 from lib.model.smartplugin import SmartPluginWebIf
+from ..api import HomeConnectAppliance, HomeConnectError
 
 # ------------------------------------------
 #    Webinterface of the plugin
@@ -57,6 +59,33 @@ class WebInterface(SmartPluginWebIf):
         self._auth = None
 
         self.tplenv = self.init_template_environment()
+
+    def _get_program_data(self, appliance: HomeConnectAppliance, category: str) -> list[str] | dict | None:
+        try:
+            if category == 'all':
+                response = appliance.get('/programs')
+                programs = response.get('programs') if isinstance(response, dict) else None
+                if not isinstance(programs, list) or not all(
+                    isinstance(program, dict) and isinstance(program.get('key'), str) for program in programs
+                ):
+                    raise ValueError('Invalid all-programs response')
+                return [program['key'] for program in programs]
+            if category == 'available':
+                return appliance.get_programs_available()
+            if category == 'selected':
+                return appliance.get_programs_selected()
+            if category == 'active':
+                return appliance.get_programs_active()
+            raise ValueError(f'Unknown program category: {category}')
+        except (HomeConnectError, RequestException, ValueError, KeyError) as error:
+            details = error.args[0] if isinstance(error, HomeConnectError) and error.args else None
+            expected_absence = {'active': 'SDK.Error.NoProgramActive', 'selected': 'SDK.Error.NoProgramSelected'}.get(
+                category
+            )
+            if expected_absence is not None and isinstance(details, dict) and details.get('key') == expected_absence:
+                return {}
+            self.logger.warning('Could not retrieve %s programs for appliance %s: %s', category, appliance.haId, error)
+            return None
 
     @cherrypy.expose
     def index(self, reload=None, state=None, code=None, grant_type=None, error_description=None):
@@ -92,5 +121,6 @@ class WebInterface(SmartPluginWebIf):
             tab1title='HomeConnect Items (%s)' % len(self.plugin.get_items()),
             token=token,
             token_expiry_date=token_expiry_date,
+            get_program_data=self._get_program_data,
             p=self.plugin,
         )

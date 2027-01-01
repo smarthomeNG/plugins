@@ -5,14 +5,15 @@ plugin:
     description:
         de: 'Anbindung der BSH/Siemens HomeConnect Schnittstelle mit Oauth2'
         en: 'Usage of the BSH/Siemens HomeConnect interface with oauth2'
+        fr: 'Connexion à l’interface BSH/Siemens HomeConnect avec OAuth2'
     maintainer: psilo909
     tester: psilo909
     state: develop
     keywords: smart devices
     documentation: ''
     support: ''
-    version: 1.0.0                 # Plugin version
-    sh_minversion: '1.7'             # minimum shNG version to use this plugin
+    version: 2.0.0                 # Plugin version
+    sh_minversion: '1.9.4'             # minimum shNG version to use this plugin
 #    sh_maxversion:                # maximum shNG version to use this plugin (leave empty if latest)
     multi_instance: False          # plugin supports multi instance
     restartable: False
@@ -27,6 +28,7 @@ parameters:
         description:
             de: 'Client ID von https://developer.home-connect.com/'
             en: 'Client ID from https://developer.home-connect.com/'
+            fr: 'ID client de https://developer.home-connect.com/'
 
     client_secret:
         type: str
@@ -35,6 +37,16 @@ parameters:
         description:
             de: 'Client Secret von https://developer.home-connect.com/'
             en: 'Client Secret from https://developer.home-connect.com/'
+            fr: 'Secret client de https://developer.home-connect.com/'
+
+    redirect_uri:
+        type: str
+        default: False
+        mandatory: False
+        description:
+            de: 'Redirect URL auf einem öffentlichen Endpunkt von <SHNG>/plugin/homeconnect/, oder einer Weiterleitung dorthin.'
+            en: 'Redirect URL on a public endpoint of <SHNG>/plugin/homeconnect/, or forwarding to it.'
+            fr: 'URL de redirection sur un point d’accès public de <SHNG>/plugin/homeconnect/, ou une redirection vers celui-ci.'
 
     simulate:
         type: bool
@@ -43,6 +55,7 @@ parameters:
         description:
             de: 'Aktiviert den Simulationsmodus, um gegen virtuelle Geräte (Appliances) zu testen.'
             en: 'Enables the simulation mode to test against virtual devices (appliances).'
+            fr: 'Active le mode simulation pour tester avec des appareils virtuels (appliances).'
 
     cycle:
         type: int
@@ -50,6 +63,7 @@ parameters:
         description:
             de: 'Dieser Parameter muss normalerweise nicht angegeben werden. Er erlaubt es die Update-Frquenz anzupassen (Standard: alle 600 Sekunden). Mit dem Standardwert werden die Daten von Nokia Health alle 5 Minuten aktualisiert.'
             en: "This parameter usually doesn't have to be specified. It allows to change the update frequency (cycle every 300 seconds). As a standard, the plugin updates the Nokia Health data every 5 minutes."
+            fr: "Ce paramètre ne doit normalement pas être indiqué. Il permet de modifier l’intervalle d’interrogation (par défaut : toutes les 300 secondes)."
 
 item_attributes:
     # Definition of item attributes defined by this plugin
@@ -57,19 +71,89 @@ item_attributes:
         type: str
         mandatory: True
         description:
-            de: 'HomeConnect Datentyp des jeweiligen Items.'
-            en: 'HomeConnect Data Type of the respective item.'
+            de: 'HomeConnect Datentyp des Items. is_running und door_closed benötigen ein Item-Eval wie im Struct dishwasher.'
+            en: 'HomeConnect data type of the item. is_running and door_closed require an item eval as in the dishwasher struct.'
+            fr: 'Type de données HomeConnect de l’item. is_running et door_closed nécessitent un eval d’item comme dans le struct dishwasher.'
         valid_list:
             - 'status'
+            - 'statuses'
+            - 'operation_state'
+            - 'is_running'
+            - 'door_state'
+            - 'door_closed'
+            - 'available_programs'
+            - 'active_program'
+            - 'selected_program'
+            - 'active_options'
+            - 'selected_options'
+            - 'remaining_program_time'
+            - 'program_progress'
     ha_id:
         type: str
         mandatory: True
         description:
-            de: 'haId des jeweiligen Items (siehe Appliance Liste im WebInterface des Plugins).'
-            en: 'haId of the respective item (see in appliance list in web interface of the plugin).'
+            de: 'haId des Geräts; kann am Item oder einem übergeordneten Item angegeben werden.'
+            en: 'Appliance haId; can be set on the item or an ancestor item.'
+            fr: 'haId de l’appareil ; peut être défini sur l’item ou sur un item parent.'
 
-item_structs: NONE
-    # Definition of item-structure templates for this plugin (enter 'item_structs: NONE', if section should be empty)
+item_structs:
+    dishwasher:
+        connected:
+            type: bool
+            visu_acl: ro
+            homeconnect_data_type: status
+        operation_state:
+            type: str
+            visu_acl: ro
+            homeconnect_data_type: operation_state
+        is_running:
+            type: bool
+            visu_acl: ro
+            homeconnect_data_type: is_running
+            eval: "sh...operation_state() == 'BSH.Common.EnumType.OperationState.Run' if sh...operation_state() else None"
+            eval_trigger: ..operation_state
+        door_state:
+            type: str
+            visu_acl: ro
+            homeconnect_data_type: door_state
+        door_closed:
+            type: bool
+            visu_acl: ro
+            homeconnect_data_type: door_closed
+            eval: "sh...door_state() == 'BSH.Common.EnumType.DoorState.Closed' if sh...door_state() else None"
+            eval_trigger: ..door_state
+        statuses:
+            type: dict
+            visu_acl: ro
+            homeconnect_data_type: statuses
+        available_programs:
+            type: list
+            visu_acl: ro
+            homeconnect_data_type: available_programs
+        active_program:
+            type: str
+            visu_acl: ro
+            homeconnect_data_type: active_program
+        selected_program:
+            type: str
+            visu_acl: ro
+            homeconnect_data_type: selected_program
+        active_options:
+            type: dict
+            visu_acl: ro
+            homeconnect_data_type: active_options
+        selected_options:
+            type: dict
+            visu_acl: ro
+            homeconnect_data_type: selected_options
+        remaining_program_time:
+            type: num
+            visu_acl: ro
+            homeconnect_data_type: remaining_program_time
+        program_progress:
+            type: num
+            visu_acl: ro
+            homeconnect_data_type: program_progress
 
 #item_attribute_prefixes:
     # Definition of item attributes that only have a common prefix (enter 'item_attribute_prefixes: NONE' or ommit this section, if section should be empty)
@@ -85,99 +169,118 @@ plugin_functions:
         description:
             de: 'Gibt die Redirect URL des HomeConnect Plugins zurück.'
             en: 'Returns the redirect url of the HomeConnect plugin.'
+            fr: 'Renvoie l’URL de redirection du plugin HomeConnect.'
     get_hc:
         type: foo
         description:
             de: 'Gibt das HomeConnect Objekt des HomeConnect Plugins zurück.'
             en: 'Returns the HomeConnect object of the HomeConnect plugin.'
+            fr: 'Renvoie l’objet HomeConnect du plugin HomeConnect.'
     get_programs_available:
         type: list(str)
         description:
             de: "Gibt die verfügbaren Programme einer Appliance zurück."
             en: "Returns the available programs of an appliance."
+            fr: "Renvoie les programmes disponibles d’un appareil."
         parameters:
             ha_id:
                 type: str
                 description:
                     de: "ha_id der Appliance (im Web-Interface des Plugins zu sehen)"
                     en: "ha_id of the appliance (can be found in the web interface of the plugin)"
+                    fr: "ha_id de l’appareil (visible dans l’interface web du plugin)"
     get_programs_active:
         type: str
         description:
             de: "Gibt die aktiven Programme einer Appliance zurück."
             en: "Returns the active programs of an appliance."
+            fr: "Renvoie les programmes actifs d’un appareil."
         parameters:
             ha_id:
                 type: str
                 description:
                     de: "ha_id der Appliance (im Web-Interface des Plugins zu sehen)"
                     en: "ha_id of the appliance (can be found in the web interface of the plugin)"
+                    fr: "ha_id de l’appareil (visible dans l’interface web du plugin)"
     get_programs_selected:
         type: str
         description:
             de: "Gibt die selektierten Programme einer Appliance zurück."
             en: "Returns the selected programs of an appliance."
+            fr: "Renvoie les programmes sélectionnés d’un appareil."
         parameters:
             ha_id:
                 type: str
                 description:
                     de: "ha_id der Appliance (im Web-Interface des Plugins zu sehen)"
                     en: "ha_id of the appliance (can be found in the web interface of the plugin)"
+                    fr: "ha_id de l’appareil (visible dans l’interface web du plugin)"
     get_program_options:
         type: list(str)
         description:
             de: "Gibt die selektierten Programme einer Appliance zurück."
             en: "Returns the selected programs of an appliance."
+            fr: "Renvoie les options d’un programme d’un appareil."
         parameters:
             ha_id:
                 type: str
                 description:
                     de: "ha_id der Appliance (im Web-Interface des Plugins zu sehen)"
                     en: "ha_id of the appliance (can be found in the web interface of the plugin)"
+                    fr: "ha_id de l’appareil (visible dans l’interface web du plugin)"
             program_key:
                 type: str
                 description:
                     de: "program_key des Programms, dessen Optionen zurückgegeben werden sollen (im Web-Interface des Plugins zu sehen)"
                     en: "program_key of the program, whose options shall be retreiver (can be found in the web interface of the plugin)"
+                    fr: "program_key du programme dont les options doivent être renvoyées (visible dans l’interface web du plugin)"
     start_program:
-        type: str
+        type: dict
         description:
-            de: "Startet das Programm einer Appliance."
-            en: "Starts the program of an appliance."
+            de: "Startet ein Programm. Erfolg: Antwort-Dictionary (bei leerer Antwort ein leeres Dictionary). Bei Fehler: leerer String; bei unbekannter ha_id: None. Fehler werden protokolliert."
+            en: "Starts a program. Success: response dictionary (an empty dictionary for an empty response). On failure: empty string; for an unknown ha_id: None. Failures are logged."
+            fr: "Démarre un programme. Succès : dictionnaire de réponse (vide si la réponse est vide). En cas d’échec : chaîne vide ; ha_id inconnu : None. Les erreurs sont journalisées."
         parameters:
             ha_id:
                 type: str
                 description:
                     de: "ha_id der Appliance (im Web-Interface des Plugins zu sehen)"
                     en: "ha_id of the appliance (can be found in the web interface of the plugin)"
+                    fr: "ha_id de l’appareil (visible dans l’interface web du plugin)"
             program_key:
                 type: str
                 description:
                     de: "program_key des Programms, das ausgeführt werden soll (im Web-Interface des Plugins zu sehen)"
                     en: "program_key of the program, which shall be started (can be found in the web interface of the plugin)"
+                    fr: "program_key du programme à démarrer (visible dans l’interface web du plugin)"
             options:
-                type: str
+                type: list
                 description:
-                    de: "Optionen des Programms, das ausgeführt werden soll (im Web-Interface des Plugins zu sehen)"
-                    en: "Options of the program, which shall be started (can be found in the web interface of the plugin)"
+                    de: "Optional; Liste von Home-Connect-Optionen als Dictionaries mit key und value, z. B. [{'key': '...', 'value': true}]. Ohne Angabe werden keine Optionen gesendet."
+                    en: "Optional; list of Home Connect option dictionaries with key and value, e.g. [{'key': '...', 'value': True}]. Omit to send no options."
+                    fr: "Facultatif ; liste d’options Home Connect sous forme de dictionnaires avec key et value, p. ex. [{'key': '...', 'value': True}]. Sans indication, aucune option n’est envoyée."
     stop_program:
-        type: str
+        type: dict
         description:
-            de: "Stoppt das Programm einer Appliance."
-            en: "Stops the program of an appliance."
+            de: "Stoppt das aktuell aktive Programm einer Appliance. Erfolg: Antwort-Dictionary; bei Fehler: leerer String; bei unbekannter ha_id: None. Fehler werden protokolliert."
+            en: "Stops the active program of an appliance. Success: response dictionary; on failure: empty string; for an unknown ha_id: None. Failures are logged."
+            fr: "Arrête le programme actif d’un appareil. Succès : dictionnaire de réponse ; en cas d’échec : chaîne vide ; ha_id inconnu : None. Les erreurs sont journalisées."
         parameters:
             ha_id:
                 type: str
                 description:
                     de: "ha_id der Appliance (im Web-Interface des Plugins zu sehen)"
                     en: "ha_id of the appliance (can be found in the web interface of the plugin)"
+                    fr: "ha_id de l’appareil (visible dans l’interface web du plugin)"
             program_key:
                 type: str
                 description:
-                    de: "program_key des Programms, das gestoppt werden soll (im Web-Interface des Plugins zu sehen)"
-                    en: "program_key of the program, which shall be stopped (can be found in the web interface of the plugin)"
+                    de: "Aus Kompatibilitätsgründen erforderlich; dieser Wert wird nicht verwendet."
+                    en: "Required for compatibility; this value is not used."
+                    fr: "Requis pour la compatibilité ; cette valeur n’est pas utilisée."
             options:
                 type: str
                 description:
-                    de: "Optionen des Programms, das gestoppt werden soll (im Web-Interface des Plugins zu sehen)"
-                    en: "Options of the program, which shall be stopped (can be found in the web interface of the plugin)"
+                    de: "Optionaler Kompatibilitätsparameter; dieser Wert wird nicht verwendet."
+                    en: "Optional compatibility parameter; this value is not used."
+                    fr: "Paramètre de compatibilité facultatif ; cette valeur n’est pas utilisée."
