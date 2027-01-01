@@ -96,6 +96,7 @@ class WebInterface(SmartPluginWebIf):
 
         :return: contents of the template after being rendered
         """
+        self.plugin.get_hc().ensure_token()
         token = self.plugin.get_hc().token_load()
 
         if grant_type == 'authorization_code' and code is not None and state is not None:

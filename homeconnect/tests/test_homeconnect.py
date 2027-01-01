@@ -1,4 +1,5 @@
 import json
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
@@ -41,6 +42,9 @@ class FakeHomeConnect:
 
     def token_expired(self, token):
         return False
+
+    def ensure_token(self):
+        return True
 
     def get_appliances(self):
         return [self.appliance]
@@ -159,6 +163,80 @@ class TestHomeConnect(BasePluginContractTest, YamlPluginContractTest):
             self.plugin._update()
         self.assertIn('dishwasher-id', logs.output[0])
         self.assertIsNone(items['status']())
+
+    def _client_with_token(self, directory, lifetime, transport):
+        token_file = Path(directory) / 'token.json'
+        token = {
+            'access_token': 'old-access',
+            'refresh_token': 'old-refresh',
+            'token_type': 'Bearer',
+            'expires_at': int(time.time()) + lifetime,
+        }
+        token_file.write_text(json.dumps(token))
+        patcher = patch('requests.Session.request', side_effect=transport)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return HomeConnect('client', 'secret', token_cache=str(token_file)), token_file
+
+    @staticmethod
+    def _response(payload, status=200):
+        response = Response()
+        response.status_code = status
+        response._content = json.dumps(payload).encode()
+        return response
+
+    def test_poll_renews_token_about_to_expire(self):
+        self._assert_poll_renews_token(30)
+
+    def test_poll_renews_expired_token(self):
+        self._assert_poll_renews_token(-3600)
+
+    def _assert_poll_renews_token(self, lifetime):
+        sent = []
+
+        def transport(method, url, **kwargs):
+            if url.endswith('/security/oauth/token'):
+                sent.append(dict(kwargs['data']))
+                return self._response({'access_token': 'new-access', 'token_type': 'Bearer', 'expires_in': 3600})
+            sent.append(kwargs['headers']['Authorization'])
+            return self._response({'data': {'homeappliances': [{'haId': 'dishwasher-id', 'connected': True}]}})
+
+        with TemporaryDirectory() as directory:
+            items = self._prepare_poll(['status'])
+            client, token_file = self._client_with_token(directory, lifetime, transport)
+            client.token_listener = self.plugin.set_token
+            self.plugin._hc = client
+            self.plugin._token = client.token_load()
+
+            self.plugin._update()
+
+            saved = json.loads(token_file.read_text())
+
+        self.assertIs(items['status'](), True)
+        self.assertEqual(sent[0]['grant_type'], 'refresh_token')
+        self.assertEqual(sent[0]['refresh_token'], 'old-refresh')
+        self.assertEqual(sent[0]['client_secret'], 'secret')
+        self.assertEqual(sent[1:], ['Bearer new-access'])
+        self.assertEqual(saved['access_token'], 'new-access')
+        self.assertEqual(saved['refresh_token'], 'old-refresh')
+        self.assertEqual(self.plugin._token['access_token'], 'new-access')
+
+    def test_failed_token_renewal_warns_once_and_sends_no_api_request(self):
+        urls = []
+
+        def transport(method, url, **kwargs):
+            urls.append(url)
+            return self._response({'error': 'invalid_grant'}, status=400)
+
+        with TemporaryDirectory() as directory:
+            client, _ = self._client_with_token(directory, -10, transport)
+            with self.assertLogs('plugins.homeconnect.api', level='DEBUG') as logs:
+                for _ in range(2):
+                    with self.assertRaises(HomeConnectError):
+                        client.get('/test')
+
+        self.assertEqual([record.levelname for record in logs.records], ['WARNING', 'DEBUG'])
+        self.assertEqual(urls, [client.get_uri('/security/oauth/token')] * 2)
 
     def test_api_get_has_network_timeout(self):
         with (

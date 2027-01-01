@@ -2,11 +2,12 @@ import json
 import os
 import time
 import logging
-from threading import Thread
+from threading import Lock, Thread
 from typing import Callable, Dict, Optional, Union
 
-from oauthlib.oauth2 import TokenExpiredError
+from oauthlib.oauth2 import OAuth2Error, TokenExpiredError
 from requests import Response
+from requests.exceptions import RequestException
 from requests_oauthlib import OAuth2Session
 
 from .sseclient import SSEClient
@@ -38,6 +39,8 @@ class HomeConnect:
         self._token_cache = token_cache or 'homeconnect_oauth_token.json'
         self.logger = logging.getLogger(__name__)
         self.token_listener = token_listener
+        self._refresh_lock = Lock()
+        self._refresh_failed = False
         self.connect()
 
     def get_uri(self, endpoint):
@@ -69,6 +72,34 @@ class HomeConnect:
         """Check if the token is expired."""
         now = int(time.time())
         return token['expires_at'] - now < 60
+
+    def ensure_token(self) -> bool:
+        """Renew the access token with the refresh token if it is expired or about to expire.
+
+        :return: True if a usable access token is available.
+        """
+        with self._refresh_lock:
+            token = self._oauth.token
+            if not token or 'expires_at' not in token:
+                return False
+            if not self.token_expired(token):
+                self._refresh_failed = False
+                return True
+            try:
+                token = self._oauth.refresh_token(self.get_uri(ENDPOINT_TOKEN), timeout=TIMEOUT_S)
+            except (OAuth2Error, RequestException, ValueError) as error:
+                log = self.logger.debug if self._refresh_failed else self.logger.warning
+                log('Could not renew the Home Connect access token: %s', error)
+                self._refresh_failed = True
+                return False
+            self._refresh_failed = False
+            self.token_dump(token)
+            return True
+
+    def _renew_token_for_request(self):
+        """Renew an expiring token before a request, raise HomeConnectError if that fails."""
+        if 'expires_at' in (self._oauth.token or {}) and not self.ensure_token():
+            raise HomeConnectError('Access token expired and could not be renewed')
 
     def connect(self):
         """Connect to the OAuth APIself.
@@ -117,6 +148,7 @@ class HomeConnect:
     def get(self, endpoint):
         """Get data as dictionary from an endpoint."""
         uri = self.get_uri(endpoint)
+        self._renew_token_for_request()
         res = self._oauth.get(uri, timeout=TIMEOUT_S)
         if not res.content:
             return {}
@@ -133,6 +165,7 @@ class HomeConnect:
     def put(self, endpoint, data):
         """Send (PUT) data to an endpoint."""
         uri = self.get_uri(endpoint)
+        self._renew_token_for_request()
         res = self._oauth.put(
             uri,
             json.dumps(data),
@@ -155,6 +188,7 @@ class HomeConnect:
     def delete(self, endpoint):
         """Delete an endpoint."""
         uri = self.get_uri(endpoint)
+        self._renew_token_for_request()
         res = self._oauth.delete(uri, timeout=TIMEOUT_S)
         if not res.content:
             res.raise_for_status()

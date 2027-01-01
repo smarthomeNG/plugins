@@ -190,6 +190,7 @@ def render_appliance_index(all_programs, active_program=None, available_programs
         get=mock.Mock(side_effect=api_get),
         token_load=lambda: {'expires_at': 2000000000},
         token_expired=lambda token: False,
+        ensure_token=lambda: True,
     )
     appliance = HomeConnectAppliance(hc, 'test-id', connected=True)
     hc.get_appliances = lambda: [appliance]

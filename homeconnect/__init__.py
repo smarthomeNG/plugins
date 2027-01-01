@@ -66,7 +66,7 @@ class SHNGHomeConnect(SmartPlugin):
                 token_listener=self.set_token,
             )
             self._token = self.get_hc().token_load()
-            self.logger.debug('Token loaded: %s' % self._token)
+            self.logger.debug('Token loaded' if self._token else 'No token stored')
             if self._token:
                 if not self.get_hc().token_expired(self._token):
                     self._init_appliance_listeners()
@@ -98,7 +98,7 @@ class SHNGHomeConnect(SmartPlugin):
             return
         try:
             generation = self._run_generation
-            if self.get_hc().token_expired(self._token):
+            if not self.get_hc().ensure_token():
                 return
             items = []
             for item in self.get_item_list():
@@ -324,7 +324,7 @@ class SHNGHomeConnect(SmartPlugin):
         self.logger.warning('No Home Connect appliance matches ha_id %s', ha_id)
 
     def set_token(self, new_token):
-        self.logger.debug('Updating token: %s' % new_token)
+        self.logger.debug('Token updated')
         self._token = new_token
 
     def get_client_secret(self):

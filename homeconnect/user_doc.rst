@@ -39,10 +39,10 @@ Client Secret sind zunächst maskiert und lassen sich anzeigen oder kopieren.
 .. important::
 
    Ohne eine erfolgreiche OAuth2-Autorisierung über das Webinterface liefert das Plugin keine
-   Daten. Eine automatische Token-Erneuerung ist zwar in der OAuth-Bibliothek konfiguriert,
-   die zyklische Abfrage wird jedoch bereits 60 Sekunden vor Ablauf des Access Tokens gestoppt.
-   Dadurch wird die Erneuerung über diese Abfrage normalerweise nicht ausgelöst. In diesem Fall
-   muss der Autorisierungsprozess über das Webinterface wiederholt werden.
+   Daten. Läuft der Access Token ab, erneuert das Plugin ihn vor der nächsten Anfrage selbst
+   mit dem Refresh Token. Schlägt die Erneuerung fehl, wird eine Warnung protokolliert und im
+   nächsten Zyklus erneut versucht. Ist der Refresh Token ungültig geworden, muss der
+   Autorisierungsprozess über das Webinterface wiederholt werden.
 
 Der Tab **OAuth2 Daten** enthält den Link zum Start der Autorisierung sowie Ablaufzeit, Scope und
 Refresh Token des aktuellen Tokens.
