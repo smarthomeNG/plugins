@@ -53,8 +53,10 @@ def service(monkeypatch):
     plugin.items = sh.items
     plugin._sh = sh
     plugin._mode = 'all'
+    plugin._readonly = False
+    plugin._set_shortname('webservices')
     plugin.mod_http = SimpleNamespace(
-        get_local_ip_address=lambda: '127.0.0.1', get_local_port=lambda: 8383, get_local_servicesport=lambda: 8384
+        get_local_ip_address=lambda: '0.0.0.0', get_local_port=lambda: 8383, get_local_servicesport=lambda: 8384
     )
     interface = SimpleWebServiceInterface('', plugin)
     return sh, plugin, interface, cherrypy.Application(interface, script_name='')
@@ -66,7 +68,7 @@ def add_item(sh, path, item_type, value, **attributes):
     return item
 
 
-def request(app, path='/items', method='GET', json_body=None, **params):
+def request(app, path='/items', method='GET', json_body=None, expected_status='200', client='127.0.0.1', **params):
     environ = {}
     setup_testing_defaults(environ)
     body = json.dumps(json_body).encode() if json_body is not None else b''
@@ -74,6 +76,8 @@ def request(app, path='/items', method='GET', json_body=None, **params):
         PATH_INFO=path,
         QUERY_STRING=urlencode(params),
         REQUEST_METHOD=method,
+        REMOTE_ADDR=client,
+        HTTP_HOST='192.0.2.1:8384',
         CONTENT_LENGTH=str(len(body)),
         **{'wsgi.input': io.BytesIO(body)},
     )
@@ -90,7 +94,7 @@ def request(app, path='/items', method='GET', json_body=None, **params):
         body = b''.join(result)
     finally:
         result.close()
-    assert response['status'].startswith('200 ')
+    assert response['status'].startswith(expected_status + ' ')
     assert response['headers']['Content-Type'].startswith('application/json')
     return json.loads(body)
 
@@ -162,7 +166,7 @@ def test_items_list_filtering_and_modes_through_cherrypy(service):
     data = request(app)
     assert list(data) == ['Alpha', 'zeta']
     assert data['Alpha']['value'] == 21
-    assert data['Alpha']['url'] == 'http://127.0.0.1:8384/ws/items/Alpha'
+    assert data['Alpha']['url'] == 'http://192.0.2.1:8384/ws/items/Alpha'
     assert data['zeta'] == {'path': 'zeta', 'value': 'hello'}
     assert request(app, mode='val') == {
         'Alpha': {'path': 'Alpha', 'value': 21},
@@ -230,7 +234,7 @@ def test_itemset_uses_scalar_and_list_membership_through_cherrypy(service):
     data = request(app, '/itemset/sensors')
     assert data['temperature'] == 21
     assert data['humidity']['value'] == 40
-    assert data['humidity']['url'] == 'http://127.0.0.1:8383/ws/items/humidity'
+    assert data['humidity']['url'] == 'http://192.0.2.1:8384/ws/items/humidity'
     assert 'light' not in data
     assert request(app, '/itemset/sensors', mode='val') == {'humidity': 40, 'temperature': 21}
     assert request(app, '/itemset/missing', mode='val') == {}
@@ -254,6 +258,105 @@ def test_rest_item_services_remain_available_through_cherrypy(service):
         'Error': 'Item with item path temperature is type num, value is invalid.'
     }
     assert item() == 24
+
+
+@pytest.fixture(params=['rest', 'ws'])
+def any_app(service, request):
+    """Each of the two interfaces, with the name it has in the urls."""
+    classes = {'rest': RESTWebServicesInterface, 'ws': SimpleWebServiceInterface}
+    return request.param, cherrypy.Application(classes[request.param]('', service[1]), script_name='')
+
+
+def test_urls_use_the_address_of_the_request(service, any_app):
+    name, app = any_app
+    add_item(service[0], 'room.light', 'bool', True, webservices_set='lights')
+    url = f'http://192.0.2.1:8384/{name}/items/room.light'
+
+    assert request(app, '/items')['room.light']['url'] == url
+    if name == 'rest':
+        assert request(app, '/items/room.light')['url'] == url
+    assert request(app, '/itemset/lights')['room.light']['url'] == url
+
+
+def test_itemset_mode_flat_returns_values_with_keys_without_dots(service, any_app):
+    _, app = any_app
+    sh = service[0]
+    add_item(sh, 'room.light', 'bool', True, webservices_set='lights')
+    add_item(sh, 'room.light.level', 'num', 42, webservices_set=['lights', 'levels'], webservices_data='full')
+    add_item(sh, 'room.other', 'num', 1)
+
+    assert request(app, '/itemset/lights', mode='flat') == {'room_light': True, 'room_light_level': 42}
+
+
+def test_itemset_mode_flat_keeps_first_of_two_items_with_the_same_key(service, any_app, caplog):
+    _, app = any_app
+    sh = service[0]
+    add_item(sh, 'a_b.c', 'num', 2, webservices_set='both')
+    add_item(sh, 'a.b_c', 'num', 1, webservices_set='both')
+
+    with caplog.at_level(logging.WARNING, logger='plugins.webservices'):
+        assert request(app, '/itemset/both', mode='flat') == {'a_b_c': 1}
+    assert 'Item a_b.c left out of set both' in caplog.text
+
+    assert request(app, '/itemset/both', mode='val') == {'a.b_c': 1, 'a_b.c': 2}
+
+
+def test_item_list_mode_flat_returns_values_with_keys_without_dots(service, any_app, caplog):
+    _, app = any_app
+    sh, plugin, _, _ = service
+    add_item(sh, 'room.light', 'bool', True, webservices_set='lights')
+    add_item(sh, 'room.level', 'num', 42, webservices_data='full')
+    add_item(sh, 'room_light', 'num', 1)
+    add_item(sh, 'room.list', 'list', [])
+
+    with caplog.at_level(logging.WARNING, logger='plugins.webservices'):
+        assert request(app, '/items', mode='flat') == {'room_level': 42, 'room_light': True}
+    assert 'Item room_light left out of the item list' in caplog.text
+
+    plugin._mode = 'set'
+    assert request(app, '/items', mode='flat') == {'room_light': True}
+
+
+def test_writes_name_plugin_and_client_as_origin(service):
+    sh, plugin, _, simple_app = service
+    rest_app = cherrypy.Application(RESTWebServicesInterface('', plugin), script_name='')
+    origin = f'{plugin.get_fullname()}:192.0.2.7'
+
+    for item_type, initial, rest_value, simple_value in (
+        ('num', 1, 2, '3'),
+        ('bool', False, 1, 'true'),
+        ('str', 'a', 'b', 'c'),
+    ):
+        item = add_item(sh, item_type, item_type, initial)
+        request(rest_app, f'/items/{item_type}', method='PUT', json_body=rest_value, client='192.0.2.7')
+        assert item() == rest_value
+        assert item.changed_by() == origin
+        item(initial, 'pytest')
+        request(simple_app, f'/items/{item_type}', value=simple_value, client='192.0.2.7')
+        assert item.changed_by() == origin
+
+    item = add_item(sh, 'switch', 'bool', False)
+    request(rest_app, '/items/switch', method='POST', json_body='yes', client='192.0.2.7')
+    assert item() is True
+    assert item.changed_by() == origin
+
+
+def test_readonly_refuses_writes_and_still_delivers_values(service):
+    sh, plugin, _, simple_app = service
+    rest_app = cherrypy.Application(RESTWebServicesInterface('', plugin), script_name='')
+    item = add_item(sh, 'light', 'bool', False, webservices_set='lights')
+    plugin._readonly = True
+    error = {'Error': 'Item with item path light not changed, the Webservice plugin is configured readonly.'}
+
+    for method in ('PUT', 'POST'):
+        assert request(rest_app, '/items/light', method=method, json_body=1, expected_status='403') == error
+    assert request(simple_app, '/items/light/1', expected_status='403') == error
+    assert request(simple_app, '/items/light', value='1', expected_status='403') == error
+    assert item() is False
+
+    for app in (rest_app, simple_app):
+        assert request(app, '/items/light', mode='val') == {'path': 'light', 'value': False}
+        assert request(app, '/itemset/lights', mode='val') == {'light': False}
 
 
 def test_service_logs_include_plugin_name(service, caplog):

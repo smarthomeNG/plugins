@@ -12,8 +12,8 @@
                 {{ _('Nur in Sets definierte Items') }}
                 {% endif %}
             </td>
-            <td class="py-1" width="300px"></td>
-            <td></td>
+            <td class="py-1"><strong>{{ _('Zugriff') }}</strong></td>
+            <td class="py-1">{{ _('Nur lesen') if readonly else _('Lesen und schreiben') }}</td>
         </tr>
     </tbody>
 </table>
@@ -144,9 +144,14 @@
     <div class="mb-2">
         <p>
             {{ _('Tipp: Durch Anhängen des Parameters "?mode=val|full" kann erzwungen werden, dass das Item / Itemset mit vollen oder einfachen Daten zurückgeliefert wird. Ansonsten greift die Konfiguration im Item via webservices_data.')}}
+            {{ _('Bei Itemsets und der Liste aller Items liefert "?mode=flat" nur die Werte, mit Unterstrichen statt Punkten in den Schlüsseln.') }}
         </p>
         <p>
+            {% if readonly %}
+            {{ _('Die folgenden Items und Sets können über die REST und die Simple WebService API gelesen werden') }}:
+            {% else %}
             {{ _('Die folgenden Items und Sets können über die REST und die Simple WebService API gelesen und (bei str, num und bool Items) verändert werden') }}:
+            {% endif %}
         </p>
     </div>
     <table class="table table-striped table-hover">

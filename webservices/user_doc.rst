@@ -56,6 +56,26 @@ Funktionen
 Bitte die Dokumentation lesen, die aus den Metadaten der plugin.yaml erzeugt wurde.
 
 
+Nur lesender Zugriff
+--------------------
+
+Freigegebene Items der Typen str, num und bool können über beide Interfaces auch geändert werden, beim
+einfachen Interface bereits durch den Aufruf einer URL. Sollen die Werte nur angezeigt werden, kann das
+in der ``etc/plugin.yaml`` mit dem Parameter ``readonly`` verhindert werden:
+
+.. code:: yaml
+
+   webservices:
+       plugin_name: webservices
+       mode: set
+       readonly: True
+
+Schreibende Zugriffe werden dann mit dem HTTP Status 403 und einer Fehlermeldung abgelehnt.
+
+Bei Änderungen über die Webservices steht in ``changed_by`` des Items der Name des Plugins und die
+IP Adresse des Clients.
+
+
 Beispiele und Nutzungshinweise
 ------------------------------
 
@@ -121,7 +141,14 @@ Zugriffen, die im Folgenden beschrieben werden.
 
             .. code:: JSON
 
-               { "A_Crontab.OneBool": { "path": "A_Crontab.OneBool", "name": "A_Crontab.OneBool", "type": "bool", "value": true, "age": 113731.985496, "last_update": "2020-04-25 00:00:00.361957+02:00", "last_change": "2020-04-24 09:06:15.333481+02:00", "changed_by": "Init:Initial_Value", "previous_value": true, "previous_age": 0, "previous_change": "2020-04-24 09:06:15.333481+02:00", "enforce_updates": "False", "cache": "False", "eval": "None", "eval_trigger": "False", "cycle": "", "crontab": "", "autotimer": "False", "threshold": "False", "config": {}, "logics": [], "triggers": [], "url": "http://192.168.x.y:8383/rest/items/A_Crontab.OneBool" }}
+               { "A_Crontab.OneBool": { "path": "A_Crontab.OneBool", "name": "A_Crontab.OneBool", "type": "bool", "value": true, "age": 113731.985496, "last_update": "2020-04-25 00:00:00.361957+02:00", "last_change": "2020-04-24 09:06:15.333481+02:00", "changed_by": "Init:Initial_Value", "previous_value": true, "previous_age": 0, "previous_change": "2020-04-24 09:06:15.333481+02:00", "enforce_updates": "False", "cache": "False", "eval": "None", "eval_trigger": "False", "cycle": "", "crontab": "", "autotimer": "False", "threshold": "False", "config": {}, "logics": [], "triggers": [], "url": "http://192.168.x.y:8384/rest/items/A_Crontab.OneBool" }}
+
+            Der Parameter ``mode`` bestimmt den Umfang der Daten:
+
+            - ``mode=full``: Werte und Metadaten
+            - ``mode=val``: je Item ein Objekt mit Pfad und Wert
+            - ``mode=flat``: nur die Werte, im Schlüssel sind die Punkte des Item-Pfads durch Unterstriche ersetzt
+              (siehe *Itemgruppe abfragen*)
 
          .. tab-item:: Einzelnen Itemwert abfragen (HTTP GET)
 
@@ -144,6 +171,37 @@ Zugriffen, die im Folgenden beschrieben werden.
 
             Beispielsweise sorgt eine Abfrage ``http://192.168.1.1:8384/rest/itemset/lights`` dafür, dass
             die Daten der Items mit dem Attribut ``webservices_set: lights`` als JSON formatierte Daten zurückgeliefert werden.
+
+            Der Parameter ``mode`` bestimmt den Umfang der Daten:
+
+            - ``mode=full``: Werte und Metadaten
+            - ``mode=val``: nur die Werte, der Schlüssel ist der Item-Pfad
+            - ``mode=flat``: nur die Werte, im Schlüssel sind die Punkte des Item-Pfads durch Unterstriche ersetzt
+
+            Ohne den Parameter gilt das Attribut ``webservices_data`` des jeweiligen Items.
+
+            ``mode=flat`` ist für Programme gedacht, die einen Punkt im Schlüssel als Verschachtelung verstehen.
+            ``http://192.168.1.1:8384/rest/itemset/lights?mode=flat`` liefert beispielsweise:
+
+            .. code:: JSON
+
+               {"knx_gf_kitchen_light": false, "knx_gf_office_light": true}
+
+            Gegenüber ``mode=val`` ändern sich nur die Schlüssel. Hat kein Item einen Punkt im Pfad, sind beide Antworten gleich.
+
+            Ergeben zwei Items eines Sets den gleichen Schlüssel (``a.b_c`` und ``a_b.c``), wird nur das erste
+            ausgeliefert und eine Warnung ins Log geschrieben.
+
+            Die Anzeige in gethomepage kann damit alle Werte mit einer Abfrage holen:
+
+            .. code:: yaml
+
+               widget:
+                 type: customapi
+                 url: http://192.168.1.1:8384/rest/itemset/lights?mode=flat
+                 mappings:
+                   - field: knx_gf_office_light
+                     label: Büro
 
          .. tab-item:: Itemwert ändern (HTTP PUT)
 
