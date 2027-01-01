@@ -164,8 +164,10 @@ def test_appliance_programs_render_nested_values_without_python_repr():
     assert 'Dishcare.Program.Eco' in rendered
     assert 'Dishcare.Option.&lt;unsafe&gt;' in rendered
     assert 'False' in rendered
-    assert '42' in rendered and 'seconds' in rendered
-    assert 'access' in rendered and 'read' in rendered
+    assert '42' in rendered
+    assert 'seconds' in rendered
+    assert 'access' in rendered
+    assert 'read' in rendered
     assert "{'key':" not in rendered
     assert 'homeconnect-program-details' in rendered
 
