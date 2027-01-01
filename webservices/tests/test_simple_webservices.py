@@ -53,6 +53,7 @@ def service(monkeypatch):
     plugin.items = sh.items
     plugin._sh = sh
     plugin._mode = 'all'
+    plugin._set_shortname('webservices')
     plugin.mod_http = SimpleNamespace(
         get_local_ip_address=lambda: '127.0.0.1', get_local_port=lambda: 8383, get_local_servicesport=lambda: 8384
     )
@@ -66,7 +67,7 @@ def add_item(sh, path, item_type, value, **attributes):
     return item
 
 
-def request(app, path='/items', method='GET', json_body=None, **params):
+def request(app, path='/items', method='GET', json_body=None, expected_status='200', client='127.0.0.1', **params):
     environ = {}
     setup_testing_defaults(environ)
     body = json.dumps(json_body).encode() if json_body is not None else b''
@@ -74,6 +75,7 @@ def request(app, path='/items', method='GET', json_body=None, **params):
         PATH_INFO=path,
         QUERY_STRING=urlencode(params),
         REQUEST_METHOD=method,
+        REMOTE_ADDR=client,
         CONTENT_LENGTH=str(len(body)),
         **{'wsgi.input': io.BytesIO(body)},
     )
@@ -90,7 +92,7 @@ def request(app, path='/items', method='GET', json_body=None, **params):
         body = b''.join(result)
     finally:
         result.close()
-    assert response['status'].startswith('200 ')
+    assert response['status'].startswith(expected_status + ' ')
     assert response['headers']['Content-Type'].startswith('application/json')
     return json.loads(body)
 
@@ -230,7 +232,7 @@ def test_itemset_uses_scalar_and_list_membership_through_cherrypy(service):
     data = request(app, '/itemset/sensors')
     assert data['temperature'] == 21
     assert data['humidity']['value'] == 40
-    assert data['humidity']['url'] == 'http://127.0.0.1:8383/ws/items/humidity'
+    assert data['humidity']['url'] == 'http://127.0.0.1:8384/ws/items/humidity'
     assert 'light' not in data
     assert request(app, '/itemset/sensors', mode='val') == {'humidity': 40, 'temperature': 21}
     assert request(app, '/itemset/missing', mode='val') == {}
@@ -254,6 +256,48 @@ def test_rest_item_services_remain_available_through_cherrypy(service):
         'Error': 'Item with item path temperature is type num, value is invalid.'
     }
     assert item() == 24
+
+
+@pytest.fixture(params=['rest', 'ws'])
+def any_app(service, request):
+    """Each of the two interfaces, with the name it has in the urls."""
+    classes = {'rest': RESTWebServicesInterface, 'ws': SimpleWebServiceInterface}
+    return request.param, cherrypy.Application(classes[request.param]('', service[1]), script_name='')
+
+
+def test_urls_use_the_port_of_the_webservices(service, any_app):
+    name, app = any_app
+    add_item(service[0], 'room.light', 'bool', True, webservices_set='lights')
+    url = f'http://127.0.0.1:8384/{name}/items/room.light'
+
+    assert request(app, '/items')['room.light']['url'] == url
+    if name == 'rest':
+        assert request(app, '/items/room.light')['url'] == url
+    assert request(app, '/itemset/lights')['room.light']['url'] == url
+
+
+def test_writes_name_plugin_and_client_as_origin(service):
+    sh, plugin, _, simple_app = service
+    rest_app = cherrypy.Application(RESTWebServicesInterface('', plugin), script_name='')
+    origin = f'{plugin.get_fullname()}:192.0.2.7'
+
+    for item_type, initial, rest_value, simple_value in (
+        ('num', 1, 2, '3'),
+        ('bool', False, 1, 'true'),
+        ('str', 'a', 'b', 'c'),
+    ):
+        item = add_item(sh, item_type, item_type, initial)
+        request(rest_app, f'/items/{item_type}', method='PUT', json_body=rest_value, client='192.0.2.7')
+        assert item() == rest_value
+        assert item.changed_by() == origin
+        item(initial, 'pytest')
+        request(simple_app, f'/items/{item_type}', value=simple_value, client='192.0.2.7')
+        assert item.changed_by() == origin
+
+    item = add_item(sh, 'switch', 'bool', False)
+    request(rest_app, '/items/switch', method='POST', json_body='yes', client='192.0.2.7')
+    assert item() is True
+    assert item.changed_by() == origin
 
 
 def test_service_logs_include_plugin_name(service, caplog):

@@ -34,7 +34,7 @@ from .webif import WebInterface
 
 
 class WebServices(SmartPlugin):
-    PLUGIN_VERSION = '2.0.0'
+    PLUGIN_VERSION = '2.1.0'
     ALLOW_MULTIINSTANCE = False
     ALLOWED_FOO_PATHS = ['env.location.moonrise', 'env.location.moonset', 'env.location.sunrise', 'env.location.sunset']
 
@@ -161,6 +161,55 @@ class WebServiceInterface:
             else:
                 return False
 
+    def item_url(self, service, item):
+        """
+        Return the url under which a service delivers an item
+
+        :param service: name of the service, 'rest' or 'ws'
+        :param item: item to build the url for
+        :return: url on the port of the webservices
+        """
+        ip = self.plugin.mod_http.get_local_ip_address()
+        port = self.plugin.mod_http.get_local_servicesport()
+        return f'http://{ip}:{port}/{service}/items/{item._path}'
+
+    def write_item(self, item, value):
+        """
+        Write a value to an item, with the plugin as caller and the address of the client as source
+
+        :param item: item to write to
+        :param value: new value
+        """
+        item(value, self.plugin.get_fullname(), source=cherrypy.request.remote.ip)
+
+    def assemble_itemset(self, service, set_id, mode=None):
+        """
+        Collect the data of all items of a set
+
+        :param service: name of the service, 'rest' or 'ws', used for the urls of the items
+        :param set_id: name of the set
+        :param mode: 'val' for values only, 'full' for all data, None to follow the item attribute webservices_data
+        :return: dict with the item data, sorted by item path
+        """
+        items = {}
+        for item in sorted(self.plugin.items.return_items(), key=lambda k: str.lower(k['_path'])):
+            if not self.plugin.has_iattr(item.conf, 'webservices_set'):
+                continue
+            if not self.check_set(set_id, self.plugin.get_iattr_value(item.conf, 'webservices_set')):
+                continue
+            only_value = mode == 'val' or (
+                mode is None and self.plugin.get_iattr_value(item.conf, 'webservices_data') == 'val'
+            )
+            item_data = self.assemble_item_data(item, 'val' if only_value else 'full')
+            if item_data is None:
+                continue
+            if only_value:
+                items[item._path] = item_data['value']
+            else:
+                item_data['url'] = self.item_url(service, item)
+                items[item._path] = item_data
+        return items
+
     def assemble_item_data(self, item, webservices_data='full'):
         if item is not None:
             if item.type() in ['str', 'bool', 'num'] or (
@@ -252,29 +301,7 @@ class SimpleWebServiceInterface(WebServiceInterface):
                 return {'Error': '%s requests not allowed for this URL' % cherrypy.request.method}
 
             elif cherrypy.request.method == 'GET':
-                items_sorted = sorted(
-                    self.plugin.items.return_items(), key=lambda k: str.lower(k['_path']), reverse=False
-                )
-                items = {}
-                for item in items_sorted:
-                    if self.plugin.has_iattr(item.conf, 'webservices_set'):
-                        if self.check_set(set_id, self.plugin.get_iattr_value(item.conf, 'webservices_set')):
-                            if (
-                                mode is None and self.plugin.get_iattr_value(item.conf, 'webservices_data') == 'val'
-                            ) or mode == 'val':
-                                item_data = self.assemble_item_data(item, 'val')
-                                if item_data is not None:
-                                    items[item_data['path']] = item_data['value']
-                            else:
-                                item_data = self.assemble_item_data(item, 'full')
-                                if item_data is not None:
-                                    item_data['url'] = 'http://%s:%s/ws/items/%s' % (
-                                        self.plugin.mod_http.get_local_ip_address(),
-                                        self.plugin.mod_http.get_local_port(),
-                                        item._path,
-                                    )
-                                    items[item._path] = item_data
-                return items
+                return self.assemble_itemset('ws', set_id, mode)
         else:
             return {'Error': 'No set-ID for item set is given.'}
 
@@ -304,11 +331,7 @@ class SimpleWebServiceInterface(WebServiceInterface):
                         item_data = self.assemble_item_data(item, final_mode)
                         if item_data is not None:
                             if final_mode != 'val':
-                                item_data['url'] = 'http://%s:%s/ws/items/%s' % (
-                                    self.plugin.mod_http.get_local_ip_address(),
-                                    self.plugin.mod_http.get_local_servicesport(),
-                                    item._path,
-                                )
+                                item_data['url'] = self.item_url('ws', item)
                             items[item_data['path']] = item_data
                 return items
         else:
@@ -321,7 +344,7 @@ class SimpleWebServiceInterface(WebServiceInterface):
                     item.type() in ['foo'] and item._path in self.plugin.ALLOWED_FOO_PATHS
                 ):
                     if value is not None and item.type() in ['str', 'bool', 'num']:
-                        item(value)
+                        self.write_item(item, value)
                         return {'Success': 'Item with item path %s set to %s.' % (item_path, value)}
                     else:
                         final_mode = 'full'
@@ -364,29 +387,7 @@ class RESTWebServicesInterface(WebServiceInterface):
                 return {'Error': '%s requests not allowed for this URL' % cherrypy.request.method}
 
             elif cherrypy.request.method == 'GET':
-                items_sorted = sorted(
-                    self.plugin.items.return_items(), key=lambda k: str.lower(k['_path']), reverse=False
-                )
-                items = {}
-                for item in items_sorted:
-                    if self.plugin.has_iattr(item.conf, 'webservices_set'):
-                        if self.check_set(set_id, self.plugin.get_iattr_value(item.conf, 'webservices_set')):
-                            if (
-                                mode is None and self.plugin.get_iattr_value(item.conf, 'webservices_data') == 'val'
-                            ) or mode == 'val':
-                                item_data = self.assemble_item_data(item, 'val')
-                                if item_data is not None:
-                                    items[item_data['path']] = item_data['value']
-                            else:
-                                item_data = self.assemble_item_data(item, 'full')
-                                if item_data is not None:
-                                    item_data['url'] = 'http://%s:%s/rest/items/%s' % (
-                                        self.plugin.mod_http.get_local_ip_address(),
-                                        self.plugin.mod_http.get_local_port(),
-                                        item._path,
-                                    )
-                                    items[item_data['path']] = item_data
-                return items
+                return self.assemble_itemset('rest', set_id, mode)
         else:
             return {'Error': 'No set-ID for item set is given.'}
 
@@ -417,11 +418,7 @@ class RESTWebServicesInterface(WebServiceInterface):
                         item_data = self.assemble_item_data(item, final_mode)
                         if item_data is not None:
                             if final_mode != 'val':
-                                item_data['url'] = 'http://%s:%s/rest/items/%s' % (
-                                    self.plugin.mod_http.get_local_ip_address(),
-                                    self.plugin.mod_http.get_local_port(),
-                                    item._path,
-                                )
+                                item_data['url'] = self.item_url('rest', item)
                             items[item_data['path']] = item_data
                 return items
         else:
@@ -436,7 +433,7 @@ class RESTWebServicesInterface(WebServiceInterface):
                     self.logger.debug("Plugin '%s': %s", self.plugin.get_fullname(), data)
                     if 'num' in item.type():
                         if self.plugin.is_int(data) or self.plugin.is_float(data):
-                            item(data)
+                            self.write_item(item, data)
                             self.logger.debug(
                                 "Plugin '%s': Item with item path %s set to %s.",
                                 self.plugin.get_fullname(),
@@ -448,7 +445,7 @@ class RESTWebServicesInterface(WebServiceInterface):
                     elif 'bool' in item.type():
                         if self.plugin.is_int(data):
                             if data == 0 or data == 1:
-                                item(data)
+                                self.write_item(item, data)
                                 self.logger.debug(
                                     "Plugin '%s': Item with item path %s set to %s.",
                                     self.plugin.get_fullname(),
@@ -463,7 +460,7 @@ class RESTWebServicesInterface(WebServiceInterface):
                         else:
                             try:
                                 data = self.plugin.to_bool(data)
-                                item(data)
+                                self.write_item(item, data)
                                 self.logger.debug(
                                     "Plugin '%s': Item with item path %s set to %s.",
                                     self.plugin.get_fullname(),
@@ -475,7 +472,7 @@ class RESTWebServicesInterface(WebServiceInterface):
                                     'Error': 'Item with item path %s is type bool, value is %s.' % (item_path, data)
                                 }
                     elif 'str' in item.type():
-                        item(data)
+                        self.write_item(item, data)
                         self.logger.debug(
                             "Plugin '%s': Item with item path %s set to %s.",
                             self.plugin.get_fullname(),
@@ -497,11 +494,7 @@ class RESTWebServicesInterface(WebServiceInterface):
                     item_data = self.assemble_item_data(item, final_mode)
                     if item_data is not None:
                         if final_mode != 'val':
-                            item_data['url'] = 'http://%s:%s/rest/items/%s' % (
-                                self.plugin.mod_http.get_local_ip_address(),
-                                self.plugin.mod_http.get_local_servicesport(),
-                                item._path,
-                            )
+                            item_data['url'] = self.item_url('rest', item)
                         return item_data
                     else:
                         return {
