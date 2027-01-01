@@ -57,7 +57,7 @@ class WebInterface(SmartPluginWebIf):
         self.plugin = plugin
         self.items = Items.get_instance()
 
-        self.tplenv = self.init_template_environment()
+        self.tplenv = self.init_template_environment(autoescape_templates=('index.html',))
 
     @cherrypy.expose
     def index(self, reload=None):
@@ -70,35 +70,21 @@ class WebInterface(SmartPluginWebIf):
         """
         tmpl = self.tplenv.get_template('index.html')
         # add values to be passed to the Jinja2 template eg: tmpl.render(p=self.plugin, interface=interface, ...)
-        return tmpl.render(
-            p=self.plugin, items=sorted(self.items.return_items(), key=lambda k: str.lower(k['_path'])), item_count=0
-        )
+        items = sorted(self.plugin.sensor_items, key=lambda item: item.property.path.lower())
+        item_paths = {}
+        for item in items:
+            item_paths.setdefault(self.plugin.get_item_config(item)['sensor'], []).append(item.property.path)
+        return tmpl.render(p=self.plugin, items=items, item_paths=item_paths, sensors=self.plugin._sensordata)
 
-    @cherrypy.expose
-    def get_data_html(self, dataSet=None):
-        """
-        Return data to update the webpage
-
-        For the standard update mechanism of the web interface, the dataSet to return the data for is None
-
-        :param dataSet: Dataset for which the data should be returned (standard: None)
-        :return: dict with the data needed to update the web page.
-        """
-        if dataSet is None:
-            # get the new data
-            pass
-
-            # data['item'] = {}
-            # for i in self.plugin.items:
-            #     data['item'][i]['value'] = self.plugin.getitemvalue(i)
-            #
-            # return it as json the the web page
-            # try:
-            #     return json.dumps(data)
-            # except Exception as e:
-            #     self.logger.error("get_data_html exception: {}".format(e))
-        return {}
+    @staticmethod
+    def _require_post():
+        """Refuse requests other than those sent by the web interface itself."""
+        request = cherrypy.request
+        if request.method != 'POST' or request.headers.get('X-Requested-With') != 'XMLHttpRequest':
+            raise cherrypy.HTTPError(405, 'POST request of the web interface expected')
 
     @cherrypy.expose
     def update_sensors(self):
-        self.plugin.update_sensors()
+        """Read all sensors in the background."""
+        self._require_post()
+        self.plugin.request_update()
