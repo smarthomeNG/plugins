@@ -803,8 +803,9 @@ class OpenMeteo(SmartPlugin):
 
         day = self._pv_now.replace(hour=0, minute=0) + timedelta(days=offset)
         hours = {h: power[day + timedelta(hours=h)] for h in range(24) if day + timedelta(hours=h) in power}
-        # only the last hour may be missing, on the last day the API offers
-        if not set(range(23)) <= set(hours):
+        # the value of the last hour is part of the next day, which the API does not offer for its last day
+        required_hours = 23 if offset == MAX_FORECAST_DAYS - 1 else 24
+        if not set(range(required_hours)) <= set(hours):
             return _MISSING
         if kind == 'hours':
             return {hour: round(value) for hour, value in hours.items()}

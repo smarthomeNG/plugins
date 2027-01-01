@@ -105,6 +105,13 @@ def test_day_with_missing_values_is_not_available(make_pv_plugin):
     assert plugin.get_pv_overview() == []
 
 
+def test_last_hour_may_only_be_missing_on_the_last_day_of_the_api(make_pv_plugin):
+    plugin = make_pv_plugin()
+    plugin._session.irradiance[0] = None
+    values = poll(plugin, 'pv/total/daily/0', 'pv/total/hours/0', 'pv/total/daily/14', 'pv/total/daily/15')
+    assert values == [None, None, None, 20.0]
+
+
 @pytest.mark.parametrize('failure', [{'fail_tilt': 26}, {'drop_field': 'temperature_2m'}])
 def test_failed_request_of_one_plane_keeps_all_pv_items(make_pv_plugin, failure):
     plugin = make_pv_plugin()
