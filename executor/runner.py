@@ -39,6 +39,7 @@ from collections.abc import Iterator
 from typing import Any
 
 CODE_NAME = '<executor>'  # file name of the executed code in tracebacks
+CANCEL_PAUSE = 5  # seconds the cancelled code has for its cleanup until it can be cancelled again
 
 
 class _ThreadOutput:
@@ -146,6 +147,7 @@ class _Cancellation:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._thread_id: int | None = None
+        self._cancelled_at: float | None = None
 
     def begin(self) -> None:
         """Allow cancelling the current thread."""
@@ -158,29 +160,33 @@ class _Cancellation:
             try:
                 with self._lock:
                     self._thread_id = None
-                    self._raise_in(threading.get_ident(), None)
+                # An exception already on its way is raised within this loop. Withdrawing it instead would leave
+                # the signal for it set in the interpreter, which makes Python 3.11 hang when it is being traced.
+                for _ in range(100):
+                    pass
                 return
-            except CodeCancelled:  # was already on its way
+            except CodeCancelled:
                 continue
 
     def cancel(self) -> bool:
         """
         Cancel the code. It ends as soon as it executes the next Python instruction.
 
+        Further calls have no effect for CANCEL_PAUSE seconds, so that they do not interrupt its ``finally`` blocks.
+        After that, code which has caught the first cancellation can be cancelled again.
+
         :return: False if no code is being executed
         """
         with self._lock:
             if self._thread_id is None:
                 return False
-            self._raise_in(self._thread_id, CodeCancelled)
+            now = time.monotonic()
+            if self._cancelled_at is None or now - self._cancelled_at >= CANCEL_PAUSE:
+                self._cancelled_at = now
+                ctypes.pythonapi.PyThreadState_SetAsyncExc(
+                    ctypes.c_ulong(self._thread_id), ctypes.py_object(CodeCancelled)
+                )
             return True
-
-    @staticmethod
-    def _raise_in(thread_id: int, exception: type[BaseException] | None) -> None:
-        """Raise an exception in a thread, None withdraws one that has not been raised yet."""
-        ctypes.pythonapi.PyThreadState_SetAsyncExc(
-            ctypes.c_ulong(thread_id), None if exception is None else ctypes.py_object(exception)
-        )
 
 
 def run_code(

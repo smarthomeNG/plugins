@@ -53,6 +53,7 @@ die Zeile wird im Editor markiert.
 *Abbrechen* beendet den laufenden Code vor der nächsten Python-Anweisung. Wartet der Code gerade, zum Beispiel auf
 eine Datenbankabfrage oder mit ``time.sleep()``, endet er erst danach. Bis dahin steht dort *Wird abgebrochen*. Bereits ausgeführte Schritte
 werden nicht rückgängig gemacht, und selbst gestartete Threads laufen weiter. ``finally`` Blöcke werden noch ausgeführt.
+Fängt der Code den Abbruch ab und läuft weiter, kann er nach fünf Sekunden erneut abgebrochen werden.
 
 Weitere Tasten im Editor:
 

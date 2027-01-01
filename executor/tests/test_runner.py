@@ -7,6 +7,7 @@ import threading
 import time
 
 import tests.common as common
+from plugins.executor import runner
 from plugins.executor.runner import BackgroundRun, capture_output, run_code
 
 common.register_shng_log_levels()
@@ -168,6 +169,59 @@ finally:
     assert (result['cancelled'], result['error']) == (True, '')
     assert result['output'].endswith('cleaned up\n')
     assert not run.cancel()
+
+
+def test_cancelling_twice_does_not_interrupt_the_cleanup():
+    started, cleaning, may_end = (threading.Event() for _ in range(3))
+    code = """
+try:
+    started.set()
+    while True:
+        pass
+finally:
+    cleaning.set()
+    while not may_end.is_set():
+        pass
+    print('cleaned up')
+"""
+    run = BackgroundRun(code, {'started': started, 'cleaning': cleaning, 'may_end': may_end}, 'test')
+    assert started.wait(10)
+
+    assert run.cancel()
+    assert cleaning.wait(10)
+
+    assert run.cancel()
+    time.sleep(0.1)
+    may_end.set()
+    wait_for(lambda: run.finished)
+
+    assert run.read()['cancelled']
+    assert run.read()['output'] == 'cleaned up\n'
+
+
+def test_code_which_catches_the_cancellation_can_be_cancelled_again(monkeypatch):
+    monkeypatch.setattr(runner, 'CANCEL_PAUSE', 0)
+    started, caught = threading.Event(), threading.Event()
+    code = """
+try:
+    started.set()
+    while True:
+        pass
+except BaseException:
+    caught.set()
+while True:
+    pass
+"""
+    run = BackgroundRun(code, {'started': started, 'caught': caught}, 'test')
+    assert started.wait(10)
+
+    assert run.cancel()
+    assert caught.wait(10)
+
+    wait_for(lambda: not run.cancel())
+    wait_for(lambda: run.finished)
+
+    assert run.read()['cancelled']
 
 
 def test_cancelling_at_the_end_does_not_break_the_cleanup(monkeypatch):
