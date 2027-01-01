@@ -36,6 +36,8 @@ def last_alexa_plugin(command_plugin, oauth_session, monkeypatch):
                 'customerHistoryRecords': [
                     {
                         'recordKey': 'prefix#timestamp#test-type#test-serial',
+                        'timestamp': 1234,
+                        'utteranceType': 'GENERAL',
                         'voiceHistoryRecordItems': [
                             {'recordItemType': 'CUSTOMER_TRANSCRIPT', 'transcriptText': 'Synthetic usable transcript'}
                         ],
@@ -57,7 +59,10 @@ def test_last_alexa_returns_friendly_device_name_without_legacy_request(last_ale
     transport.post.assert_not_called()
 
 
-@pytest.mark.parametrize('failure', ['missing-session', 'unknown-device', 'empty-history', 'rate-limit'])
+@pytest.mark.parametrize(
+    'failure',
+    ['missing-session', 'unknown-device', 'empty-history', 'unknown-utterance', 'routine-activity', 'rate-limit'],
+)
 def test_last_alexa_failure_is_explicit_and_does_not_post(last_alexa_plugin, failure):
     plugin, transport, history_transport = last_alexa_plugin
     if failure == 'missing-session':
@@ -66,6 +71,9 @@ def test_last_alexa_failure_is_explicit_and_does_not_post(last_alexa_plugin, fai
         plugin.Echos.devices.clear()
     elif failure == 'empty-history':
         history_transport.return_value.json.return_value = {'customerHistoryRecords': []}
+    elif failure in ('unknown-utterance', 'routine-activity'):
+        record = history_transport.return_value.json.return_value['customerHistoryRecords'][0]
+        record['utteranceType'] = 'UNKNOWN' if failure == 'unknown-utterance' else 'ROUTINES_3P'
     elif failure == 'rate-limit':
         history_transport.side_effect = alexarc4shng.AlexapyError('Private response text')
 

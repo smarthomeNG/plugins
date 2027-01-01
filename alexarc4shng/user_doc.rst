@@ -26,13 +26,13 @@ Voraussetzungen
 * ein gültiges Cookie aus einer Sitzung auf einer alexa.amazon-Webseite
 * "base64"-codierte Anmeldedaten in der etc/plugin.yaml Datei
 
-Für die automatische Anmeldung wird zusätzlich ``alexapy==1.40.2`` benötigt.
+Für die automatische Anmeldung wird zusätzlich ``alexapy==1.43.0`` benötigt.
 Falls diese Abhängigkeit nicht über die Requirements installiert wurde, im
 Python-Environment von SmartHomeNG manuell installieren:
 
 .. code-block:: bash
 
-    python -m pip install 'alexapy==1.40.2'
+    python -m pip install 'alexapy==1.43.0'
 
 Für Alexa-Listen und ``LastAlexa`` muss der installierte AlexaPy-Build die
 jeweilige moderne OAuth-API bereitstellen. Fehlt diese, meldet das Plugin
@@ -383,7 +383,7 @@ Die OAuth-Sitzung wird im Speicher gehalten, beim Aktualisieren der Listen
 wiederverwendet und beim Logout oder Stoppen des Plugins geschlossen.
 Der installierte AlexaPy-Build muss die Methoden ``AlexaAPI.get_lists`` und
 ``AlexaAPI.get_list_items`` unterstützen; fehlt diese Funktionalität, meldet der
-Tab dies ausdrücklich. Das wurde mit dem lokal vorhandenen Build 1.40.2 geprüft.
+Tab dies ausdrücklich. Diese APIs stehen in der benötigten AlexaPy-Version 1.43.0 zur Verfügung.
 Die lokale Logik ``etc/logics/alexa_lists.py`` verwendet dieselbe OAuth-Abfrage und
 schreibt weiterhin ``list.todo``, ``list.shopping`` sowie deren ``html``-Items.
 Systemlisten werden anhand der Typen ``SHOP`` und ``TODO`` zugeordnet. Bei fehlenden,
@@ -510,6 +510,8 @@ das den letzten verwertbaren Sprachbefehl verarbeitet hat. Gemeint ist nicht
 das Ziel einer Plugin-Ansage oder der aktuell Musik spielende Echo.
 Die Historie kann verzögert sein; AlexaPy durchsucht derzeit die letzten sieben
 Tage und höchstens zehn Seiten. Die gesamte Abfrage hat ein Timeout von 30 Sekunden.
+AlexaPy berücksichtigt nur bestätigte Sprachaktivitäten mit gültiger Gerätekennung
+und Zeitstempel. Routine-Aktivitäten und unbekannte Aktivitätstypen werden übersprungen.
 
 Im Webinterface ``LastAlexa`` neu auswählen und ``Test`` drücken. Ein Zielgerät
 und ein Testwert sind dafür nicht erforderlich. Das Ergebnis ist beispielsweise
