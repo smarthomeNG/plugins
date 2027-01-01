@@ -10,6 +10,7 @@ from jinja2 import ChoiceLoader, DictLoader, Environment, FileSystemLoader
 from lib import translation
 from plugins.homeconnect.api import HomeConnectAppliance, HomeConnectError
 from plugins.homeconnect.webif import WebInterface
+from requests.exceptions import RequestException
 from ruamel.yaml import YAML
 
 
@@ -159,7 +160,11 @@ def test_appliance_programs_render_nested_values_without_python_repr():
         }[category]
 
     rendered = env.get_template('index.html').render(
-        p=plugin, token={'synthetic': True}, _=lambda text: text, get_program_data=get_program_data
+        p=plugin,
+        token={'synthetic': True},
+        _=lambda text: text,
+        get_status=lambda appliance: appliance.get_status(),
+        get_program_data=get_program_data,
     )
     assert 'Dishcare.Program.Eco' in rendered
     assert 'Dishcare.Option.&lt;unsafe&gt;' in rendered
@@ -172,14 +177,16 @@ def test_appliance_programs_render_nested_values_without_python_repr():
     assert 'homeconnect-program-details' in rendered
 
 
-def render_appliance_index(all_programs, active_program=None, available_programs=None, translate=lambda text: text):
+def render_appliance_index(
+    all_programs, active_program=None, available_programs=None, translate=lambda text: text, status=None
+):
     plugin_dir = Path(__file__).resolve().parents[1]
     responses = {
         '/programs': all_programs,
         '/programs/available': available_programs or {'programs': [{'key': 'Dishcare.Program.Eco'}]},
         '/programs/selected': {'key': 'Dishcare.Program.Eco'},
         '/programs/active': active_program or {'key': 'Dishcare.Program.Eco'},
-        '/status': {'status': []},
+        '/status': status or {'status': []},
     }
 
     def api_get(endpoint):
@@ -251,6 +258,17 @@ def test_empty_all_programs_is_not_reported_as_failure(caplog):
         rendered, _ = render_appliance_index({'programs': []})
     assert 'Keine Programme gemeldet.' in rendered
     assert 'Could not retrieve all programs' not in caplog.text
+
+
+@pytest.mark.parametrize(
+    'status', [HomeConnectError({'key': 'SDK.Error.HomeAppliance.Connection.Error'}), RequestException('offline')]
+)
+def test_status_failure_keeps_page_and_programs_visible(status, caplog):
+    with caplog.at_level(logging.WARNING, logger='test.homeconnect.webif'):
+        rendered, _ = render_appliance_index({'programs': [{'key': 'Dishcare.Program.Intensive'}]}, status=status)
+    assert 'Status konnte nicht geladen werden. Siehe Protokoll.' in rendered
+    assert 'Dishcare.Program.Intensive' in rendered
+    assert 'Could not retrieve status for appliance test-id' in caplog.text
 
 
 def test_every_template_text_and_description_has_all_languages():

@@ -60,6 +60,19 @@ class WebInterface(SmartPluginWebIf):
 
         self.tplenv = self.init_template_environment()
 
+    def _get_status(self, appliance: HomeConnectAppliance) -> dict | None:
+        """
+        Read the appliance status for display.
+
+        :param appliance: appliance to query
+        :return: status entries by key, None if they could not be retrieved
+        """
+        try:
+            return appliance.get_status()
+        except (HomeConnectError, RequestException, ValueError, KeyError) as error:
+            self.logger.warning('Could not retrieve status for appliance %s: %s', appliance.haId, error)
+            return None
+
     def _get_program_data(self, appliance: HomeConnectAppliance, category: str) -> list[str] | dict | None:
         try:
             return self._request_program_data(appliance, category)
@@ -132,6 +145,7 @@ class WebInterface(SmartPluginWebIf):
             tab1title='HomeConnect Items (%s)' % len(self.plugin.get_items()),
             token=token,
             token_expiry_date=token_expiry_date,
+            get_status=self._get_status,
             get_program_data=self._get_program_data,
             p=self.plugin,
         )

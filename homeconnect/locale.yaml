@@ -26,6 +26,10 @@ plugin_translations:
     'Name':             {'de': '=', 'en': '=', 'fr': 'Nom'}
     'Verbunden':        {'de': '=', 'en': 'Connected', 'fr': 'Connecté'}
     'Status':           {'de': '=', 'en': '=', 'fr': 'État'}
+    'Status konnte nicht geladen werden. Siehe Protokoll.':
+        'de': '='
+        'en': 'Status could not be loaded. See log.'
+        'fr': "Impossible de charger l'état. Voir le journal."
     'Schließen':        {'de': '=', 'en': 'Close', 'fr': 'Fermer'}
     'Programme':        {'de': '=', 'en': 'Programs', 'fr': 'Programmes'}
     'Alle Programme':

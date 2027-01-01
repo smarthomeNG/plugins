@@ -418,9 +418,14 @@
                      {{ _('Status') }}
                  </td>
                  <td class="py-1">
-                     {% for status, value in appliance.get_status().items() %}
-                         {{ status }}: {{ value.value }}<br/>
-                     {% endfor %}
+                     {% set appliance_status = get_status(appliance) %}
+                     {% if appliance_status is none %}
+                         <span>{{ _('Status konnte nicht geladen werden. Siehe Protokoll.') }}</span>
+                     {% else %}
+                         {% for status, value in appliance_status.items() %}
+                             {{ status }}: {{ value.value }}<br/>
+                         {% endfor %}
+                     {% endif %}
                  </td>
             </tr>
             <tr>
