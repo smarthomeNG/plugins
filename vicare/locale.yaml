@@ -1,18 +1,27 @@
 # translations for the web interface
 plugin_translations:
-    # Translations for the plugin specially for the web interface
-    'Informationen':         {'de': '=', 'en': 'Informations'}
-    'Einstellungen':         {'de': '=', 'en': 'Settings'}
+    'Verbunden':              {'de': '=', 'en': 'Connected'}
+    'Angemeldet':             {'de': '=', 'en': 'Logged in'}
+    'Zyklus':                 {'de': '=', 'en': 'Cycle'}
+    'Anfragen in 24 h':       {'de': '=', 'en': 'Requests in 24 h'}
+    'Gerät':                  {'de': '=', 'en': 'Device'}
+    'Geräte':                 {'de': '=', 'en': 'Devices'}
+    'Werte':                  {'de': '=', 'en': 'Values'}
+    'Einheit':                {'de': '=', 'en': 'Unit'}
+    'Befehle':                {'de': '=', 'en': 'Commands'}
+    'Erlaubte Werte':         {'de': '=', 'en': 'Allowed values'}
+    'Ausführbar':             {'de': '=', 'en': 'Executable'}
+    'Modell':                 {'de': '=', 'en': 'Model'}
+    'Merkmale':               {'de': '=', 'en': 'Features'}
+    'Letztes Update':         {'de': '=', 'en': 'Last update'}
+    'Letzter Change':         {'de': '=', 'en': 'Last change'}
+    'Anmeldung':              {'de': '=', 'en': 'Login'}
+    'Anmeldung starten':      {'de': '=', 'en': 'Start login'}
+    'Anmeldung abschließen':  {'de': '=', 'en': 'Finish login'}
+    'Anmeldung fehlgeschlagen': {'de': '=', 'en': 'Login failed'}
+    'Bei Viessmann anmelden': {'de': '=', 'en': 'Log in at Viessmann'}
 
     # Alternative format for translations of longer texts:
-    'Viessmann Explanation':
-        de: 'Schritt für Schritt Anleitung zur Verbindung des Plugins mit dem Vissmann Backend.'
-        en: 'Step by step manual for connecting the plugin with the Viessmann backend.'
-
-
-
-
-    
-
-
-
+    'Danach zeigt der Browser meist eine Fehlerseite. Die ganze Adresse dieser Seite gleich hier einfügen, sie ist nur kurz gültig.':
+        de: '='
+        en: 'Afterwards the browser usually shows an error page. Insert the whole address of this page here at once, it is only valid for a short time.'

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 # vim: set encoding=utf-8 tabstop=4 softtabstop=4 shiftwidth=4 expandtab
 #########################################################################
-#  Copyright 2023     Alexander Schwithal
+#  Copyright 2023-     Alexander Schwithal
+#  Copyright 2026-     Michael Wenzel               wenzel_michael@web.de
 #########################################################################
 #  This file is part of SmartHomeNG.
 #  https://www.smarthomeNG.de
 #  https://knx-user-forum.de/forum/supportforen/smarthome-py
 #
-#  Sample plugin for new plugins to run with SmartHomeNG version 1.5 and
-#  upwards.
+#  This file implements the web interface for the ViCare plugin.
 #
 #  SmartHomeNG is free software: you can redistribute it and/or modify
 #  it under the terms of the GNU General Public License as published by
@@ -25,22 +25,53 @@
 #
 #########################################################################
 
-import datetime
-import time
-import os
 import json
 
-from lib.item import Items
+import cherrypy
+
 from lib.model.smartplugin import SmartPluginWebIf
 
+from ..auth import ViCareError
+from ..features import Device, is_usable
 
-# ------------------------------------------
-#    Webinterface of the plugin
-# ------------------------------------------
+TIME_FORMAT = '%d.%m.%Y %H:%M:%S'
+# longer texts would push the columns out of the table
+MAX_LENGTH = 100
 
-import cherrypy
-import csv
-from jinja2 import Environment, FileSystemLoader
+
+def _as_text(value) -> str:
+    if value is None:
+        return ''
+    if isinstance(value, bool):
+        return str(value).lower()
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False, default=str)
+    return str(value)
+
+
+def _shorten(text: str) -> str:
+    return text if len(text) <= MAX_LENGTH else f'{text[:MAX_LENGTH]}…'
+
+
+def _get_property(path: list | None) -> str:
+    """Return a path in the notation of vicare_property."""
+    if not path:
+        return ''
+    if len(path) > 1 and str(path[1]).lower() == 'value':
+        return '.'.join(str(part) for part in [path[0], *path[2:]])
+    return _as_text(path)
+
+
+def _get_command(path: list | None) -> str:
+    """Return the name of a command and its parameter in the notation of vicare_command."""
+    return '.'.join(str(part) for part in path or [] if str(part).lower() != 'params')
+
+
+def _describe(spec: dict) -> str:
+    """Return type and limits of a parameter."""
+    parts = [str(spec.get('type', ''))]
+    parts += [f'{key}: {_as_text(value)}' for key, value in (spec.get('constraints') or {}).items()]
+    return ', '.join(parts)
 
 
 class WebInterface(SmartPluginWebIf):
@@ -56,78 +87,145 @@ class WebInterface(SmartPluginWebIf):
         self.logger = plugin.logger
         self.webif_dir = webif_dir
         self.plugin = plugin
-        self.items = Items.get_instance()
-
-        self.tplenv = self.init_template_environment()
+        self.login_error = ''
+        self.tplenv = self.init_template_environment(autoescape_templates=('index.html',))
 
     @cherrypy.expose
-    def index(self, reload=None, action=None, email=None, hashInput=None, code=None, tokenInput=None):
+    def index(self, reload=None, action=None, code=None, **kwargs):
         """
         Build index.html for cherrypy
 
-        Render the template and return the html file to be delivered to the browser
+        If this page is the redirect url of the login, it gets the code directly.
 
-        :return: contents of the template after beeing rendered
+        :param action: 'start' starts a login
+        :param code: result of the login
+        :return: contents of the template after being rendered
         """
-
-        generateURLSuccessfull = None
-        tokenRequestCompleted = None
-
-        if action is not None:
-            if action == 'generateURL':
-                self.logger.info('generate URL triggered via webinterface')
-                self.plugin.generate_code_verifier()
-                self.plugin.calculate_code_challenge(self.plugin.codeVerifier)
-                generateURLSuccessfull = self.plugin.generate_request_url()
-            elif action == 'requestToken':
-                self.logger.info('Request token triggered via webinterface')
-                if (code is not None) and (not code == ''):
-                    tokenRequestCompleted = self.plugin.retrieve_accessToken(code)
-                elif (code is None) or (code == ''):
-                    self.logger.error('Token request not possible: Code missing in field above.')
-                    tokenRequestCompleted = False
-                else:
-                    self.logger.error('Token request not possible: Missing argument.')
-                    tokenRequestCompleted = False
+        if action == 'start' or code is not None:
+            self.login_error = ''
+            if code is None:
+                self.plugin.auth.create_auth_url()
             else:
-                self.logger.error('Unknown command received via webinterface')
+                self._login(code)
+            # a reload of the page must not repeat the action
+            raise cherrypy.HTTPRedirect(cherrypy.url(qs=''))
 
-        tmpl = self.tplenv.get_template('index.html')
-        # add values to be passed to the Jinja2 template eg: tmpl.render(p=self.plugin, interface=interface, ...)
-        return tmpl.render(
-            p=self.plugin, generateURLSuccessfull=generateURLSuccessfull, tokenRequestCompleted=tokenRequestCompleted
+        items = self.get_items()
+        return self.tplenv.get_template('index.html').render(
+            p=self.plugin,
+            webif_pagelength=self.plugin.get_parameter_value('webif_pagelength'),
+            items=items,
+            item_count=len(items),
+            values=self.get_values(),
+            commands=self.get_commands(),
+            devices=self.get_devices(),
+            login_error=self.login_error,
         )
+
+    def _login(self, code: str) -> None:
+        try:
+            self.plugin.login(code)
+        except ViCareError as e:
+            self.login_error = str(e)
+            self.logger.warning(f'Login failed: {e}')
 
     @cherrypy.expose
     def get_data_html(self, dataSet=None):
         """
         Return data to update the webpage
 
-        For the standard update mechanism of the web interface, the dataSet to return the data for is None
-
         :param dataSet: Dataset for which the data should be returned (standard: None)
-        :return: dict with the data needed to update the web page.
+        :return: JSON with the texts of the cells by table and id
         """
-        # if dataSets are used, define them here
-        if dataSet == 'overview':
-            # get the new data from the plugin variable called _webdata
-            data = self.plugin._webdata
-            try:
-                data = json.dumps(data)
-                return data
-            except Exception as e:
-                self.logger.error(f'get_data_html exception: {e}')
-        if dataSet is None:
-            # get the new data
-            data = {}
+        cells = {'maintable': {}, 'valuetable': {}}
+        for item in self.get_items():
+            for column in ('value', 'last_update', 'last_change'):
+                cells['maintable'][f'{item["path"]}_{column}'] = item[column]
+        for row in self.get_values():
+            cells['valuetable'][row['id']] = row['value']
+        return json.dumps(
+            {'online': _as_text(self.plugin.online), 'requests': str(self.plugin.api.request_count), 'cells': cells}
+        )
 
-            # data['item'] = {}
-            # for i in self.plugin.items:
-            #     data['item'][i]['value'] = self.plugin.getitemvalue(i)
-            #
-            # return it as json the the web page
-            # try:
-            #     return json.dumps(data)
-            # except Exception as e:
-            #     self.logger.error("get_data_html exception: {}".format(e))
-        return {}
+    def get_items(self) -> list[dict]:
+        """Return the rows of the item table."""
+        rows = []
+        for item in self.plugin.get_item_list():
+            config = self.plugin.get_item_config(item)
+            if not config:  # pause item
+                continue
+            prop = item.property
+            rows.append(
+                {
+                    'path': prop.path,
+                    'type': prop.type,
+                    # version 1 allows different features for reading and sending
+                    'key': ' / '.join(dict.fromkeys(config[name] for name in ('key', 'tx_key') if name in config)),
+                    'property': _get_property(config.get('path')),
+                    'command': _get_command(config.get('tx_path')),
+                    'device': config['device_id'] or '',
+                    'value': _as_text(prop.value),
+                    'last_update': prop.last_update.strftime(TIME_FORMAT),
+                    'last_change': prop.last_change.strftime(TIME_FORMAT),
+                }
+            )
+        return rows
+
+    def _get_features(self) -> list[tuple[Device, dict]]:
+        return [
+            (device, feature)
+            for device in self.plugin.devices
+            for _, feature in sorted(device.features.items())
+            if is_usable(feature)
+        ]
+
+    def get_values(self) -> list[dict]:
+        """Return the values of all features with the attributes to read them."""
+        rows = []
+        for device, feature in self._get_features():
+            for name, prop in (feature.get('properties') or {}).items():
+                rows.append(
+                    {
+                        'id': f'value_{device.gateway}_{device.id}_{feature["feature"]}_{name}',
+                        'device': device.id,
+                        'key': feature['feature'],
+                        'property': name,
+                        'value': _shorten(_as_text(prop.get('value'))),
+                        'unit': prop.get('unit', ''),
+                    }
+                )
+        return rows
+
+    def get_commands(self) -> list[dict]:
+        """Return all commands with the attributes to send them."""
+        rows = []
+        for device, feature in self._get_features():
+            for name, command in (feature.get('commands') or {}).items():
+                params = command.get('params') or {}
+                for param, spec in params.items() or [(None, {})]:
+                    rows.append(
+                        {
+                            'device': device.id,
+                            'key': feature['feature'],
+                            # the only parameter does not have to be named
+                            'command': f'{name}.{param}' if len(params) > 1 else name,
+                            'allowed': _shorten(_describe(spec)) if param else '',
+                            'executable': _as_text(command.get('isExecutable', True)),
+                        }
+                    )
+        return rows
+
+    def get_devices(self) -> list[dict]:
+        """Return the devices with their information."""
+        return [
+            {
+                'gateway': device.gateway,
+                'id': device.id,
+                'type': device.type,
+                'model': device.info.get('modelId', ''),
+                'status': device.info.get('status', ''),
+                'count': len(device.features),
+            }
+            for device in self.plugin.devices
+            if device.id
+        ]
