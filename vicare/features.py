@@ -176,6 +176,12 @@ def build_command(feature: dict[str, Any], path: list[Any], value: Any) -> tuple
     if not command.get('isExecutable', True):
         raise CommandError(f'{name} is not possible at the moment')
 
+    _complete_params(feature, name, specs, params)
+    return command['uri'], {param: _check_value(param, value, specs[param]) for param, value in params.items()}
+
+
+def _complete_params(feature: dict[str, Any], name: str, specs: dict[str, Any], params: dict[str, Any]) -> None:
+    """Add the required parameters, which the item does not set, with their current values."""
     for param, spec in specs.items():
         if param not in params and spec.get('required'):
             # e.g. the shift of a heating curve if only the slope is changed
@@ -183,7 +189,6 @@ def build_command(feature: dict[str, Any], path: list[Any], value: Any) -> tuple
             if current is None:
                 raise CommandError(f'{name} needs the parameter {param}')
             params[param] = current
-    return command['uri'], {param: _check_value(param, value, specs[param]) for param, value in params.items()}
 
 
 def _get_params(specs: dict[str, Any], path: list[Any], value: Any) -> dict[str, Any]:
@@ -268,6 +273,14 @@ def _check_string(name: str, value: str, constraints: dict[str, Any]) -> str:
     return value
 
 
+def _check_entry(name: str, day: str, entry: Any, modes: list[str] | None) -> None:
+    """Check one entry of a schedule."""
+    if not isinstance(entry, dict) or not {'mode', 'start', 'end'} <= entry.keys():
+        raise CommandError(f'{name}: an entry for {day} needs mode, start and end')
+    if modes and entry['mode'] not in modes:
+        raise CommandError(f'{name}: unknown mode {entry["mode"]}, possible values: {", ".join(modes)}')
+
+
 def _check_schedule(name: str, value: Any, constraints: dict[str, Any]) -> None:
     """Check modes and number of the entries, everything else is checked by the backend."""
     if not isinstance(value, dict) or not all(isinstance(entries, list) for entries in value.values()):
@@ -277,7 +290,4 @@ def _check_schedule(name: str, value: Any, constraints: dict[str, Any]) -> None:
         if limit and len(entries) > limit:
             raise CommandError(f'{name}: more than {limit} entries for {day}')
         for entry in entries:
-            if not isinstance(entry, dict) or not {'mode', 'start', 'end'} <= entry.keys():
-                raise CommandError(f'{name}: an entry for {day} needs mode, start and end')
-            if modes and entry['mode'] not in modes:
-                raise CommandError(f'{name}: unknown mode {entry["mode"]}, possible values: {", ".join(modes)}')
+            _check_entry(name, day, entry, modes)

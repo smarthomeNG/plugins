@@ -31,7 +31,7 @@
 		$(window).trigger('datatables_defaults');
 		try {
 			for (const table of ['#maintable', '#valuetable', '#commandtable', '#devicetable']) {
-				$(table).DataTable({ columnDefs: [].concat($.fn.dataTable.defaults.columnDefs) });
+				$(table).DataTable({ columnDefs: [$.fn.dataTable.defaults.columnDefs].flat() });
 			}
 		}
 		catch (e) {
@@ -213,7 +213,8 @@
 	</p>
 	<p>{{ _('Danach zeigt der Browser meist eine Fehlerseite. Die ganze Adresse dieser Seite gleich hier einfügen, sie ist nur kurz gültig.') }}</p>
 	<form method="post" action="" class="form-inline">
-		<input type="text" name="code" class="form-control form-control-sm mr-2" size="80" autocomplete="off" required>
+		<label for="vicare_code" class="sr-only">{{ _('Adresse der Fehlerseite') }}</label>
+		<input type="text" id="vicare_code" name="code" class="form-control form-control-sm mr-2" size="80" autocomplete="off" required>
 		<button type="submit" class="btn btn-shng btn-sm">{{ _('Anmeldung abschließen') }}</button>
 	</form>
 	{% endif %}

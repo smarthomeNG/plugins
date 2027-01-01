@@ -201,19 +201,24 @@ class WebInterface(SmartPluginWebIf):
         rows = []
         for device, feature in self._get_features():
             for name, command in (feature.get('commands') or {}).items():
-                params = command.get('params') or {}
-                for param, spec in params.items() or [(None, {})]:
-                    rows.append(
-                        {
-                            'device': device.id,
-                            'key': feature['feature'],
-                            # the only parameter does not have to be named
-                            'command': f'{name}.{param}' if len(params) > 1 else name,
-                            'allowed': _shorten(_describe(spec)) if param else '',
-                            'executable': _as_text(command.get('isExecutable', True)),
-                        }
-                    )
+                rows.extend(self._command_rows(device.id, feature['feature'], name, command))
         return rows
+
+    @staticmethod
+    def _command_rows(device_id: str, key: str, name: str, command: dict) -> list[dict]:
+        """Return one row for each parameter of a command."""
+        params = command.get('params') or {}
+        return [
+            {
+                'device': device_id,
+                'key': key,
+                # the only parameter does not have to be named
+                'command': f'{name}.{param}' if len(params) > 1 else name,
+                'allowed': _shorten(_describe(spec)) if param else '',
+                'executable': _as_text(command.get('isExecutable', True)),
+            }
+            for param, spec in params.items() or [(None, {})]
+        ]
 
     def get_devices(self) -> list[dict]:
         """Return the devices with their information."""

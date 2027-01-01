@@ -634,8 +634,9 @@ class TestLogin(PluginTestCase):
         self.assertEqual(self.backend.logins, [])
 
     def test_token_goes_only_to_the_backend(self):
+        api = self.load().api
         with self.assertRaises(ViCareError):
-            self.load().api.request('POST', 'https://api.viessmann-climatesolutions.com.example.org/x')
+            api.request('POST', 'https://api.viessmann-climatesolutions.com.example.org/x')
         self.assertEqual(self.backend.requests, [])
 
     def test_limit_of_requests(self):

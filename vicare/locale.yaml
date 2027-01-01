@@ -18,6 +18,7 @@ plugin_translations:
     'Anmeldung':              {'de': '=', 'en': 'Login'}
     'Anmeldung starten':      {'de': '=', 'en': 'Start login'}
     'Anmeldung abschließen':  {'de': '=', 'en': 'Finish login'}
+    'Adresse der Fehlerseite': {'de': '=', 'en': 'Address of the error page'}
     'Anmeldung fehlgeschlagen': {'de': '=', 'en': 'Login failed'}
     'Bei Viessmann anmelden': {'de': '=', 'en': 'Log in at Viessmann'}
 
