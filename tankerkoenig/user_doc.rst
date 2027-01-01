@@ -24,7 +24,9 @@ registrieren.
 
    Tankerkönig erlaubt nur eine begrenzte Anzahl an Anfragen. Es sollten nicht zu häufig
    und nicht für zu viele Tankstellen gleichzeitig Daten abgefragt werden - siehe
-   https://creativecommons.tankerkoenig.de/#techInfo. Stammdaten einer Tankstelle (Name,
+   https://creativecommons.tankerkoenig.de/#techInfo. Für Hausautomationen ist höchstens eine
+   Abfrage alle 5 Minuten erlaubt, ``price_update_cycle`` sollte also mindestens 300 sein. Andernfalls
+   kann der API-Key gesperrt werden. Stammdaten einer Tankstelle (Name,
    Adresse, ...) ändern sich praktisch nie und sollten deshalb einmalig gespeichert werden
    (z.B. in einem Item oder einer eigenen Datenhaltung), statt sie bei jeder Preisabfrage
    erneut mit abzurufen. Andernfalls kann es zu einer Kontaktaufnahme durch Tankerkönig
@@ -36,6 +38,27 @@ Konfiguration
 
 Diese Plugin Parameter und die Informationen zur Item-spezifischen Konfiguration des Plugins sind
 unter :doc:`/plugins_doc/config/tankerkoenig` beschrieben.
+
+Am einfachsten wird eine Tankstelle mit dem mitgelieferten Struct angelegt. Die ID der Tankstelle findet man zum
+Beispiel mit der Funktion ``get_petrol_stations`` (siehe Beispiele).
+
+.. code:: yaml
+
+    tankstelle:
+        type: str
+        tankerkoenig_id: 24a381e3-0d72-416d-bfd8-b2f65f6e5802
+        tankerkoenig_attr: name
+        struct: tankerkoenig.petrol_station
+
+Geschlossene Tankstellen melden keine Preise. Die Items behalten dann den letzten Preis, ob die Tankstelle geöffnet ist,
+zeigt das Item mit ``tankerkoenig_attr: Open``. Auch wenn Tankerkönig nicht erreichbar ist, bleiben alle Werte
+unverändert. Der Ausfall und sein Ende werden je einmal im Log gemeldet.
+
+Die Stammdaten werden nach dem Start und danach im Abstand von ``details_update_cycle`` abgefragt. Fehlen sie wegen eines
+Fehlers, wird die Abfrage stündlich wiederholt.
+
+Ein Item mit ``tankerkoenig_admin: update`` startet eine Preisabfrage, wenn es auf ``True`` gesetzt wird, und wird danach
+zurückgesetzt.
 
 
 Beispiele
@@ -50,6 +73,9 @@ Günstigste Tankstelle im Umkreis ermitteln und in Items schreiben:
     sh.petrol_station.cheapest.isOpen(cheapest[0]['isOpen'])
     sh.petrol_station.cheapest.price(cheapest[0]['price'])
 
+Mit ``'all'`` statt ``'diesel'`` enthält das Ergebnis die Preise aller Sorten in ``e5``, ``e10`` und ``diesel`` statt in
+``price`` und ist nach Entfernung sortiert. Findet sich keine Tankstelle oder schlägt die Abfrage fehl, ist die Liste leer.
+
 Daten einer bekannten, per ID referenzierten Tankstelle abrufen:
 
 .. code:: python
@@ -63,6 +89,5 @@ Daten einer bekannten, per ID referenzierten Tankstelle abrufen:
 Web Interface
 =============
 
-Das WebIF bietet 3 Reiter. Auf Reiter 1 werden die verbundenen Items und deren Werte gezeigt. Auf Reiter 2 werden
-die mit Items verbundenen Tankstellen (Station-IDs) mit Preisen und Öffnungszeiten dargestellt. Reiter 3 enthält
-Maintenance/Debug Informationen und ist nur bei entsprechenden Log-Level aktiv.
+Das Webinterface hat zwei Reiter. Reiter 1 zeigt die verbundenen Items und deren Werte, Reiter 2 die Tankstellen mit
+Preisen, Status und Öffnungszeiten. Mit dem Button **Preise jetzt abfragen** werden die Preise sofort aktualisiert.
