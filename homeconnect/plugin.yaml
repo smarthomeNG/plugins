@@ -14,6 +14,7 @@ plugin:
     support: 'https://knx-user-forum.de/forum/supportforen/smarthome-py/1535511-interesse-an-homeconnect-plugin'
     version: 2.0.0                 # Plugin version
     sh_minversion: '1.9.4'             # minimum shNG version to use this plugin
+    py_minversion: '3.10'
 #    sh_maxversion:                # maximum shNG version to use this plugin (leave empty if latest)
     multi_instance: False          # plugin supports multi instance
     restartable: False
