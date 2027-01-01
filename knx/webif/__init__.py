@@ -29,6 +29,7 @@ import datetime
 import time
 import os
 import json
+import secrets
 import shutil
 
 from lib.item import Items
@@ -67,6 +68,8 @@ class WebInterface(SmartPluginWebIf):
         self.plugin = plugin
         self.items = Items.get_instance()
         self.last_upload = ''
+        # only a page delivered by this web interface knows the token, forms of other sites can not send it
+        self.upload_token = secrets.token_urlsafe(32)
 
         self.tplenv = self.init_template_environment(autoescape_templates=('index.html',))
         self.knxdaemon = ''
@@ -144,6 +147,7 @@ class WebInterface(SmartPluginWebIf):
                 ),
             ),
             last_upload=self.last_upload,
+            upload_token=self.upload_token,
             ga_usage_by_Item=ga_usage_by_Item,
         )
 
@@ -166,15 +170,16 @@ class WebInterface(SmartPluginWebIf):
 
     @cherrypy.expose
     @cherrypy.tools.allow(methods=['POST'])
-    def upload(self, knxprojfile=None, password=None):
+    def upload(self, knxprojfile=None, password=None, token=None):
         """
         Store a password for project files and an uploaded project file, then show the main page again
 
         :param knxprojfile: uploaded file as provided by cherrypy
         :param password: password of the project file, an empty one keeps the stored password
+        :param token: token of the upload form, it changes with every start of SmartHomeNG
         """
-        if cherrypy.request.headers.get('Sec-Fetch-Site') == 'cross-site':
-            raise cherrypy.HTTPError(403, 'Request from another site')
+        if not secrets.compare_digest(str(token).encode(), self.upload_token.encode()):
+            raise cherrypy.HTTPError(403, 'Invalid form token, reload the page and try again')
         if not self.plugin.use_project_file:
             raise cherrypy.HTTPError(403, 'Project files are disabled')
 
@@ -218,5 +223,8 @@ class WebInterface(SmartPluginWebIf):
             data = self.plugin.get_stats_pa()
         elif dataSet == 'gatable':
             data = self.plugin.get_stats_ga()
+        # item values may contain markup, a browser must not take the answer for a page
+        cherrypy.response.headers['Content-Type'] = 'application/json'
+        cherrypy.response.headers['X-Content-Type-Options'] = 'nosniff'
         # datetime objects and other values unknown to JSON are delivered as text
-        return json.dumps(data, default=str)
+        return json.dumps(data, default=str).encode()

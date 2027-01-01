@@ -4,6 +4,7 @@ import datetime
 import http.client
 import json
 import os
+import re
 import threading
 import urllib.parse
 from types import SimpleNamespace
@@ -95,13 +96,20 @@ def request_page(plugin):
     thread.join(5)
 
 
-def upload(request_page, password='', headers=None):
-    body = (
+def form_token(request_page):
+    return re.search(r'name="token" value="([^"]+)"', request_page('GET', '/').text).group(1)
+
+
+def upload(request_page, password='', token=None):
+    """Send the upload form; ``token`` replaces the one of the page, an empty one leaves it out."""
+    token = form_token(request_page) if token is None else token
+    token_part = f'--X\r\nContent-Disposition: form-data; name="token"\r\n\r\n{token}\r\n' if token else ''
+    body = token_part + (
         '--X\r\nContent-Disposition: form-data; name="knxprojfile"; filename="a.knxproj"\r\n'
         'Content-Type: application/octet-stream\r\n\r\nproject data\r\n'
         f'--X\r\nContent-Disposition: form-data; name="password"\r\n\r\n{password}\r\n--X--\r\n'
     )
-    return request_page('POST', '/upload', body, {'Content-Type': 'multipart/form-data; boundary=X', **(headers or {})})
+    return request_page('POST', '/upload', body.encode(), {'Content-Type': 'multipart/form-data; boundary=X'})
 
 
 def test_page_shows_only_items_of_this_instance(request_page):
@@ -147,13 +155,27 @@ def test_password_is_not_accepted_by_get(request_page, plugin, path):
     assert plugin.project_file_password == 'old'
 
 
-def test_upload_from_another_site_or_without_project_file_support_is_refused(request_page, plugin):
-    assert upload(request_page, 'new', {'Sec-Fetch-Site': 'cross-site'}).status == 403
+@pytest.mark.parametrize('token', ['', 'guessed', 'gerät'])
+def test_upload_without_the_token_of_the_page_is_refused(request_page, plugin, token):
+    assert upload(request_page, 'new', token).status == 403
+    assert plugin.project_file_password == 'old'
+    assert not plugin.projectpath.exists()
+
+
+def test_upload_without_project_file_support_is_refused(request_page, plugin):
+    token = form_token(request_page)
     plugin.use_project_file = False
-    assert upload(request_page, 'new').status == 403
+    assert upload(request_page, 'new', token).status == 403
 
     assert plugin.project_file_password == 'old'
     assert not plugin.projectpath.exists()
+
+
+def test_table_data_is_not_taken_for_a_page(request_page):
+    headers = request_page('GET', '/get_data_html?dataSet=itemtable').headers
+
+    assert headers['Content-Type'].split(';')[0] == 'application/json'
+    assert headers['X-Content-Type-Options'] == 'nosniff'
 
 
 def test_table_data_is_delivered_as_json(request_page):

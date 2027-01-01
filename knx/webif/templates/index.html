@@ -124,6 +124,7 @@ $(document).ready(
 				<tr>
 					<td class="py-1"><strong>{{ _('Projektdatei') }}</strong></td>
 					<td class="py-1">
+							<input type="hidden" name="token" value="{{ upload_token }}"/>
 							<input id="fupload" type="file" name="knxprojfile" accept="*.knxproj|*.esf"/>
 							<button id="btnupload" disabled="True">{{ _('hochladen') }}</button>
 					</td>
