@@ -278,7 +278,7 @@ class DWD(SmartPlugin):
     """Provide DWD warnings for this instance's configured location."""
 
     ALLOW_MULTIINSTANCE = True
-    PLUGIN_VERSION = '1.0.2'
+    PLUGIN_VERSION = '1.1.0'
     _warning_groups = _GROUPS
     _observation_fields = _OBSERVATION_FIELDS
     _url = (
@@ -407,7 +407,14 @@ class DWD(SmartPlugin):
             self.logger.warning('Invalid dwd_warning attribute on %s: %r', item.property.path, value)
             return
         category, field = value.split('.')
-        if category not in _GROUPS.values() or field not in ('level', 'text', 'upcoming_level', 'upcoming_text'):
+        if category not in _GROUPS.values() or field not in (
+            'level',
+            'text',
+            'time_range',
+            'upcoming_level',
+            'upcoming_text',
+            'upcoming_time_range',
+        ):
             self.logger.warning('Invalid dwd_warning attribute on %s: %r', item.property.path, value)
             return
         self.add_item(
@@ -449,10 +456,45 @@ class DWD(SmartPlugin):
             return
         warning = (upcoming if config['upcoming'] else warnings).get(config['category'])
         if warning:
-            value = warning[config['field']]
+            value = (
+                self._warning_time_range(config, warning, details)
+                if config['field'] == 'time_range'
+                else warning[config['field']]
+            )
         else:
             value = 0 if config['field'] == 'level' else ''
         item(value, self.get_fullname())
+
+    def _warning_time_range(self, config: dict, warning: _Warning, details: list[dict]) -> str:
+        status = 'upcoming' if config['upcoming'] else 'active'
+        detail = next(
+            (
+                detail
+                for detail in details
+                if detail['status'] == status
+                and _LEVELS.get(detail['severity']) == warning['level']
+                and detail['description'] == warning['text']
+                and any(
+                    code['name'] == 'GROUP' and _GROUPS.get(code['value']) == config['category']
+                    for code in detail['event_codes']
+                )
+            ),
+            None,
+        )
+        if detail is None:
+            raise ValueError('Selected DWD warning has no matching details')
+        onset = detail['onset'] or detail['effective']
+        expires = detail['expires']
+        if not onset or not expires:
+            return ''
+        shtime = self.shtime
+        if shtime is None or (local_zone := shtime.tzinfo()) is None:
+            raise ValueError('SmartHomeNG timezone is not configured')
+        start = datetime.fromisoformat(onset).astimezone(local_zone)
+        end = datetime.fromisoformat(expires).astimezone(local_zone)
+        if start.date() == end.date() == shtime.now().astimezone(local_zone).date():
+            return f'{start:%H:%M} - {end:%H:%M}'
+        return f'{start:%d.%m.%Y %H:%M} - {end:%d.%m.%Y %H:%M}'
 
     def get_warnings(self) -> dict[str, _Warning]:
         """Return active DWD warnings at the configured coordinates.

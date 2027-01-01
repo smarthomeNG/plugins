@@ -7,6 +7,7 @@ import zipfile
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 from html.parser import HTMLParser
+from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -19,7 +20,6 @@ import lib.config
 import lib.shyaml
 import lib.translation
 from plugins.dwd import DWD
-from plugins.dwd.webif import WebInterface
 from tests.plugin_contract.base import BasePluginContractTest
 from tests.plugin_contract.with_yaml import YamlPluginContractTest
 from tests.sdp_harness import PluginNotLoaded, load_plugin
@@ -448,6 +448,136 @@ class TestInstanceItems(unittest.TestCase):
         self.assertEqual(self.rig.item('weather.home.upcoming.sturm')(), 1)
         self.assertEqual(self.rig.item('weather.home.upcoming.sturm.str')(), 'Upcoming wind')
 
+    def test_warning_time_ranges_match_selected_warnings_and_local_daylight_saving(self):
+        now = datetime(2099, 3, 29, 1, tzinfo=timezone.utc)
+        start = now - timedelta(minutes=30)
+        end = now + timedelta(minutes=30)
+        future = now + timedelta(hours=1)
+        self.get.return_value.headers = {'Last-Modified': format_datetime(now, usegmt=True)}
+        self.get.return_value.content = archive(
+            alert(onset=now - timedelta(hours=1), expires=now + timedelta(hours=8), text='Weaker wind'),
+            alert(severity='Severe', onset=start, expires=end, text='Strong wind'),
+            alert(severity='Severe', onset=now - timedelta(minutes=15), expires=end, text='Tied wind'),
+            alert(onset=future, expires=future + timedelta(hours=8), text='Weaker upcoming wind'),
+            alert(
+                groups=('WIND', 'THUNDERSTORM'),
+                severity='Extreme',
+                onset=future,
+                expires=future + timedelta(hours=1),
+                text='Strong upcoming storm',
+            ),
+        )
+        self.rig.item('weather.away.sturm.time_range')('unchanged', 'test')
+        job = self.rig.job('update_warnings')
+        assert job is not None
+        shtime = self.home.shtime
+        assert shtime is not None
+        with (
+            mock.patch('plugins.dwd.datetime', wraps=datetime) as clock,
+            mock.patch.object(shtime, 'tzinfo', return_value=tz.gettz('Europe/Berlin')),
+        ):
+            clock.now.return_value = now
+            job.fire()
+
+        self.assertEqual(self.rig.item('weather.home.sturm')(), 3)
+        self.assertEqual(self.rig.item('weather.home.sturm.str')(), 'Strong wind')
+        self.assertEqual(self.rig.item('weather.home.sturm.time_range')(), '29.03.2099 01:30 - 29.03.2099 03:30')
+        for category in ('sturm', 'gewitter'):
+            self.assertEqual(self.rig.item(f'weather.home.upcoming.{category}')(), 4)
+            self.assertEqual(
+                self.rig.item(f'weather.home.upcoming.{category}.time_range')(), '29.03.2099 04:00 - 29.03.2099 05:00'
+            )
+        self.assertEqual(self.rig.item('weather.home.regen.time_range')(), '')
+        self.assertEqual(self.rig.item('weather.away.sturm.time_range')(), 'unchanged')
+
+    def test_warning_time_range_omits_dates_only_when_both_times_are_today_locally(self):
+        now = datetime(2099, 1, 1, 23, 30, tzinfo=timezone.utc)
+        self.get.return_value.headers = {'Last-Modified': format_datetime(now, usegmt=True)}
+        job = self.rig.job('update_warnings')
+        assert job is not None
+        shtime = self.home.shtime
+        assert shtime is not None
+        cases = (
+            (timedelta(minutes=15), timedelta(minutes=90), '00:45 - 02:00'),
+            (timedelta(days=1, minutes=15), timedelta(days=1, minutes=90), '03.01.2099 00:45 - 03.01.2099 02:00'),
+            (timedelta(minutes=15), timedelta(days=1, minutes=90), '02.01.2099 00:45 - 03.01.2099 02:00'),
+            (timedelta(minutes=-90), timedelta(minutes=90), '01.01.2099 23:00 - 02.01.2099 02:00'),
+        )
+        with (
+            mock.patch('plugins.dwd.datetime', wraps=datetime) as clock,
+            mock.patch.object(shtime, 'now', return_value=now),
+            mock.patch.object(shtime, 'tzinfo', return_value=tz.gettz('Europe/Berlin')),
+        ):
+            clock.now.return_value = now
+            for start_delta, end_delta, expected in cases:
+                with self.subTest(expected=expected):
+                    start, end = now + start_delta, now + end_delta
+                    self.get.return_value.content = archive(alert(onset=start, expires=end))
+                    job.fire()
+                    category = 'upcoming.sturm' if start > now else 'sturm'
+                    self.assertEqual(self.rig.item(f'weather.home.{category}.time_range')(), expected)
+
+    def test_warning_time_ranges_survive_failed_fetch_and_clear_after_expiry(self):
+        now = datetime.now(timezone.utc)
+        self.get.return_value.content = archive(
+            alert(), alert(onset=now + timedelta(hours=1), expires=now + timedelta(hours=2), text='Upcoming wind')
+        )
+        job = self.rig.job('update_warnings')
+        assert job is not None
+        job.fire()
+        active = self.rig.item('weather.home.sturm.time_range')
+        upcoming = self.rig.item('weather.home.upcoming.sturm.time_range')
+        values = active(), upcoming()
+        self.assertTrue(all(values))
+
+        self.get.side_effect = requests.ConnectionError('unavailable')
+        with self.assertLogs(level='ERROR'):
+            job.fire()
+        self.assertEqual((active(), upcoming()), values)
+
+        self.get.side_effect = None
+        self.get.return_value.content = archive(alert(expires=now - timedelta(seconds=1)))
+        job.fire()
+        self.assertEqual((active(), upcoming()), ('', ''))
+
+    def test_warning_time_range_uses_effective_and_supports_late_items_and_missing_end(self):
+        now = datetime(2099, 1, 1, 12, tzinfo=timezone.utc)
+        root = ElementTree.fromstring(alert(onset=now - timedelta(hours=1), expires=now + timedelta(hours=1)))
+        info = root.find(f'{CAP}info')
+        assert info is not None
+        onset = info.find(f'{CAP}onset')
+        assert onset is not None
+        info.remove(onset)
+        ElementTree.SubElement(info, f'{CAP}effective').text = (now - timedelta(hours=1)).isoformat()
+        self.get.return_value.headers = {'Last-Modified': format_datetime(now, usegmt=True)}
+        items = self.rig.sh.items
+        assert items is not None
+        late = items.create_item(
+            'weather.home.late_range', {'type': 'str', 'dwd_warning@home': 'sturm.time_range'}, persist=False
+        )
+        assert late is not None
+        job = self.rig.job('update_warnings')
+        assert job is not None
+        shtime = self.home.shtime
+        assert shtime is not None
+        with (
+            mock.patch('plugins.dwd.datetime', wraps=datetime) as clock,
+            mock.patch.object(shtime, 'tzinfo', return_value=tz.gettz('Europe/Berlin')),
+        ):
+            clock.now.return_value = now
+            self.get.return_value.content = archive(ElementTree.tostring(root))
+            job.fire()
+            self.assertEqual(late(), '01.01.2099 12:00 - 01.01.2099 14:00')
+
+            expires = info.find(f'{CAP}expires')
+            assert expires is not None
+            info.remove(expires)
+            self.get.return_value.content = archive(ElementTree.tostring(root))
+            job.fire()
+            self.assertEqual(late(), '')
+            self.assertEqual(self.rig.item('weather.home.sturm.time_range')(), '')
+            self.assertEqual(self.rig.item('weather.home.sturm')(), 1)
+
     def test_all_upcoming_categories_are_registered(self):
         future = datetime.now(timezone.utc) + timedelta(hours=1)
         categories = {
@@ -547,7 +677,7 @@ class TestWebInterface(unittest.TestCase):
         self.rig.sh.lat, self.rig.sh.lon = 52.0, 13.0
         self.assertTrue(http.register_webif.called)
         self.webif = http.register_webif.call_args.args[0]
-        self.assertIsInstance(self.webif, WebInterface)
+        self.assertIsInstance(self.webif, import_module('plugins.dwd.webif').WebInterface)
         self.get = self.enterContext(mock.patch('plugins.dwd.requests.get'))
         self.get.return_value.headers = {'Last-Modified': format_datetime(datetime.now(timezone.utc), usegmt=True)}
         translations = lib.shyaml.yaml_load(str(root / 'plugins' / 'dwd' / 'locale.yaml'))['plugin_translations']

@@ -46,7 +46,7 @@ Items
 -----
 
 Die Struct ``warnings`` legt pro Warnungstyp numerische Items und
-untergeordnete Textitems ``str`` für aktive und bevorstehende Warnungen
+untergeordnete Textitems ``str`` und ``time_range`` für aktive und bevorstehende Warnungen
 sowie das Listen-Item ``details`` an.
 Vorhersagen und Beobachtungen werden jeweils als Dict gespeichert; die
 Structs legen zusätzlich einzelne Vorhersage- und Messwert-Items an:
@@ -92,7 +92,26 @@ Beispielsweise enthalten ``weather.warnings.sturm`` und
 Beschreibung. Unter ``weather.warnings.upcoming.sturm`` und
 ``weather.warnings.upcoming.sturm.str`` stehen getrennt die höchste
 bevorstehende Sturmwarnstufe und deren Beschreibung. Dieselbe Struktur gilt
-für die anderen Kategorien. Alle gemeldeten zukünftigen Warnungen werden
+für die anderen Kategorien. ``weather.warnings.sturm.time_range`` und
+``weather.warnings.upcoming.sturm.time_range`` enthalten jeweils den Zeitraum
+derselben Warnung wie Warnstufe und Beschreibung. Bei mehreren gleich starken
+Warnungen wird die zuerst gelesene Meldung verwendet, nicht der gemeinsame
+Zeitraum aller Meldungen.
+
+Das Format ist ``TT.MM.JJJJ HH:MM - TT.MM.JJJJ HH:MM``,
+beispielsweise ``29.03.2099 01:30 - 29.03.2099 03:30``. Es wird die
+konfigurierte SmartHomeNG-Zeitzone verwendet, einschließlich Sommerzeit;
+eine Zeitzonenbezeichnung wird nicht angezeigt.
+Liegen Beginn und Ende beide am heutigen Tag in dieser Zeitzone, werden nur
+Stunden und Minuten angezeigt, beispielsweise ``14:00 - 18:30``.
+Für andere Tage und Zeiträume über Mitternacht bleiben beide Datumsangaben erhalten.
+Einzelne Textitems lassen sich mit ``dwd_warning@dwd: sturm.time_range`` oder
+``sturm.upcoming_time_range`` zuordnen. Der Beginn stammt aus dem CAP-Feld
+``onset``, ersatzweise aus ``effective``, das Ende aus ``expires``. Ohne passende
+Warnung oder bei fehlendem Beginn oder Ende bleibt der Zeitraum leer. Bei
+Abruffehlern bleibt der bisherige Itemwert erhalten.
+
+Alle gemeldeten zukünftigen Warnungen werden
 berücksichtigt, unabhängig davon, wie weit ihr Beginn in der Zukunft liegt.
 Ohne passende Warnung werden Stufe 0 und ein leerer Text gesetzt. Bei Beginn
 einer Warnung wird sie nach dem nächsten erfolgreichen Abruf den aktiven

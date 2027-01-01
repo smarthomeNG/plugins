@@ -12,7 +12,7 @@ plugin:
     documentation: ''
     support: 'https://knx-user-forum.de/forum/supportforen/smarthome-py/2119296-support-thread-f%C3%BCr-das-dwd-plugin'
     keywords: weather, warnings, forecast, observations, dwd
-    version: 1.0.2                 # Plugin version
+    version: 1.1.0                 # Plugin version
     sh_minversion: '2.0.0'         # minimum shNG version to use this plugin
 #    sh_maxversion:                # maximum shNG version to use this plugin (leave empty if latest)
     multi_instance: True           # plugin supports multi instance
@@ -80,9 +80,9 @@ item_attributes:
     dwd_warning:
         type: str
         description:
-            de: 'Warnungstyp und Feld, z. B. sturm.level, sturm.text, sturm.upcoming_level oder sturm.upcoming_text.'
-            en: 'Warning category and field, e.g. sturm.level, sturm.text, sturm.upcoming_level or sturm.upcoming_text.'
-            fr: "Catégorie d'alerte et champ, par exemple sturm.level, sturm.text, sturm.upcoming_level ou sturm.upcoming_text."
+            de: 'Warnungstyp und Feld: level, text oder time_range; für bevorstehende Warnungen mit Präfix upcoming_, z. B. sturm.upcoming_time_range.'
+            en: 'Warning category and field: level, text or time_range; prefix upcoming_ for future warnings, e.g. sturm.upcoming_time_range.'
+            fr: "Catégorie d'alerte et champ : level, text ou time_range ; préfixe upcoming_ pour les alertes à venir, par exemple sturm.upcoming_time_range."
 
     dwd_data:
         type: str
@@ -120,84 +120,126 @@ item_structs:
                 str:
                     type: str
                     dwd_warning@instance: gewitter.upcoming_text
+                time_range:
+                    type: str
+                    dwd_warning@instance: gewitter.upcoming_time_range
             glatteisregen:
                 type: num
                 dwd_warning@instance: glatteisregen.upcoming_level
                 str:
                     type: str
                     dwd_warning@instance: glatteisregen.upcoming_text
+                time_range:
+                    type: str
+                    dwd_warning@instance: glatteisregen.upcoming_time_range
             regen:
                 type: num
                 dwd_warning@instance: regen.upcoming_level
                 str:
                     type: str
                     dwd_warning@instance: regen.upcoming_text
+                time_range:
+                    type: str
+                    dwd_warning@instance: regen.upcoming_time_range
             schnee:
                 type: num
                 dwd_warning@instance: schnee.upcoming_level
                 str:
                     type: str
                     dwd_warning@instance: schnee.upcoming_text
+                time_range:
+                    type: str
+                    dwd_warning@instance: schnee.upcoming_time_range
             sturm:
                 type: num
                 dwd_warning@instance: sturm.upcoming_level
                 str:
                     type: str
                     dwd_warning@instance: sturm.upcoming_text
+                time_range:
+                    type: str
+                    dwd_warning@instance: sturm.upcoming_time_range
             temperatur:
                 type: num
                 dwd_warning@instance: temperatur.upcoming_level
                 str:
                     type: str
                     dwd_warning@instance: temperatur.upcoming_text
+                time_range:
+                    type: str
+                    dwd_warning@instance: temperatur.upcoming_time_range
             strassenglaette:
                 type: num
                 dwd_warning@instance: strassenglaette.upcoming_level
                 str:
                     type: str
                     dwd_warning@instance: strassenglaette.upcoming_text
+                time_range:
+                    type: str
+                    dwd_warning@instance: strassenglaette.upcoming_time_range
         gewitter:
             type: num
             dwd_warning@instance: gewitter.level
             str:
                 type: str
                 dwd_warning@instance: gewitter.text
+            time_range:
+                type: str
+                dwd_warning@instance: gewitter.time_range
         glatteisregen:
             type: num
             dwd_warning@instance: glatteisregen.level
             str:
                 type: str
                 dwd_warning@instance: glatteisregen.text
+            time_range:
+                type: str
+                dwd_warning@instance: glatteisregen.time_range
         regen:
             type: num
             dwd_warning@instance: regen.level
             str:
                 type: str
                 dwd_warning@instance: regen.text
+            time_range:
+                type: str
+                dwd_warning@instance: regen.time_range
         schnee:
             type: num
             dwd_warning@instance: schnee.level
             str:
                 type: str
                 dwd_warning@instance: schnee.text
+            time_range:
+                type: str
+                dwd_warning@instance: schnee.time_range
         sturm:
             type: num
             dwd_warning@instance: sturm.level
             str:
                 type: str
                 dwd_warning@instance: sturm.text
+            time_range:
+                type: str
+                dwd_warning@instance: sturm.time_range
         temperatur:
             type: num
             dwd_warning@instance: temperatur.level
             str:
                 type: str
                 dwd_warning@instance: temperatur.text
+            time_range:
+                type: str
+                dwd_warning@instance: temperatur.time_range
         strassenglaette:
             type: num
             dwd_warning@instance: strassenglaette.level
             str:
                 type: str
                 dwd_warning@instance: strassenglaette.text
+            time_range:
+                type: str
+                dwd_warning@instance: strassenglaette.time_range
 
     forecast:
         type: dict
