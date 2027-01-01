@@ -114,6 +114,8 @@ class KNX(SmartPlugin):
         self._init_awaiting = set()  # group addresses with a knx_init read whose response is still due
         self._cache_ga = []  # group addresses which should be initalized by the knxd cache
         self._initialized_ga = []  # knx_cache and knx_init group addresses requested once, refreshed on reconnect
+        self._init_owners = {}  # items which asked to initialize from a group address by knx_init {item: ga}
+        self._cache_owners = {}  # the same for knx_cache
         self._warned_no_group_cache = False  # warn only once about knxd rejecting cache requests
         self._cache_reads = CacheReadTracker(KNXD_CACHEREAD_RETRY_DELAYS)  # group addresses without a cache value yet
         self._cache_ga_response_no_value = []  # group adresses for which a response from knxd did not provide a value
@@ -869,6 +871,7 @@ class KNX(SmartPlugin):
                 if item not in self.gal[ga][ITEMS]:
                     self.gal[ga][ITEMS].append(item)
             self._init_ga.append(ga)
+            self._init_owners[item] = ga
 
         if self.has_iattr(item.conf, KNX_CACHE):
             ga = self.get_iattr_value(item.conf, KNX_CACHE)
@@ -888,6 +891,7 @@ class KNX(SmartPlugin):
                     self.gal[ga][ITEMS].append(item)
             if ga != '':
                 self._cache_ga.append(ga)
+                self._cache_owners[item] = ga
 
         if self.has_iattr(item.conf, KNX_REPLY):
             knx_reply = self.get_iattr_value(item.conf, KNX_REPLY)
@@ -943,9 +947,16 @@ class KNX(SmartPlugin):
         self._forget(ITEM, ITEMS, lambda known: known is item)
         self._startup_polling.pop(item, None)
 
-        self._init_ga = [ga for ga in self._init_ga if ga in self.gal]
-        self._cache_ga = [ga for ga in self._cache_ga if ga in self.gal]
-        self._initialized_ga = [ga for ga in self._initialized_ga if ga in self.gal]
+        # other items may still listen to a group address, but only these ask to initialize from it
+        self._init_owners.pop(item, None)
+        self._cache_owners.pop(item, None)
+        init_gas = set(self._init_owners.values())
+        cache_gas = set(self._cache_owners.values())
+        self._init_ga = [ga for ga in self._init_ga if ga in init_gas]
+        self._cache_ga = [ga for ga in self._cache_ga if ga in cache_gas]
+        self._initialized_ga = [ga for ga in self._initialized_ga if ga in init_gas | cache_gas]
+        self._init_awaiting &= init_gas
+        self._cache_reads.keep(cache_gas)
 
     def _forget(self, single, multiple, matches):
         """
