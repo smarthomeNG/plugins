@@ -3,16 +3,138 @@
 {% set logo_frame = false %}
 {% set use_bodytabs = true %}
 
+{% macro credential(field_id, value, label) %}
+<div class="withings-credential-controls">
+	<input id="{{ field_id }}" class="withings-credential" type="password" value="{{ value | e }}"
+		   style="width: {{ [value | string | length, 8] | max + 1 }}ch"
+		   readonly autocomplete="off" spellcheck="false" aria-label="{{ label | e }}">
+	<button class="btn btn-shng btn-sm" type="button" onclick="withingsToggleCredential(this)"
+			aria-controls="{{ field_id }}" aria-pressed="false"
+			aria-label="{{ label | e }}: {{ _('Anzeigen') | e }}" title="{{ label | e }}: {{ _('Anzeigen') | e }}"
+			data-show-label="{{ label | e }}: {{ _('Anzeigen') | e }}"
+			data-hide-label="{{ label | e }}: {{ _('Verbergen') | e }}">
+		<i class="fas fa-eye fa-fw" aria-hidden="true"></i>
+	</button>
+	<button class="btn btn-shng btn-sm withings-copy-button" type="button" onclick="withingsCopyCredential(this)"
+			aria-controls="{{ field_id }}" aria-describedby="{{ field_id }}-copy-status"
+			aria-label="{{ label | e }}: {{ _('Kopieren') | e }}" title="{{ label | e }}: {{ _('Kopieren') | e }}">
+		<i class="fas fa-copy fa-fw" aria-hidden="true"></i>
+	</button>
+</div>
+<output id="{{ field_id }}-copy-status" class="visually-hidden" aria-live="polite"></output>
+{% endmacro %}
+
+{% block pluginstyles %}
+<style>
+	.withings-credential-controls { display: flex; align-items: center; gap: 0.5rem; }
+	.withings-credential {
+		background: transparent;
+		border: 0;
+		box-shadow: none;
+		color: inherit;
+		font: inherit;
+		font-family: monospace;
+		padding: 0;
+		width: auto;
+		min-width: 0;		max-width: 100%;
+	}
+	.withings-credential-controls button { flex-shrink: 0; }
+</style>
+{% endblock pluginstyles %}
+
+{% block pluginscripts %}
+<script>
+	function withingsToggleCredential(button) {
+		const input = document.getElementById(button.getAttribute('aria-controls'));
+		const reveal = input.type === 'password';
+		const label = reveal ? button.dataset.hideLabel : button.dataset.showLabel;
+		input.type = reveal ? 'text' : 'password';
+		button.setAttribute('aria-pressed', String(reveal));
+		button.setAttribute('aria-label', label);
+		button.title = label;
+		button.querySelector('i').classList.toggle('fa-eye', !reveal);
+		button.querySelector('i').classList.toggle('fa-eye-slash', reveal);
+	}
+
+	const withingsCopyRequests = new WeakMap();
+
+	function withingsResetCopyFeedback(button) {
+		withingsCopyRequests.delete(button);
+		const status = document.getElementById(button.getAttribute('aria-describedby'));
+		const icon = button.querySelector('i');
+		status.textContent = '';
+		button.title = button.getAttribute('aria-label');
+		icon.classList.remove('fa-check', 'fa-exclamation-triangle');
+		icon.classList.add('fa-copy');
+	}
+
+	document.addEventListener('click', function (event) {
+		document.querySelectorAll('.withings-copy-button').forEach(function (button) {
+			if (!button.contains(event.target)) {
+				withingsResetCopyFeedback(button);
+			}
+		});
+	}, true);
+
+	async function withingsCopyCredential(button) {
+		const value = document.getElementById(button.getAttribute('aria-controls')).value;
+		const status = document.getElementById(button.getAttribute('aria-describedby'));
+		const icon = button.querySelector('i');
+		withingsResetCopyFeedback(button);
+		const request = {};
+		withingsCopyRequests.set(button, request);
+		button.disabled = true;
+		try {
+			if (navigator.clipboard && navigator.clipboard.writeText) {
+				await navigator.clipboard.writeText(value);
+			} else {
+				const temporary = document.createElement('textarea');
+				temporary.value = value;
+				temporary.style.position = 'fixed';
+				temporary.style.left = '-9999px';
+				document.body.appendChild(temporary);
+				try {
+					temporary.select();
+					if (!document.execCommand('copy')) {
+						throw new Error('Clipboard copy was rejected');
+					}
+				} finally {
+					temporary.remove();
+				}
+			}
+			if (withingsCopyRequests.get(button) === request) {
+				status.textContent = {{ _('Wert kopiert') | tojson }};
+				icon.classList.replace('fa-copy', 'fa-check');
+			}
+		} catch (error) {
+			console.error('Could not copy Withings credential');
+			if (withingsCopyRequests.get(button) === request) {
+				status.textContent = {{ _('Kopieren fehlgeschlagen. Bitte den Wert manuell kopieren.') | tojson }};
+				icon.classList.replace('fa-copy', 'fa-exclamation-triangle');
+			}
+		} finally {
+			button.disabled = false;
+			if (withingsCopyRequests.get(button) === request) {
+				button.title = status.textContent;
+				if (document.activeElement === document.body) {
+					button.focus();
+				}
+			}
+		}
+	}
+</script>
+{% endblock pluginscripts %}
+
 {% block headtable %}
 <table class="table table-striped table-hover">
 	<tbody>
 		<tr>
 			<td class="py-1">Client ID</td>
-			<td class="py-1">{{ p._client_id }}</td>
+			<td class="py-1" colspan="3">{{ credential('withings-client-id', p._client_id, 'Client ID') }}</td>
 		</tr>
 		<tr>
 			<td class="py-1">Consumer Secret</td>
-			<td class="py-1" colspan="3">{{ p._consumer_secret }}</td>
+			<td class="py-1" colspan="3">{{ credential('withings-consumer-secret', p._consumer_secret, 'Consumer Secret') }}</td>
 		</tr>
 		<tr>
 			<td class="py-1">User ID</td>
@@ -75,7 +197,7 @@
 						<td class="py-1" {% if key in ['token_expiry', 'token_type', 'refresh_token', 'access_token'] %}style="font-weight:bold;"{% endif %}>{{ item._path }}</td>
 						<td class="py-1">{{ item._type }}</td>
 						<td class="py-1">{{ key }}</td>
-						<td class="py-1" {% if key == 'token_expiry' and p.get_item('token_expiry')() > 0 and token_expiry < now %}style="color: red; font-weight: bold;"{% endif %}>{{ item() }} {% if key == 'token_expiry' %}{% if p.get_item('token_expiry')() > 0 %}({% if language == 'en' %}{{ token_expiry.strftime('%m/%d/%Y %H:%M:%S') }}{% else %}{{ token_expiry.strftime('%d.%m.%Y %H:%M:%S') }}{% endif %}){% endif %}{% endif %}</td>
+						<td class="py-1" {% if key == 'token_expiry' and p.get_item('token_expiry')() > 0 and token_expiry < now %}style="color: red; font-weight: bold;"{% endif %}>{% if key in ['access_token', 'refresh_token'] %}{{ credential('withings-item-' ~ key, item(), key) }}{% else %}{{ item() }}{% endif %} {% if key == 'token_expiry' %}{% if p.get_item('token_expiry')() > 0 %}({% if language == 'en' %}{{ token_expiry.strftime('%m/%d/%Y %H:%M:%S') }}{% else %}{{ token_expiry.strftime('%d.%m.%Y %H:%M:%S') }}{% endif %}){% endif %}{% endif %}</td>
 						<td class="py-1">{% if language == 'en' %}{{ item.last_update().strftime('%m/%d/%Y %H:%M:%S') }}{% else %}{{ item.last_update().strftime('%d.%m.%Y %H:%M:%S') }}{% endif %}</td>
 						<td class="py-1">{% if language == 'en' %}{{ item.last_change().strftime('%m/%d/%Y %H:%M:%S') }}{% else %}{{ item.last_change().strftime('%d.%m.%Y %H:%M:%S') }}{% endif %}</td>
 					</tr>
@@ -107,7 +229,7 @@
 	</tr>
 	<tr>
 		<td class="py-1">Access Token</td>
-		<td class="py-1">{{ p.get_item('access_token')() }}</td>
+		<td class="py-1">{{ credential('withings-access-token', p.get_item('access_token')(), 'Access Token') }}</td>
 		<td class="py-1">Token Expiry</td>
 		<td class="py-1" {% if p.get_item('token_expiry')() > 0 and token_expiry < now %}style="color: red; font-weight: bold;"{% endif %}>{{ p.get_item('token_expiry')() }} {% if p.get_item('token_expiry')() > 0 %}({% if language == 'en'%}{{ token_expiry.strftime('%m/%d/%Y %H:%M:%S') }}{% else %}{{ token_expiry.strftime('%d.%m.%Y %H:%M:%S') }}{% endif %}){% endif %}</td>
 	</tr>
@@ -115,7 +237,7 @@
 		<td class="py-1">Token Type</td>
 		<td class="py-1">{{ p.get_item('token_type')() }}</td>
 		<td class="py-1">Refresh Token</td>
-		<td class="py-1">{{ p.get_item('refresh_token')() }}</td>
+		<td class="py-1">{{ credential('withings-refresh-token', p.get_item('refresh_token')(), 'Refresh Token') }}</td>
 	</tr>
 </table>
 {% endblock %}

@@ -39,7 +39,7 @@ from .webif import WebInterface
 
 
 class WithingsHealth(SmartPlugin):
-    PLUGIN_VERSION = '1.9.0'
+    PLUGIN_VERSION = '1.10.0'
 
     def __init__(self, sh):
         super().__init__()
@@ -64,18 +64,13 @@ class WithingsHealth(SmartPlugin):
         self.alive = False
 
     def _store_tokens(self, credentials2):
-        token_expiry = int(self.shtime.utcnow().timestamp()) + int(credentials2.expires_in)
-        self.logger.debug(
-            'Updating tokens to items: access_token: {} token_expires_in: {} token_expiry: {} token_type: {} refresh_token: {}'.format(
-                credentials2.access_token,
-                credentials2.expires_in,
-                token_expiry,
-                credentials2.token_type,
-                credentials2.refresh_token,
-            )
-        )
+        now_ts = int(self.shtime.utcnow().timestamp())
+        token_expiry_ts = now_ts + int(credentials2.expires_in)
+
+        self.logger.debug(f'Updating token items, new token expires in {credentials2.expires_in} s')
+
         self.get_item('access_token')(credentials2.access_token)
-        self.get_item('token_expiry')(token_expiry)
+        self.get_item('token_expiry')(token_expiry_ts)
         self.get_item('token_type')(credentials2.token_type)
         self.get_item('refresh_token')(credentials2.refresh_token)
 
@@ -104,10 +99,8 @@ class WithingsHealth(SmartPlugin):
                 'Mandatory Items for OAuth2 Data do not exist. Verify that you have items with withings_type: token_expiry, token_type, refresh_token and access_token in your item tree.'
             )
             return
-        self.logger.debug('access_token is {}'.format(self.get_item('access_token')()))
-        self.logger.debug('token_expiry is > 0: {}'.format(self.get_item('token_expiry')() > 0))
-        self.logger.debug('token_type is {}'.format(self.get_item('token_type')()))
-        self.logger.debug('refresh_token is {}'.format(self.get_item('refresh_token')()))
+        for key in ('access_token', 'token_expiry', 'token_type', 'refresh_token'):
+            self.logger.debug(f'{key} is set: {bool(self.get_item(key)())}')
         if self._client is None:
             self.logger.debug('Client is None')
             if (
@@ -116,34 +109,19 @@ class WithingsHealth(SmartPlugin):
                 and self.get_item('token_type')()
                 and self.get_item('refresh_token')()
             ):
-                self.logger.debug(
-                    'Token Time: %s, SHNG Time: %s'
-                    % (
-                        datetime.datetime.fromtimestamp(self.get_item('token_expiry')(), tz=self.shtime.tzinfo()),
-                        self.shtime.now(),
-                    )
-                )
-                if self.shtime.now() < datetime.datetime.fromtimestamp(
-                    self.get_item('token_expiry')(), tz=self.shtime.tzinfo()
-                ):
+                token_expiry_ts = self.get_item('token_expiry')()
+                token_expiry_dt = datetime.datetime.fromtimestamp(token_expiry_ts, tz=self.shtime.tzinfo())
+
+                now_dt = self.shtime.now()
+
+                self.logger.debug('Token Time: %s, SHNG Time: %s', token_expiry_dt, now_dt)
+
+                if now_dt < token_expiry_dt:
                     self.logger.debug(
-                        'Token is valid, will expire on {}.'.format(
-                            datetime.datetime.fromtimestamp(
-                                self.get_item('token_expiry')(), tz=self.shtime.tzinfo()
-                            ).strftime('%d.%m.%Y %H:%M:%S')
-                        )
+                        'Token is valid, will expire on {}.'.format(token_expiry_dt.strftime('%d.%m.%Y %H:%M:%S'))
                     )
-                    self.logger.debug(
-                        'Initializing NokiaCredentials: access_token - {} token_expiry - {} token_type - {} refresh_token - {} user_id - {} client_id - {} consumer_secret - {}'.format(
-                            self.get_item('access_token')(),
-                            self.get_item('token_expiry')(),
-                            self.get_item('token_type')(),
-                            self.get_item('refresh_token')(),
-                            self._user_id,
-                            self._client_id,
-                            self._consumer_secret,
-                        )
-                    )
+
+                    self.logger.debug('Initializing Withings credentials')
                     self._creds = Credentials(
                         access_token=self.get_item('access_token')(),
                         token_expiry=self.get_item('token_expiry')(),

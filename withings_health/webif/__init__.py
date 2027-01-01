@@ -84,7 +84,7 @@ class WebInterface(SmartPluginWebIf):
             )
 
         if not reload and code:
-            self.logger.debug('Got code as callback for plugin {}: {}'.format(self.plugin.get_fullname(), code))
+            self.logger.debug(f'Got code as callback for plugin {self.plugin.get_fullname()}')
             credentials = None
             try:
                 credentials = self._auth.get_credentials(code)
@@ -94,15 +94,7 @@ class WebInterface(SmartPluginWebIf):
                 )
             if credentials is not None:
                 self._creds = credentials
-                self.logger.debug(
-                    'New credentials for plugin {} are: access_token {}, token_expiry {}, token_type {}, refresh_token {}'.format(
-                        self.plugin.get_fullname(),
-                        self._creds.access_token,
-                        self._creds.token_expiry,
-                        self._creds.token_type,
-                        self._creds.refresh_token,
-                    )
-                )
+                self.logger.debug(f'Received new credentials for plugin {self.plugin.get_fullname()}')
                 self.plugin.get_item('access_token')(self._creds.access_token)
                 self.plugin.get_item('token_expiry')(self._creds.token_expiry)
                 self.plugin.get_item('token_type')(self._creds.token_type)
