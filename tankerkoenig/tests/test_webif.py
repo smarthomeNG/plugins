@@ -10,6 +10,7 @@ from wsgiref.util import setup_testing_defaults
 import cherrypy
 from ruamel.yaml import YAML
 
+import lib.translation
 import plugins.tankerkoenig as tankerkoenig
 from plugins.tankerkoenig.webif import WebInterface
 
@@ -19,6 +20,13 @@ PLUGIN_DIR = Path(tankerkoenig.__file__).parent
 
 
 class TestWebInterface(TankerkoenigTestBase):
+    def setUp(self):
+        super().setUp()
+        # the language is global, tests of other plugins may have changed it
+        language = patch.object(lib.translation, '_default_language', 'de')
+        language.start()
+        self.addCleanup(language.stop)
+
     def webif(self, plugin) -> WebInterface:
         core = Path(core_dir())
         plugin.mod_http = SimpleNamespace(gtemplates_dir=str(core / 'modules' / 'http' / 'webif' / 'gtemplates'))
