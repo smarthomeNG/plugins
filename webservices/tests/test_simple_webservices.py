@@ -276,6 +276,29 @@ def test_urls_use_the_port_of_the_webservices(service, any_app):
     assert request(app, '/itemset/lights')['room.light']['url'] == url
 
 
+def test_itemset_mode_flat_returns_values_with_keys_without_dots(service, any_app):
+    _, app = any_app
+    sh = service[0]
+    add_item(sh, 'room.light', 'bool', True, webservices_set='lights')
+    add_item(sh, 'room.light.level', 'num', 42, webservices_set=['lights', 'levels'], webservices_data='full')
+    add_item(sh, 'room.other', 'num', 1)
+
+    assert request(app, '/itemset/lights', mode='flat') == {'room_light': True, 'room_light_level': 42}
+
+
+def test_itemset_mode_flat_keeps_first_of_two_items_with_the_same_key(service, any_app, caplog):
+    _, app = any_app
+    sh = service[0]
+    add_item(sh, 'a_b.c', 'num', 2, webservices_set='both')
+    add_item(sh, 'a.b_c', 'num', 1, webservices_set='both')
+
+    with caplog.at_level(logging.WARNING, logger='plugins.webservices'):
+        assert request(app, '/itemset/both', mode='flat') == {'a_b_c': 1}
+    assert 'Item a_b.c left out of set both' in caplog.text
+
+    assert request(app, '/itemset/both', mode='val') == {'a.b_c': 1, 'a_b.c': 2}
+
+
 def test_writes_name_plugin_and_client_as_origin(service):
     sh, plugin, _, simple_app = service
     rest_app = cherrypy.Application(RESTWebServicesInterface('', plugin), script_name='')

@@ -188,7 +188,8 @@ class WebServiceInterface:
 
         :param service: name of the service, 'rest' or 'ws', used for the urls of the items
         :param set_id: name of the set
-        :param mode: 'val' for values only, 'full' for all data, None to follow the item attribute webservices_data
+        :param mode: 'val' for values only, 'flat' for values only with underscores instead of dots in the keys,
+            'full' for all data, None to follow the item attribute webservices_data
         :return: dict with the item data, sorted by item path
         """
         items = {}
@@ -197,17 +198,24 @@ class WebServiceInterface:
                 continue
             if not self.check_set(set_id, self.plugin.get_iattr_value(item.conf, 'webservices_set')):
                 continue
-            only_value = mode == 'val' or (
+            only_value = mode in ('val', 'flat') or (
                 mode is None and self.plugin.get_iattr_value(item.conf, 'webservices_data') == 'val'
             )
             item_data = self.assemble_item_data(item, 'val' if only_value else 'full')
             if item_data is None:
                 continue
+            key = item._path.replace('.', '_') if mode == 'flat' else item._path
+            if key in items:
+                self.logger.warning(
+                    f"Plugin '{self.plugin.get_fullname()}': Item {item._path} left out of set {set_id}, "
+                    f'another item already uses the key {key}'
+                )
+                continue
             if only_value:
-                items[item._path] = item_data['value']
+                items[key] = item_data['value']
             else:
                 item_data['url'] = self.item_url(service, item)
-                items[item._path] = item_data
+                items[key] = item_data
         return items
 
     def assemble_item_data(self, item, webservices_data='full'):

@@ -10,6 +10,10 @@ plugin_translations:
         'de': '='
         'en': 'The following items and sets can be read through the REST and the Simple WebService API. Values of str, num, and bool items can also be changed.'
         'fr': "Les items et ensembles suivants peuvent être lus via les API REST et Simple WebService. Les valeurs des items str, num et bool peuvent aussi être modifiées."
+    'Bei Itemsets liefert "?mode=flat" nur die Werte, mit Unterstrichen statt Punkten in den Schlüsseln.':
+        'de': '='
+        'en': 'For item sets, "?mode=flat" returns only the values, with underscores instead of dots in the keys.'
+        'fr': "Pour les ensembles, « ?mode=flat » ne retourne que les valeurs, avec des tirets bas au lieu des points dans les clés."
     'Tipp: Durch Anhängen des Parameters "?mode=val|full" kann erzwungen werden, dass das Item / Itemset mit vollen oder einfachen Daten zurückgeliefert wird. Ansonsten greift die Konfiguration im Item via webservices_data.':
         'de': '='
         'en': 'Hint: By adding the parameter "?mode=val|full" to the URL, it can be enforced that the Item / Itemset is returned with full / simple data. Otherwise the configuration within the item (webservices_data) applies.'
@@ -57,5 +61,5 @@ plugin_translations:
     'Item-Sets auflisten': {'de': '=', 'en': 'List item sets', 'fr': "Lister les ensembles d'items"}
     'Liste der konfigurierten Item-Set-Namen.': {'de': '=', 'en': 'List of configured item-set names.', 'fr': "Liste des noms d'ensembles d'items configurés."}
     'Items eines Sets abfragen': {'de': '=', 'en': 'Get items in a set', 'fr': "Consulter les items d'un ensemble"}
-    'set_id: Name des Item-Sets; optional mode=val oder mode=full.': {'de': '=', 'en': 'set_id: item-set name; optional mode=val or mode=full.', 'fr': "set_id : nom de l'ensemble ; mode=val ou mode=full facultatif."}
+    'set_id: Name des Item-Sets; optional mode=val, mode=flat oder mode=full.': {'de': '=', 'en': 'set_id: item-set name; optional mode=val, mode=flat or mode=full.', 'fr': "set_id : nom de l'ensemble ; mode=val, mode=flat ou mode=full facultatif."}
     'Werte und je nach Modus Metadaten der Set-Items.': {'de': '=', 'en': 'Values and, depending on mode, metadata of the set items.', 'fr': "Valeurs des items de l'ensemble et métadonnées selon le mode."}
