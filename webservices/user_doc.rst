@@ -143,6 +143,13 @@ Zugriffen, die im Folgenden beschrieben werden.
 
                { "A_Crontab.OneBool": { "path": "A_Crontab.OneBool", "name": "A_Crontab.OneBool", "type": "bool", "value": true, "age": 113731.985496, "last_update": "2020-04-25 00:00:00.361957+02:00", "last_change": "2020-04-24 09:06:15.333481+02:00", "changed_by": "Init:Initial_Value", "previous_value": true, "previous_age": 0, "previous_change": "2020-04-24 09:06:15.333481+02:00", "enforce_updates": "False", "cache": "False", "eval": "None", "eval_trigger": "False", "cycle": "", "crontab": "", "autotimer": "False", "threshold": "False", "config": {}, "logics": [], "triggers": [], "url": "http://192.168.x.y:8384/rest/items/A_Crontab.OneBool" }}
 
+            Der Parameter ``mode`` bestimmt den Umfang der Daten:
+
+            - ``mode=full``: Werte und Metadaten
+            - ``mode=val``: je Item ein Objekt mit Pfad und Wert
+            - ``mode=flat``: nur die Werte, im Schlüssel sind die Punkte des Item-Pfads durch Unterstriche ersetzt
+              (siehe *Itemgruppe abfragen*)
+
          .. tab-item:: Einzelnen Itemwert abfragen (HTTP GET)
 
             Mit der URL ``http://{SmartHomeNG IP}:{http_modul_services_port}/rest/items/{item_path}``
@@ -179,6 +186,8 @@ Zugriffen, die im Folgenden beschrieben werden.
             .. code:: JSON
 
                {"knx_gf_kitchen_light": false, "knx_gf_office_light": true}
+
+            Gegenüber ``mode=val`` ändern sich nur die Schlüssel. Hat kein Item einen Punkt im Pfad, sind beide Antworten gleich.
 
             Ergeben zwei Items eines Sets den gleichen Schlüssel (``a.b_c`` und ``a_b.c``), wird nur das erste
             ausgeliefert und eine Warnung ins Log geschrieben.

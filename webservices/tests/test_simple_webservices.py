@@ -301,6 +301,22 @@ def test_itemset_mode_flat_keeps_first_of_two_items_with_the_same_key(service, a
     assert request(app, '/itemset/both', mode='val') == {'a.b_c': 1, 'a_b.c': 2}
 
 
+def test_item_list_mode_flat_returns_values_with_keys_without_dots(service, any_app, caplog):
+    _, app = any_app
+    sh, plugin, _, _ = service
+    add_item(sh, 'room.light', 'bool', True, webservices_set='lights')
+    add_item(sh, 'room.level', 'num', 42, webservices_data='full')
+    add_item(sh, 'room_light', 'num', 1)
+    add_item(sh, 'room.list', 'list', [])
+
+    with caplog.at_level(logging.WARNING, logger='plugins.webservices'):
+        assert request(app, '/items', mode='flat') == {'room_level': 42, 'room_light': True}
+    assert 'Item room_light left out of the item list' in caplog.text
+
+    plugin._mode = 'set'
+    assert request(app, '/items', mode='flat') == {'room_light': True}
+
+
 def test_writes_name_plugin_and_client_as_origin(service):
     sh, plugin, _, simple_app = service
     rest_app = cherrypy.Application(RESTWebServicesInterface('', plugin), script_name='')

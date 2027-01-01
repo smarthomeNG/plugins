@@ -18,10 +18,10 @@ plugin_translations:
         'de': '='
         'en': 'The following items and sets can be read through the REST and the Simple WebService API'
         'fr': "Les items et ensembles suivants peuvent être lus via les API REST et Simple WebService"
-    'Bei Itemsets liefert "?mode=flat" nur die Werte, mit Unterstrichen statt Punkten in den Schlüsseln.':
+    'Bei Itemsets und der Liste aller Items liefert "?mode=flat" nur die Werte, mit Unterstrichen statt Punkten in den Schlüsseln.':
         'de': '='
-        'en': 'For item sets, "?mode=flat" returns only the values, with underscores instead of dots in the keys.'
-        'fr': "Pour les ensembles, « ?mode=flat » ne retourne que les valeurs, avec des tirets bas au lieu des points dans les clés."
+        'en': 'For item sets and the list of all items, "?mode=flat" returns only the values, with underscores instead of dots in the keys.'
+        'fr': "Pour les ensembles et la liste de tous les items, « ?mode=flat » ne retourne que les valeurs, avec des tirets bas au lieu des points dans les clés."
     'Tipp: Durch Anhängen des Parameters "?mode=val|full" kann erzwungen werden, dass das Item / Itemset mit vollen oder einfachen Daten zurückgeliefert wird. Ansonsten greift die Konfiguration im Item via webservices_data.':
         'de': '='
         'en': 'Hint: By adding the parameter "?mode=val|full" to the URL, it can be enforced that the Item / Itemset is returned with full / simple data. Otherwise the configuration within the item (webservices_data) applies.'
@@ -56,7 +56,7 @@ plugin_translations:
 
     'Keine Parameter.': {'de': '=', 'en': 'No parameters.', 'fr': 'Aucun paramètre.'}
     'Alle freigegebenen Items abfragen': {'de': '=', 'en': 'Get all accessible items', 'fr': 'Consulter tous les items accessibles'}
-    'Optional: mode=val oder mode=full.': {'de': '=', 'en': 'Optional: mode=val or mode=full.', 'fr': 'Facultatif : mode=val ou mode=full.'}
+    'Optional: mode=val, mode=flat (nur die Werte, mit Unterstrichen statt Punkten in den Schlüsseln, z. B. pv_power statt pv.power) oder mode=full.': {'de': '=', 'en': 'Optional: mode=val, mode=flat (values only, with underscores instead of dots in the keys, e.g. pv_power instead of pv.power) or mode=full.', 'fr': 'Facultatif : mode=val, mode=flat (valeurs seules, avec des tirets bas au lieu des points dans les clés, p. ex. pv_power au lieu de pv.power) ou mode=full.'}
     'Itemwerte und je nach Modus Metadaten.': {'de': '=', 'en': 'Item values and, depending on mode, metadata.', 'fr': 'Valeurs des items et métadonnées selon le mode.'}
     'Ein Item abfragen': {'de': '=', 'en': 'Get an item', 'fr': 'Consulter un item'}
     'item_path: Vollständiger Item-Pfad; optional mode=val oder mode=full.': {'de': '=', 'en': 'item_path: full item path; optional mode=val or mode=full.', 'fr': "item_path : chemin complet de l'item ; mode=val ou mode=full facultatif."}
@@ -69,5 +69,5 @@ plugin_translations:
     'Item-Sets auflisten': {'de': '=', 'en': 'List item sets', 'fr': "Lister les ensembles d'items"}
     'Liste der konfigurierten Item-Set-Namen.': {'de': '=', 'en': 'List of configured item-set names.', 'fr': "Liste des noms d'ensembles d'items configurés."}
     'Items eines Sets abfragen': {'de': '=', 'en': 'Get items in a set', 'fr': "Consulter les items d'un ensemble"}
-    'set_id: Name des Item-Sets; optional mode=val, mode=flat oder mode=full.': {'de': '=', 'en': 'set_id: item-set name; optional mode=val, mode=flat or mode=full.', 'fr': "set_id : nom de l'ensemble ; mode=val, mode=flat ou mode=full facultatif."}
+    'set_id: Name des Item-Sets; optional mode=val, mode=flat (wie val, aber mit Unterstrichen statt Punkten in den Schlüsseln, z. B. pv_power statt pv.power) oder mode=full.': {'de': '=', 'en': 'set_id: item-set name; optional mode=val, mode=flat (like val, but with underscores instead of dots in the keys, e.g. pv_power instead of pv.power) or mode=full.', 'fr': "set_id : nom de l'ensemble ; mode=val, mode=flat (comme val, mais avec des tirets bas au lieu des points dans les clés, p. ex. pv_power au lieu de pv.power) ou mode=full facultatif."}
     'Werte und je nach Modus Metadaten der Set-Items.': {'de': '=', 'en': 'Values and, depending on mode, metadata of the set items.', 'fr': "Valeurs des items de l'ensemble et métadonnées selon le mode."}

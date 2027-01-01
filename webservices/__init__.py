@@ -217,19 +217,60 @@ class WebServiceInterface:
             item_data = self.assemble_item_data(item, 'val' if only_value else 'full')
             if item_data is None:
                 continue
-            key = item._path.replace('.', '_') if mode == 'flat' else item._path
-            if key in items:
-                self.logger.warning(
-                    f"Plugin '{self.plugin.get_fullname()}': Item {item._path} left out of set {set_id}, "
-                    f'another item already uses the key {key}'
-                )
-                continue
-            if only_value:
-                items[key] = item_data['value']
+            if mode == 'flat':
+                self.add_flat(items, item_data, f'set {set_id}')
+            elif only_value:
+                items[item._path] = item_data['value']
             else:
                 item_data['url'] = self.item_url(service, item)
-                items[key] = item_data
+                items[item._path] = item_data
         return items
+
+    def assemble_item_list(self, service, mode=None):
+        """
+        Collect the data of all accessible items
+
+        :param service: name of the service, 'rest' or 'ws', used for the urls of the items
+        :param mode: 'val' for path and value of each item, 'flat' for values only with underscores instead of dots in
+            the keys, 'full' for all data, None to follow the item attribute webservices_data
+        :return: dict with the item data, sorted by item path
+        """
+        items = {}
+        for item in sorted(self.plugin.items.return_items(), key=lambda k: str.lower(k['_path'])):
+            if self.plugin.get_mode() != 'all' and not self.plugin.has_iattr(item.conf, 'webservices_set'):
+                continue
+            only_value = mode in ('val', 'flat') or (
+                mode is None and self.plugin.get_iattr_value(item.conf, 'webservices_data') == 'val'
+            )
+            item_data = self.assemble_item_data(item, 'val' if only_value else 'full')
+            if item_data is None:
+                continue
+            if mode == 'flat':
+                self.add_flat(items, item_data, 'the item list')
+                continue
+            if not only_value:
+                item_data['url'] = self.item_url(service, item)
+            items[item._path] = item_data
+        return items
+
+    def add_flat(self, items, item_data, target):
+        """
+        Add the value of an item to a flat answer, with underscores instead of dots in the key
+
+        If two items have the same key then, the first one is kept and a warning is logged.
+
+        :param items: answer to add the value to
+        :param item_data: data of the item with 'path' and 'value'
+        :param target: name of the answer for the log
+        """
+        key = item_data['path'].replace('.', '_')
+        if key in items:
+            self.logger.warning(
+                f"Plugin '{self.plugin.get_fullname()}': Item {item_data['path']} left out of {target}, "
+                f'another item already uses the key {key}'
+            )
+            return
+        items[key] = item_data['value']
 
     def assemble_item_data(self, item, webservices_data='full'):
         if item is not None:
@@ -338,23 +379,7 @@ class SimpleWebServiceInterface(WebServiceInterface):
                 return {'Error': '%s requests not allowed for this URL' % cherrypy.request.method}
 
             elif cherrypy.request.method == 'GET':
-                items_sorted = sorted(
-                    self.plugin.items.return_items(), key=lambda k: str.lower(k['_path']), reverse=False
-                )
-                items = {}
-                for item in items_sorted:
-                    if self.plugin.get_mode() == 'all' or self.plugin.has_iattr(item.conf, 'webservices_set'):
-                        final_mode = 'full'
-                        if (
-                            mode is None and self.plugin.get_iattr_value(item.conf, 'webservices_data') == 'val'
-                        ) or mode == 'val':
-                            final_mode = 'val'
-                        item_data = self.assemble_item_data(item, final_mode)
-                        if item_data is not None:
-                            if final_mode != 'val':
-                                item_data['url'] = self.item_url('ws', item)
-                            items[item_data['path']] = item_data
-                return items
+                return self.assemble_item_list('ws', mode)
         else:
             item = self.plugin.items.return_item(item_path)
             if item is None:
@@ -427,23 +452,7 @@ class RESTWebServicesInterface(WebServiceInterface):
                 return {'Error': '%s requests not allowed for this URL' % cherrypy.request.method}
 
             elif cherrypy.request.method == 'GET':
-                items_sorted = sorted(
-                    self.plugin.items.return_items(), key=lambda k: str.lower(k['_path']), reverse=False
-                )
-                items = {}
-                for item in items_sorted:
-                    if self.plugin.get_mode() == 'all' or self.plugin.has_iattr(item.conf, 'webservices_set'):
-                        final_mode = 'full'
-                        if (
-                            mode is None and self.plugin.get_iattr_value(item.conf, 'webservices_data') == 'val'
-                        ) or mode == 'val':
-                            final_mode = 'val'
-                        item_data = self.assemble_item_data(item, final_mode)
-                        if item_data is not None:
-                            if final_mode != 'val':
-                                item_data['url'] = self.item_url('rest', item)
-                            items[item_data['path']] = item_data
-                return items
+                return self.assemble_item_list('rest', mode)
         else:
             item = self.plugin.items.return_item(item_path)
 

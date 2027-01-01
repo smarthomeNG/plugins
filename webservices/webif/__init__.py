@@ -15,7 +15,10 @@ REST_API_ENDPOINTS = (
         'method': 'GET',
         'path': '/items',
         'summary': 'Alle freigegebenen Items abfragen',
-        'request': 'Optional: mode=val oder mode=full.',
+        'request': (
+            'Optional: mode=val, mode=flat '
+            '(nur die Werte, mit Unterstrichen statt Punkten in den Schlüsseln, z. B. pv_power statt pv.power) oder mode=full.'
+        ),
         'response': 'Itemwerte und je nach Modus Metadaten.',
         'query': True,
     },
@@ -59,7 +62,10 @@ REST_API_ENDPOINTS = (
         'method': 'GET',
         'path': '/itemset/{set_id}',
         'summary': 'Items eines Sets abfragen',
-        'request': 'set_id: Name des Item-Sets; optional mode=val, mode=flat oder mode=full.',
+        'request': (
+            'set_id: Name des Item-Sets; optional mode=val, mode=flat '
+            '(wie val, aber mit Unterstrichen statt Punkten in den Schlüsseln, z. B. pv_power statt pv.power) oder mode=full.'
+        ),
         'response': 'Werte und je nach Modus Metadaten der Set-Items.',
         'path_params': ('set_id',),
         'query': True,
@@ -71,7 +77,10 @@ SIMPLE_API_ENDPOINTS = (
         'method': 'GET',
         'path': '/items',
         'summary': 'Alle freigegebenen Items abfragen',
-        'request': 'Optional: mode=val oder mode=full.',
+        'request': (
+            'Optional: mode=val, mode=flat '
+            '(nur die Werte, mit Unterstrichen statt Punkten in den Schlüsseln, z. B. pv_power statt pv.power) oder mode=full.'
+        ),
         'response': 'Itemwerte und je nach Modus Metadaten.',
         'query': True,
     },
@@ -97,7 +106,10 @@ SIMPLE_API_ENDPOINTS = (
         'method': 'GET',
         'path': '/itemset/{set_id}',
         'summary': 'Items eines Sets abfragen',
-        'request': 'set_id: Name des Item-Sets; optional mode=val, mode=flat oder mode=full.',
+        'request': (
+            'set_id: Name des Item-Sets; optional mode=val, mode=flat '
+            '(wie val, aber mit Unterstrichen statt Punkten in den Schlüsseln, z. B. pv_power statt pv.power) oder mode=full.'
+        ),
         'response': 'Werte und je nach Modus Metadaten der Set-Items.',
         'path_params': ('set_id',),
         'query': True,
