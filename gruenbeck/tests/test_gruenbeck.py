@@ -2,6 +2,7 @@
 
 import asyncio
 import html
+import json
 import os
 import tempfile
 import threading
@@ -9,9 +10,11 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import aiohttp
 from pygruenbeck_cloud import PyGruenbeckCloud
 from pygruenbeck_cloud.exceptions import PyGruenbeckCloudConnectionError
 from pygruenbeck_cloud.models import Device
+from yarl import URL
 
 import lib.translation as translation
 from plugins.gruenbeck import DEVICE_VALUES, DeviceSelectionError, Gruenbeck
@@ -389,6 +392,185 @@ water:
                     self.assertEqual(rig.item('water.salt')(), 21)
                 finally:
                     plugin.stop()
+
+
+class TestStream(unittest.IsolatedAsyncioTestCase):
+    """Exercise the real cloud listener, refresh loop and worker against network stand-ins."""
+
+    async def asyncSetUp(self) -> None:
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        with patch.object(Gruenbeck, 'init_webinterface'):
+            self.rig = load_plugin(
+                directory,
+                'plugins.gruenbeck',
+                'Gruenbeck',
+                'water:\n    salt:\n        type: num\n        gruenbeck_value: salt_range\n',
+                params=PARAMS,
+            )
+        assert isinstance(self.rig.plugin, Gruenbeck)
+        self.plugin = self.rig.plugin
+        self.plugin.alive = True
+        self.plugin._cycle = 60
+        self.messages: asyncio.Queue[aiohttp.WSMessage | Exception] = asyncio.Queue()
+        self.connections: asyncio.Queue[PyGruenbeckCloud] = asyncio.Queue()
+        self.listening = asyncio.Event()
+        self.processed = asyncio.Event()
+        self.websocket_sessions: list[aiohttp.ClientSession] = []
+        self.fail_refresh = False
+
+        async def tokens(client: PyGruenbeckCloud) -> tuple[str, str]:
+            self.connections.put_nowait(client)
+            return 'token', 'connection'
+
+        async def request(
+            client: PyGruenbeckCloud, *, url: URL, **kwargs: object
+        ) -> dict[str, object] | list[dict[str, object]]:
+            if url.path == '/api/devices':
+                return [
+                    {
+                        'type': 1,
+                        'hasError': False,
+                        'id': 'device-1',
+                        'series': 'softliq:SE',
+                        'serialNumber': '123',
+                        'name': 'softener',
+                        'register': True,
+                    }
+                ]
+            if url.path.endswith('/realtime/refresh') and self.fail_refresh:
+                self.fail_refresh = False
+                raise PyGruenbeckCloudConnectionError('network lost')
+            return {'id': 'device-1'}
+
+        async def websocket(session: aiohttp.ClientSession, **kwargs: object) -> aiohttp.ClientWebSocketResponse:
+            self.websocket_sessions.append(session)
+            socket = MagicMock(spec=aiohttp.ClientWebSocketResponse)
+            socket.closed = False
+            received = False
+
+            async def receive() -> aiohttp.WSMessage:
+                nonlocal received
+                self.listening.set()
+                if received:
+                    self.processed.set()
+                message = await self.messages.get()
+                if isinstance(message, Exception):
+                    raise message
+                received = True
+                return message
+
+            socket.receive = AsyncMock(side_effect=receive)
+            return socket
+
+        self.enterContext(patch.object(PyGruenbeckCloud, 'login', new_callable=AsyncMock, return_value=True))
+        self.enterContext(
+            patch.object(PyGruenbeckCloud, '_get_web_access_token', new_callable=AsyncMock, return_value='token')
+        )
+        self.enterContext(patch.object(PyGruenbeckCloud, '_get_ws_tokens', tokens))
+        self.enterContext(patch.object(PyGruenbeckCloud, '_http_request', request))
+        self.enterContext(patch.object(aiohttp.ClientSession, 'ws_connect', websocket))
+
+    async def _cancel(self, task: asyncio.Task) -> None:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+    async def _start_session(self) -> tuple[asyncio.Task, PyGruenbeckCloud]:
+        task = asyncio.create_task(self.plugin._cloud_session())
+        self.addAsyncCleanup(self._cancel, task)
+        client = await asyncio.wait_for(self.connections.get(), timeout=2)
+        await asyncio.wait_for(self.listening.wait(), timeout=2)
+        return task, client
+
+    def _stream_tasks(self) -> list[asyncio.Task]:
+        return [
+            task
+            for task in asyncio.all_tasks()
+            if getattr(task.get_coro(), '__qualname__', '') in ('PyGruenbeckCloud.listen', 'Gruenbeck._refresh')
+        ]
+
+    async def _send_reading(self, salt: int) -> None:
+        self.processed.clear()
+        payload = {'type': 1, 'target': 'SendMessageToDevice', 'arguments': [{'id': '123', 'msaltrange': salt}]}
+        await self.messages.put(aiohttp.WSMessage(aiohttp.WSMsgType.TEXT, json.dumps(payload), ''))
+        await asyncio.wait_for(self.processed.wait(), timeout=2)
+
+    async def test_websocket_callback_updates_real_item(self) -> None:
+        """A real client parses the WebSocket reading and calls the plugin's item writer."""
+        task, _ = await self._start_session()
+
+        await self._send_reading(21)
+
+        self.assertEqual(self.rig.item('water.salt')(), 21)
+        self.assertFalse(task.done())
+
+    async def test_listener_and_refresher_failures_retry_and_close_sessions(self) -> None:
+        """Either stream task's network error reaches the worker and reconnects after cleanup."""
+        for source in ('listener', 'refresher'):
+            with self.subTest(source=source):
+                self.listening.clear()
+                self.rig.item('water.salt')(0, 'test')
+                self.plugin._cycle = 0.01
+                worker = asyncio.create_task(self.plugin._worker())
+                self.addAsyncCleanup(self._cancel, worker)
+                first = await asyncio.wait_for(self.connections.get(), timeout=2)
+                await asyncio.wait_for(self.listening.wait(), timeout=2)
+                tasks = self._stream_tasks()
+                self.assertEqual(len(tasks), 2)
+                self.listening.clear()
+
+                if source == 'listener':
+                    await self.messages.put(PyGruenbeckCloudConnectionError('network lost'))
+                else:
+                    self.fail_refresh = True
+                second = await asyncio.wait_for(self.connections.get(), timeout=2)
+                await asyncio.wait_for(self.listening.wait(), timeout=2)
+                await self._send_reading(21)
+                self.assertEqual(self.rig.item('water.salt')(), 21)
+                self.assertTrue(self.plugin._online)
+                await self._cancel(worker)
+
+                self.assertIsNot(first, second)
+                self.assertTrue(all(task.done() for task in tasks))
+                assert first.session is not None
+                assert first._ws_session is not None
+                assert second.session is not None
+                self.assertTrue(first.session.closed)
+                self.assertTrue(first._ws_session.closed)
+                self.assertTrue(second.session.closed)
+                self.assertTrue(all(session.closed for session in self.websocket_sessions))
+                self.assertTrue(any('PyGruenbeckCloudConnectionError' in line for line in self.rig.logs.messages()))
+
+    async def test_termination_cancels_stream_tasks_and_allows_restart(self) -> None:
+        """The real termination path cancels both stream tasks and closes both client sessions."""
+        for _ in range(2):
+            self.listening.clear()
+            self.plugin._run_queue = asyncio.Queue()
+            main = asyncio.create_task(self.plugin._run_async())
+            self.addAsyncCleanup(self._cancel, main)
+            client = await asyncio.wait_for(self.connections.get(), timeout=2)
+            await asyncio.wait_for(self.listening.wait(), timeout=2)
+            tasks = self._stream_tasks()
+            self.assertEqual(len(tasks), 2)
+
+            await self.plugin._run_queue.put('STOP')
+            await asyncio.wait_for(main, timeout=2)
+
+            self.assertFalse(self.plugin.alive)
+            self.assertTrue(all(task.cancelled() for task in tasks))
+            assert client.session is not None
+            assert client._ws_session is not None
+            self.assertTrue(client.session.closed)
+            self.assertTrue(client._ws_session.closed)
+
+    async def test_websocket_reading_after_stop_leaves_item_unchanged(self) -> None:
+        """A queued message received after the plugin becomes inactive cannot update its item."""
+        await self._start_session()
+        await self._send_reading(21)
+        self.plugin.alive = False
+
+        await self._send_reading(99)
+
+        self.assertEqual(self.rig.item('water.salt')(), 21)
 
 
 class TestWebInterface(unittest.TestCase):
