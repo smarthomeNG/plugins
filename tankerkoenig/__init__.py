@@ -61,12 +61,12 @@ class TankerkoenigError(Exception):
     A request without usable answer
 
     :param message: reason
-    :param answered: True if Tankerkönig answered with an error, False if there was no valid answer
+    :param station_only: True if the error may concern only the requested station, False if all requests would fail
     """
 
-    def __init__(self, message: str, answered: bool = False) -> None:
+    def __init__(self, message: str, station_only: bool = False) -> None:
         super().__init__(message)
-        self.answered = answered
+        self.station_only = station_only
 
 
 class TankerKoenig(SmartPlugin):
@@ -141,6 +141,9 @@ class TankerKoenig(SmartPlugin):
         updating = (self.get_iattr_value(item.conf, 'tankerkoenig_admin') or '').lower() == 'update'
         if station_id or updating:
             self.add_item(item, config_data_dict={'attr': attr, 'admin': updating}, mapping=station_id)
+        if station_id and attr in DETAIL_KEYS:
+            # the details of the station may be known already
+            self._write_known_details = True
         return self.update_item if updating else None
 
     def update_item(self, item, caller=None, source=None, dest=None):
@@ -258,11 +261,12 @@ class TankerKoenig(SmartPlugin):
 
         :param station_ids: Array of tankerkoenig internal petrol station ids to retrieve the prices for
         :return: station id -> dict with 'status', 'open' and, for open stations, the prices ('e5', 'e10', 'diesel',
-            False if the station does not sell it); stations without answer are missing
+            False if the station does not sell it); unknown stations are missing; empty dict if a request failed
         """
         prices, error = self._fetch_prices(station_ids)
         if error:
             self.logger.warning(f'get_petrol_station_prices: {error}')
+            return {}
         return prices
 
     ###################################################
@@ -329,7 +333,7 @@ class TankerKoenig(SmartPlugin):
                 try:
                     details = self._reduce_detail(self._fetch_detail(station_id))
                 except TankerkoenigError as e:
-                    if not e.answered:
+                    if not e.station_only:
                         # the other stations would fail the same way, the next check tries again
                         self._report('Station details', str(e))
                         return
@@ -409,7 +413,9 @@ class TankerKoenig(SmartPlugin):
         if not isinstance(answer, dict):
             raise TankerkoenigError(f'invalid answer from Tankerkönig (HTTP {response.status_code})')
         if not answer.get('ok'):
-            raise TankerkoenigError(f"Tankerkönig reports '{answer.get('message', 'unknown error')}'", answered=True)
+            message = str(answer.get('message', 'unknown error'))
+            # there is no error code, only the text tells an invalid api key from an unknown station
+            raise TankerkoenigError(f"Tankerkönig reports '{message}'", station_only='key' not in message.lower())
         return answer
 
     def _fetch_prices(self, station_ids: list[str]) -> tuple[dict[str, dict], str | None]:
@@ -441,7 +447,7 @@ class TankerKoenig(SmartPlugin):
         """
         station = self._request('detail.php', {'id': station_id}).get('station')
         if not isinstance(station, dict):
-            raise TankerkoenigError('answer without station', answered=True)
+            raise TankerkoenigError('answer without station', station_only=True)
         keys = ('e5', 'e10', 'diesel', 'street', 'houseNumber', 'postCode', 'place', 'brand', 'id', 'lng', 'name')
         keys += ('lat', 'isOpen', 'openingTimes', 'wholeDay')
         return {key: station.get(key) for key in keys}

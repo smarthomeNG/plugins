@@ -195,6 +195,36 @@ class TestDetails(TankerkoenigTestBase):
         self.assertEqual(list(plugin.station_details), [CLOSED_ID])
         self.assertIn("'keine Tankstelle'", self.messages('WARNING')[0])
 
+    def test_invalid_key_stops_after_the_first_station(self):
+        plugin = self.load()
+        for message in ('Key existiert nicht oder ist deaktiviert', 'apikey falsch'):
+            with self.subTest(message=message):
+                self.rig.logs.records.clear()
+                self.server.requests.clear()
+                self.server.failure = (200, {'ok': False, 'message': message})
+                plugin.update_detail_data()
+                plugin.update_detail_data()
+                self.assertEqual([params['id'] for _, params in self.server.requests], [OPEN_ID, OPEN_ID])
+                self.assertEqual(len(self.messages('WARNING')), 1)
+
+                self.server.failure = None
+                plugin.update_detail_data()
+                self.assertEqual(self.messages('NOTICE'), ['Station details: available again'])
+
+    def test_item_added_later_gets_the_known_details(self):
+        plugin = self.load()
+        job = self.rig.job('update_detail_data').obj
+        job()
+        job()
+        config = {'type': 'str', 'tankerkoenig_id': OPEN_ID, 'tankerkoenig_attr': 'place'}
+        plugin.get_sh().items.create_item('first.place', config, persist=False)
+        self.assertIs(plugin.alive, True, 'the core does not stop the plugin for a new item')
+        self.server.requests.clear()
+        job()
+
+        self.assertEqual(self.value('first.place'), 'MENGKOFEN')
+        self.assertEqual(self.server.requests, [])
+
     def test_restart_uses_known_details(self):
         plugin = self.load()
         self.rig.job('update_detail_data').obj()
@@ -291,6 +321,23 @@ class TestFunctions(TankerkoenigTestBase):
         self.assertEqual(plugin.get_petrol_station_detail_reduced(OPEN_ID), {})
         self.assertEqual(plugin.get_petrol_station_prices([OPEN_ID]), {})
         self.assertEqual(len(self.messages('WARNING')), 4)
+
+    def test_prices_are_empty_if_one_of_several_requests_fails(self):
+        ids = [OPEN_ID, *(f'{number:08}-0000-0000-0000-000000000000' for number in range(10))]
+        items = ''.join(
+            f's{i}:\n    type: num\n    tankerkoenig_id: {station_id}\n    tankerkoenig_attr: E5\n'
+            for i, station_id in enumerate(ids)
+        )
+        plugin = self.load(items)
+        answer = self.server.answer
+        self.server.answer = lambda script, params: (
+            answer(script, params) if OPEN_ID in params['ids'] else (503, b'<html>')
+        )
+
+        self.assertEqual(plugin.get_petrol_station_prices(ids), {})
+        self.assertEqual(len(self.server.requests), 2)
+        plugin.update_status_data()
+        self.assertEqual(self.value('s0'), 1.409, 'the items get the prices that were received')
 
     def test_details_and_prices(self):
         plugin = self.load()
