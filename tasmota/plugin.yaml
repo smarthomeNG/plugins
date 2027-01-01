@@ -11,8 +11,8 @@ plugin:
     keywords: iot
     support: https://knx-user-forum.de/forum/supportforen/smarthome-py/1520293-support-thread-für-das-tasmota-plugin
 
-    version: 2.0.2                 # Plugin version
-    sh_minversion: '2.0.0'              # minimum shNG version to use this plugin
+    version: 2.1.0                 # Plugin version
+    sh_minversion: '2.0.0'         # minimum shNG version to use this plugin
 #    sh_maxversion:                # maximum shNG version to use this plugin (leave empty if latest)
 #    py_minversion:                # minimum Python version to use for this plugin
     multi_instance: True           # plugin supports multi instance
@@ -25,8 +25,8 @@ parameters:
         type: str
         default: '%prefix%/%topic%/'
         description:
-            de: 'Vollständiges Topic (Prefix und Topic) zur Kommunikation mit den Tasmota Devices'
-            en: 'Full topic (prefix und topic) for communication with tasmota devices'
+            de: 'Vollständiges Topic zur Kommunikation mit den Tasmota Devices, wie in deren MQTT Konfiguration eingestellt. Es muss %prefix% und %topic% je einmal enthalten, andere Platzhalter (z.B. %id%) werden nicht unterstützt. Groß-/Kleinschreibung wird beachtet'
+            en: 'Full topic for communication with tasmota devices, as set in their MQTT configuration. It has to contain %prefix% and %topic% once each, other placeholders (e.g. %id%) are not supported. It is case-sensitive'
 
     telemetry_period:
         type: int
@@ -79,8 +79,8 @@ item_attributes:
         valid_min: 1
         valid_max: 4
         description:
-            de: "Nummer des zu schaltenden Relais im Tasmota Device"
-            en: "Number of the relay in Tasmota device to use for switching command"
+            de: "Nummer des zu schaltenden Relais im Tasmota Device; bei Energiewerten mehrkanaliger Devices die Nummer des Kanals"
+            en: "Number of the relay in Tasmota device to use for switching command; for energy values of multi-channel devices the number of the channel"
 
     tasmota_button:
         type: int

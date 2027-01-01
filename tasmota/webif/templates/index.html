@@ -5,9 +5,6 @@
 <!-- set update_interval to a value > 0 (in milliseconds) to enable periodic data updates -->
 {% set update_interval = 0 %}
 
-<!-- for data-heavy plugins it might be useful to set the update interval based on the amount of data -->
-{% set update_interval = (200 * (log_array | length)) %}
-
 <!-- set dataSet if you need specific data to be updated automatically. Also see init.py in plugin webif!-->
 {% set dataSet = 'devices_info' %}
 
@@ -85,10 +82,24 @@ Activate that function if needed, otherwise just remove the line to increase per
 {% block pluginscripts %}
 	<!-- handleUpdatedData -->
 	<script>
+		// Names and values come from MQTT and are inserted into the page as HTML: escape all of them
+		function escapeHtml(data) {
+			if (typeof data === 'string') {
+				return data.replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+			}
+			if (Array.isArray(data)) {
+				return data.map(escapeHtml);
+			}
+			if (data !== null && typeof data === 'object') {
+				return Object.fromEntries(Object.entries(data).map(([key, value]) => [escapeHtml(key), escapeHtml(value)]));
+			}
+			return data;
+		}
+
 		function handleUpdatedData(response, dataSet=null) {
 
 			if (dataSet === 'items_info') {
-				var objResponse = JSON.parse(response);
+				var objResponse = escapeHtml(JSON.parse(response));
 				myProto = document.getElementById(dataSet);
 				console.log("myProto=" + myProto)
 				
@@ -97,17 +108,17 @@ Activate that function if needed, otherwise just remove the line to increase per
 
 			} 
 			else if (dataSet === 'devices_info') {
-				var objResponse = JSON.parse(response);
+				var objResponse = escapeHtml(JSON.parse(response));
 				myProto = document.getElementById(dataSet);
 				console.log("myProto=" + myProto)
 
 				// Update Tasmota Devices
 				UpdateTable_Device(objResponse[dataSet]);
 				// Update headtable
-				shngUpdateText_NEW('tasmota_count', Object.keys(objResponse['device_values']).length, null, 5);
+				shngUpdateText_NEW('tasmota_count', Object.keys(objResponse[dataSet]).length, null, 5);
 			}
 			else if (dataSet === 'zigbee_info') {
-				var objResponse = JSON.parse(response);
+				var objResponse = escapeHtml(JSON.parse(response));
 				myProto = document.getElementById(dataSet);
 				console.log("myProto=" + myProto)
 
@@ -117,7 +128,7 @@ Activate that function if needed, otherwise just remove the line to increase per
 				shngUpdateText_NEW('zigbee_count', Object.keys(objResponse[dataSet]).length, null, 5);
 			}
 			else if (dataSet === 'broker_info') {
-				var objResponse = JSON.parse(response);
+				var objResponse = escapeHtml(JSON.parse(response));
 				myProto = document.getElementById(dataSet);
 				console.log("myProto=" + myProto)
 
@@ -125,7 +136,7 @@ Activate that function if needed, otherwise just remove the line to increase per
 				UpdateTable_Broker(objResponse[dataSet]);
 			}
 			else if (dataSet === 'details_info') {
-				var objResponse = JSON.parse(response);
+				var objResponse = escapeHtml(JSON.parse(response));
 				myProto = document.getElementById(dataSet);
 				console.log("myProto=" + myProto)
 
@@ -207,7 +218,7 @@ Activate that function if needed, otherwise just remove the line to increase per
 				var newRowContentDevice = [
 					'', 
 					`<a class="text-shng" href="http://${device_data.ip}" target="_blank">${device}</a>`, 
-					device_data.online || "-", 
+					device_data.online ?? "-", 
 					device_data.friendly_name || "-", 
 					device_data.mac || "-", 
 					device_data.ip || "-", 
@@ -215,10 +226,10 @@ Activate that function if needed, otherwise just remove the line to increase per
 					getSensorList(device_data), 
 					device_data.fw_ver || "-", 
 					device_data.module || "-", 
-					device_data.wifi_signal || "-", 
+					device_data.wifi_signal ?? "-", 
 					`
 					<button id="ping" type="button" class="btn actionbutton btn-shng btn-sm" title="{{ _('Statusabfrage auslösen') }}" 
-							onclick="$('#button_id').val('tasmota_status');$('#button').val('${device}');$('#button_pressed').submit();">
+							data-device="${device}" onclick="$('#button_id').val('tasmota_status');$('#button').val(this.dataset.device);$('#button_pressed').submit();">
 					<i class="fas fa-redo"></i>
 					</button>
 					`,
@@ -257,6 +268,20 @@ Activate that function if needed, otherwise just remove the line to increase per
 				//
 				UpdataTable_RF(device, device_data.ip, device_data.rf);
 			}
+			showSensorTables();
+		}
+
+		// Show the tables of the sensor tab that have rows, and a hint if there is none
+		function showSensorTables() {
+			$('.sensor-section').each(function () {
+				const table = $('#' + this.id.replace('_section', '')).DataTable();
+				if (table.rows().count() > 0 && this.style.display === 'none') {
+					$(this).show();
+					$('#no_sensor_data').hide();
+					table.columns.adjust();
+					table.responsive.recalc();
+				}
+			});
 		}
 
 		function UpdateTable_DeviceDetails(devices_data) {
@@ -311,12 +336,15 @@ Activate that function if needed, otherwise just remove the line to increase per
 			const EnergyTableId = 'energytable1'
 			const EnvironTableId = 'environtable1'
 			const OtherSensorTableId = 'othersensortable1'
+			// a device with several sensors of a type numbers them, e.g. DS18B20-2
+			const envSensorTypes = {{ p.ENV_SENSOR | tojson }};
 
+			for (const sensor in sensors) {
+				const data = sensors[sensor];
 
-			if (Object.keys(sensors).length > 0) {
-				if (sensors.ENERGY) {
+				if (sensor === 'ENERGY') {
 					console.log("Create table row @" + EnergyTableId + " for " + device);
-				
+
 					// Define row content
 					var newRowContentDevice = [
 						'', 
@@ -324,12 +352,12 @@ Activate that function if needed, otherwise just remove the line to increase per
 						formatValueWithUnit(sensors.ENERGY.voltage, 'V'), 
 						formatValueWithUnit(sensors.ENERGY.current, 'A'), 
 						formatValueWithUnit(sensors.ENERGY.power, 'W'), 
-						formatValueWithUnit(sensors.ENERGY.apparent_power, 'VA'), 
-						formatValueWithUnit(sensors.ENERGY.reactive_power, 'VA'), 
+						formatValueWithUnit(sensors.ENERGY.apparentpower, 'VA'), 
+						formatValueWithUnit(sensors.ENERGY.reactivepower, 'var'), 
 						formatValueWithUnit(sensors.ENERGY.today, 'kWh'), 
 						formatValueWithUnit(sensors.ENERGY.yesterday, 'kWh'), 
 						formatValueWithUnit(sensors.ENERGY.total, 'kWh'), 
-						sensors.ENERGY.total_starttime || "-", 
+						sensors.ENERGY.totalstarttime || "-", 
 					];
 	
 					// Define cell ids content
@@ -349,105 +377,56 @@ Activate that function if needed, otherwise just remove the line to increase per
 	
 					shngUpdateTable(EnergyTableId, device, newRowContentDevice, newRowCellIdsDevice);
 				}
-				else if (sensors.DS18B20) {
+				else if (envSensorTypes.includes(sensor.split(/[-_]/)[0])) {
 					console.log("Create table row @" + EnvironTableId + " for " + device);
-		
+
 					// Define row content
 					var newRowContentDevice = [
-						'', 
-						`<a class="text-shng" href="http://${device_ip}" target="_blank">${device}</a>`, 
-						formatValueWithUnit(sensors.DS18B20.temperature, '°C'), 
-						"-",
-						"-",
-						sensors.DS18B20.id || "-", 
+						'',
+						`<a class="text-shng" href="http://${device_ip}" target="_blank">${device}</a>`,
+						sensor,
+						formatValueWithUnit(data.temperature, '°C'),
+						formatValueWithUnit(data.humidity, '%rH'),
+						formatValueWithUnit(data.dewpoint, '°C'),
+						data.pressure ?? "-",
+						data.id || "-",
 					];
-	
+
 					// Define cell ids content
 					var newRowCellIdsDevice = [
 						'',
 						device,
-						device + '_DS18B20_temp',
-						'',
-						'',
-						device + '_DS18B20_id',
+						device + '_' + sensor,
+						device + '_' + sensor + '_temp',
+						device + '_' + sensor + '_hum',
+						device + '_' + sensor + '_dew',
+						device + '_' + sensor + '_pressure',
+						device + '_' + sensor + '_id',
 					];
-	
-					shngUpdateTable(EnvironTableId, device, newRowContentDevice, newRowCellIdsDevice);
-				}
-				else if (sensors.AM2301) {
-					console.log("Create table row @" + EnvironTableId + " for " + device);
-		
-					// Define row content
-					var newRowContentDevice = [
-						'', 
-						`<a class="text-shng" href="http://${device_ip}" target="_blank">${device}</a>`, 
-						formatValueWithUnit(sensors.AM2301.temperature, '°C'),
-						formatValueWithUnit(sensors.AM2301.humidity, '%rH'), 
-						formatValueWithUnit(sensors.AM2301.dewpoint, '°C'), 
-						"-",
-					];
-	
-					// Define cell ids content
-					var newRowCellIdsDevice = [
-						'',
-						device,
-						device + '_AM2301_temp',
-						device + '_AM2301_hum',
-						device + '_AM2301_dew',
-						'',
-					];
-	
-					shngUpdateTable(EnvironTableId, device, newRowContentDevice, newRowCellIdsDevice);
-				}
-				else if (sensors.SHT3X) {
-					console.log("Create table row @" + EnvironTableId + " for " + device);
-		
-					// Define row content
-					var newRowContentDevice = [
-						'', 
-						`<a class="text-shng" href="http://${device_ip}" target="_blank">${device}</a>`, 
-						formatValueWithUnit(sensors.SHT3X.temperature, '°C'),
-						formatValueWithUnit(sensors.SHT3X.humidity, '%rH'), 
-						formatValueWithUnit(sensors.SHT3X.dewpoint, '°C'), 
-						"-",
-					];
-	
-					// Define cell ids content
-					var newRowCellIdsDevice = [
-						'',
-						device,
-						device + '_SHT3X_temp',
-						device + '_SHT3X_hum',
-						device + '_SHT3X_dew',
-						'',
-					];
-					
-					shngUpdateTable(EnvironTableId, device, newRowContentDevice, newRowCellIdsDevice);
+
+					// a row per sensor, found by the cell of the sensor name
+					shngUpdateTable(EnvironTableId, 2, newRowContentDevice, newRowCellIdsDevice);
 				}
 				else {
+					console.log("Create table row @" + OtherSensorTableId + " for " + device);
 
-					for (sensor in sensors) {
+					// Define row content
+					var newRowContentDevice = [
+						'',
+						`<a class="text-shng" href="http://${device_ip}" target="_blank">${device}</a>`,
+						sensor,
+						JSON.stringify(data) || "-",
+					];
 
-						console.log("Create table row @" + OtherSensorTableId + " for " + device);
-		
-						// Define row content
-						var newRowContentDevice = [
-							'', 
-							`<a class="text-shng" href="http://${device_data.ip}" target="_blank">${device}</a>`, 
-							sensor,
-							sensors.sensor || "-", , 
-						];
-		
-						// Define cell ids content
-						var newRowCellIdsDevice = [
-							'',
-							device,
-							device + '_' + sensor,
-							device + '_' + sensor + '_details',
-						];
-						
-						shngUpdateTable(OtherSensorTableId, 2, newRowContentDevice, newRowCellIdsDevice);
-					}
+					// Define cell ids content
+					var newRowCellIdsDevice = [
+						'',
+						device,
+						device + '_' + sensor,
+						device + '_' + sensor + '_details',
+					];
+
+					shngUpdateTable(OtherSensorTableId, 2, newRowContentDevice, newRowCellIdsDevice);
 				}
 			}
 		}
@@ -466,11 +445,11 @@ Activate that function if needed, otherwise just remove the line to increase per
 					lights.hsb || "-",
 					formatValueWithUnit(lights.dimmer, '%'), 
 					lights.color || "-",
-					lights.ct || "-",
-					lights.scheme || "-",
-					lights.fade || "-",
-					lights.speed || "-",
-					lights.ledtable || "-",
+					lights.ct ?? "-",
+					lights.scheme ?? "-",
+					lights.fade ?? "-",
+					lights.speed ?? "-",
+					lights.ledtable ?? "-",
 				];
 
 				// Define cell ids content
@@ -503,8 +482,8 @@ Activate that function if needed, otherwise just remove the line to increase per
 					'', 
 					`<a class="text-shng" href="http://${device_ip}" target="_blank">${device}</a>`, 
 					JSON.stringify(rf_data.rf_received) || "-",
-					JSON.stringify(rf_data.rf_send_result) || "-",
-					JSON.stringify(rf_data.rfkey_result) || "-",
+					rf_data.rf_send_result || "-",
+					rf_data.rfkey_result || "-",
 				];
 
 				// Define cell ids content
@@ -535,12 +514,12 @@ Activate that function if needed, otherwise just remove the line to increase per
 					zigbee_device_data.ieeeaddr || "-", 
 					zigbee_device_data.manufacturer || "-", 
 					zigbee_device_data.modelid || "-", 
-					zigbee_device_data.linkquality || "-", 
-					zigbee_device_data.batterypercentage || "-", 
+					zigbee_device_data.linkquality ?? "-", 
+					zigbee_device_data.batterypercentage ?? "-", 
 					zigbee_device_data.lastseenepoch || "-",
 					`
 					<button id="ping" type="button" class="btn actionbutton btn-shng btn-sm" title="{{ _('Statusabfrage auslösen') }}" 
-							onclick="$('#button_id').val('zb_ping');$('#button').val('${zigbee_device}');$('#button_pressed').submit();">
+							data-device="${zigbee_device}" onclick="$('#button_id').val('zb_status');$('#button').val(this.dataset.device);$('#button_pressed').submit();">
 					<i class="fas fa-redo"></i>
 					</button>
 					`,
@@ -614,7 +593,7 @@ Activate that function if needed, otherwise just remove the line to increase per
 					var newRowContent = [
 						'',
 						info,
-						info_data || "-", 
+						info_data ?? "-", 
 					];
 					
 					// Define cell ids content
@@ -636,10 +615,10 @@ Activate that function if needed, otherwise just remove the line to increase per
 				// Define row content
 				var newRowContent = [
 					'',
-					'Durchschnittlich Messages je Minute empfangen',
-					tableData.msg_rcv_1min || "-",
-					tableData.msg_rcv_5min || "-",
-					tableData.msg_rcv_15min || "-",
+					'{{ _('Durchschnittlich Messages je Minute empfangen') }}',
+					tableData.msg_rcv_1min ?? "-",
+					tableData.msg_rcv_5min ?? "-",
+					tableData.msg_rcv_15min ?? "-",
 				];
 				
 				// Define cell ids content
@@ -661,10 +640,10 @@ Activate that function if needed, otherwise just remove the line to increase per
 				// Define row content
 				var newRowContent = [
 					'',
-					'Durchschnittlich Messages je Minute gesendet',
-					tableData.msg_snt_1min || "-",
-					tableData.msg_snt_5min || "-",
-					tableData.msg_snt_15min || "-",
+					'{{ _('Durchschnittlich Messages je Minute gesendet') }}',
+					tableData.msg_snt_1min ?? "-",
+					tableData.msg_snt_5min ?? "-",
+					tableData.msg_snt_15min ?? "-",
 				];
 				
 				// Define cell ids content
@@ -696,8 +675,8 @@ Activate that function if needed, otherwise just remove the line to increase per
 		function shngUpdateTable(tableId, rowId, newRowContent, newRowCellIds, highlight = 5, update = 'cell') {
 
 			function getRowIdxByCellId(table, targetId) {
-				const rows = table.rows({ search: 'applied' }).data();
-				for (let i = 0; i < rows.length; i++) {
+				// all rows, also the ones hidden by the search field
+				for (const i of table.rows().indexes().toArray()) {
 					const row = table.row(i).node(); 
 					for (let j = 0; j < row.cells.length; j++) {
 						const cell = row.cells[j];
@@ -943,6 +922,9 @@ Activate that function if needed, otherwise just remove the line to increase per
 		}
 
 		function formatValueWithUnit(value, unit) {
+			if (Array.isArray(value)) {
+				value = value.join(' / ');  // one value per channel
+			}
 			return value != null ? value + " " + unit : "-"; // Use != null to check for both null and undefined
 		  }
 	</script>
@@ -990,6 +972,9 @@ Activate that function if needed, otherwise just remove the line to increase per
 			Of course you can also overwrite defaults by putting the option declarations in {} below.
 			*/
 			$(window).trigger('datatables_defaults');
+			// shngUpdateTable sets cell ids on the row node, which DataTables only creates for rows on
+			// the displayed page unless deferred rendering is off
+			$.fn.dataTable.defaults.deferRender = false;
 
 			try {
 				itemtable = $('#itemtable').DataTable( {
@@ -1011,11 +996,11 @@ Activate that function if needed, otherwise just remove the line to increase per
 						{ title: '', className: "plus"},
 						{ title: '{{ _('Tasmota Topic') }}', responsivePriority: 1 },
 						{ title: "Online" },
-						{ title: "Friendy Name", responsivePriority: 2 },
-						{ title: "MAC Adresse" },
-						{ title: "IP Adresse" },
+						{ title: "{{ _('Friendly Name') }}", responsivePriority: 2 },
+						{ title: "{{ _('Mac Adresse') }}" },
+						{ title: "{{ _('IP Adresse') }}" },
 						{ title: "Uptime" },
-						{ title: "Sensoren" },
+						{ title: "{{ _('Sensoren') }}" },
 						{ title: "Firmware" },
 						{ title: "Module" },
 						{ title: "Wifi Signal" },
@@ -1045,9 +1030,11 @@ Activate that function if needed, otherwise just remove the line to increase per
 					columns: [
 						{ title: '', className: "plus"},
 						{ title: '{{ _('Device') }}', responsivePriority: 1 },
+						{ title: '{{ _('Sensor') }}', responsivePriority: 1 },
 						{ title: '{{ _('Temperatur') }}' },
 						{ title: '{{ _('Luftfeuchtigkeit') }}'},
 						{ title: '{{ _('Taupunkt') }}' },
+						{ title: '{{ _('Luftdruck') }}' },
 						{ title: '{{ _('1w-ID') }}' },
 					],
 					order: [[1, 'asc']]
@@ -1185,14 +1172,12 @@ Activate that function if needed, otherwise just remove the line to increase per
 				// Get Active tab and set dataSet resepctivly
 				setDataSetByActiveTab();
 
-				// Handle tab changes (both when data-toggle is present and when it's not):
-				$('#webif-tabs a[data-toggle="tab"]').on('shown.bs.tab', function (e) {
+				// Handle tab changes. Delegated on document to run after the handler of base_plugin,
+				// which sets window.activeTab
+				$(document).on('shown.bs.tab', "#webif-tabs a[data-bs-toggle='tab']", function () {
 					setDataSetByActiveTab();
+					shngGetUpdatedData();
 				});
-				$('#webif-tabs .nav-link:not([data-toggle="tab"])').on('click', function(e){
-					e.preventDefault();
-					setDataSetByActiveTab();
-				})
 
 				// Inital data update with dataSet for active Tab
 				setTimeout(function() { shngGetUpdatedData(); }, 200);
@@ -1206,14 +1191,6 @@ Activate that function if needed, otherwise just remove the line to increase per
 		*/
 		const tooltipList = ['Nach Devices suchen'];
 		createTooltips(tooltipList);
-		/*
-		This part reads cookies for the attribute "sort_order" and activates the resepctive button after page load
-		*/
-		order = getCookie('sort_order');
-		if (order == '')
-		order = 'time-desc';
-		const button = document.getElementById(order);
-		button.click();
 		});
 	</script>
 {% endblock pluginscripts %}
@@ -1260,7 +1237,7 @@ Activate that function if needed, otherwise just remove the line to increase per
 -->
 {% block buttons %}
 	<div>
-		<button id="zbstatus" type="button" class="btn btn-shng btn-sm" title="Abfragen der Zigbee-Geräte" onclick="$('#button_id').val(this.id);$('#button').val(this.value);$('#button_pressed').submit();"><i class="fas"></i>{{_('Zigbee-Geräte abfragen')}}</button>
+		<button id="zbstatus" type="button" class="btn btn-shng btn-sm" title="{{_('Zigbee-Geräte abfragen')}}" onclick="$('#button_id').val(this.id);$('#button').val(this.value);$('#button_pressed').submit();"><i class="fas"></i>{{_('Zigbee-Geräte abfragen')}}</button>
 	</div>
     <form id="button_pressed" action="" method="post">
     	<input type="hidden" id="button" name="button" value="" />
@@ -1275,16 +1252,16 @@ Activate that function if needed, otherwise just remove the line to increase per
 
 
 <!--
-	Set the tab that will be visible on start, if another tab that 1 is wanted (1 - 3)
+	Without items the first tab is hidden: start with the devices
 -->
 {% if not item_count %}
-	{% set start_tab = 6 %}
+	{% set start_tab = 2 %}
 {% endif %}
 
 
 <!--Set TabTitle-->
 {% if item_count %}
-    {% set tab1title = _("<strong>" " Items</strong>") %}
+    {% set tab1title = "<strong>Items (" ~ item_count ~ ")</strong>" %}
 {% else %}
     {% set tab1title = "hidden" %}
 {% endif %}
@@ -1323,50 +1300,53 @@ Activate that function if needed, otherwise just remove the line to increase per
 
 
 {% block bodytab3 %}
-	{% if p.has_energy_sensor() %}
+	<!-- the tables are shown by showSensorTables as soon as they have rows -->
+	<p id="no_sensor_data" class="m-2">{{ _('Bisher hat kein erreichbares Device Sensor-, Licht- oder RF-Daten gesendet.') }}</p>
+
+	<div id="energytable1_section" class="sensor-section" style="display: none">
 		<caption><h3><strong>ENERGY SENSORS</strong></h3></caption>
 		<table id="energytable1" class="dataTableAdditional m-2">
 		</table>
 
 		</br>
 		</br>
-	{% endif %}
+	</div>
 
-	{% if p.has_env_sensor() %}
+	<div id="environtable1_section" class="sensor-section" style="display: none">
 		<caption><h3><strong>ENVIRONMENTAL SENSORS</strong></h3></caption>
 		<table id="environtable1" class="dataTableAdditional m-2">
 		</table>
 
 		</br>
 		</br>
-	{% endif %}
+	</div>
 
-	{% if p.has_other_sensor() %}
+	<div id="othersensortable1_section" class="sensor-section" style="display: none">
 		<caption><h3><strong>OTHER SENSORS</strong></h3></caption>
 		<table id="othersensortable1" class="dataTableAdditional m-2">
 		</table>
 
 		</br>
 		</br>
-	{% endif %}
+	</div>
 
-	{% if p.has_lights() %}
+	<div id="lightstable1_section" class="sensor-section" style="display: none">
 		<caption><h3><strong>LIGHTS</strong></h3></caption>
 		<table id="lightstable1" class="dataTableAdditional m-2">
 		</table>
-		
-		</br>
-		</br>
-	{% endif %}
 
-	{% if p.has_rf() %}
+		</br>
+		</br>
+	</div>
+
+	<div id="rftable1_section" class="sensor-section" style="display: none">
 		<caption><h3><strong>RF</strong></h3></caption>
 		<table id="rftable1" class="dataTableAdditional m-2">
 		</table>
 
 		</br>
 		</br>
-	{% endif %}
+	</div>
 {% endblock %}
 
 

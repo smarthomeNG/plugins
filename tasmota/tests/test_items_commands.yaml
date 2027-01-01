@@ -57,3 +57,37 @@ dev1:
         tasmota_topic: dev1
         tasmota_attr: rf_key
         tasmota_rf_details: '13=toggle'
+    brightness:
+        type: num
+        tasmota_topic: dev1
+        tasmota_attr: dimmer
+    relay2:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_attr: relay
+        tasmota_relay: 2
+    group_power:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_zb_group: 100
+        tasmota_zb_attr: Power
+        tasmota_zb_cluster: True
+    lamp_power:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_zb_device: Lamp
+        tasmota_zb_attr: power
+        tasmota_zb_cluster: False
+    short_address:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_zb_device: 0x9CB9
+        tasmota_zb_attr: power
+    short_address_leading_zero:
+        type: bool
+        tasmota_topic: dev1
+        tasmota_zb_device: 0x0A22
+        tasmota_zb_attr: power
+    admin:
+        type: bool
+        tasmota_admin: delete_retained_messages

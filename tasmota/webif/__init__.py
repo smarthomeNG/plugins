@@ -55,14 +55,19 @@ class WebInterface(SmartPluginWebIf):
         self.tplenv = self.init_template_environment()
 
     @cherrypy.expose
-    def index(self, reload=None):
+    def index(self, reload=None, button=None, button_id=None):
         """
         Build index.html for cherrypy
 
         Render the template and return the html file to be delivered to the browser
 
+        :param button: value of the pressed button, the device it applies to
+        :param button_id: command of the pressed button
         :return: contents of the template after being rendered
         """
+        if button_id:
+            self._run_command(button_id, button)
+
         self.plugin.get_broker_info()
 
         tmpl = self.tplenv.get_template('index.html')
@@ -74,7 +79,7 @@ class WebInterface(SmartPluginWebIf):
             zigbee=True if self.plugin.tasmota_zigbee_devices else False,
             broker_config=self.plugin.broker_config,
             full_topic=self.plugin.full_topic,
-            maintenance=True if self.plugin.log_level == 10 else False,
+            maintenance=True if self.plugin.log_level <= 10 else False,
         )
 
     @cherrypy.expose
@@ -107,7 +112,7 @@ class WebInterface(SmartPluginWebIf):
 
         elif dataSet == 'devices_info':
             data[dataSet] = {}
-            for device_name, device_data in self.plugin.tasmota_devices.items():
+            for device_name, device_data in list(self.plugin.tasmota_devices.items()):
                 device_data = device_data.copy()
                 device_data.pop('discovery_config', None)
                 data[dataSet][device_name] = device_data
@@ -122,7 +127,7 @@ class WebInterface(SmartPluginWebIf):
 
         elif dataSet == 'details_info':
             data['devices_info'] = {}
-            for device_name, device_data in self.plugin.tasmota_devices.items():
+            for device_name, device_data in list(self.plugin.tasmota_devices.items()):
                 device_data = device_data.copy()
                 device_data.pop('discovery_config', None)
                 data['devices_info'][device_name] = device_data
@@ -130,7 +135,8 @@ class WebInterface(SmartPluginWebIf):
 
         # return it as json the web page
         try:
-            return json.dumps(data, default=str)
+            # opened directly, the response is shown as HTML: keep texts from MQTT from forming tags
+            return json.dumps(data, default=str).replace('<', '\\u003c')
         except Exception as e:
             self.logger.error('get_data_html exception: {}'.format(e))
             return {}
@@ -138,7 +144,23 @@ class WebInterface(SmartPluginWebIf):
     @cherrypy.expose
     def submit(self, cmd=None, params=None):
 
-        self.logger.debug(f'submit:  {cmd=}, {params=}')
+        result = self._run_command(cmd, params)
+
+        if result is not None:
+            # JSON zurücksenden
+            cherrypy.response.headers['Content-Type'] = 'application/json'
+            self.logger.debug(f'Result for web interface: {result}')
+            return json.dumps(result).encode('utf-8')
+
+    def _run_command(self, cmd: str | None, params: str | None) -> bool | None:
+        """
+        Execute the command of a button.
+
+        :param cmd: command of the button
+        :param params: device the command applies to
+        :return: result of the command, None for an unknown command
+        """
+        self.logger.debug(f'run command: {cmd=}, {params=}')
         result = None
 
         if cmd == 'zbstatus':
@@ -147,16 +169,11 @@ class WebInterface(SmartPluginWebIf):
         elif cmd == 'tasmota_status':
             result = self.plugin._interview_device(params)
 
-        elif cmd == 'zb_ping':
+        elif cmd == 'zb_status':
             result = self.plugin._poll_zigbee_device(params)
 
-        self.logger.debug(f'submit:  {cmd=}, {params=} --> {result=}')
-
-        if result is not None:
-            # JSON zurücksenden
-            cherrypy.response.headers['Content-Type'] = 'application/json'
-            self.logger.debug(f'Result for web interface: {result}')
-            return json.dumps(result).encode('utf-8')
+        self.logger.debug(f'run command: {cmd=}, {params=} --> {result=}')
+        return result
 
     def _get_relay_value(self, item):
         """
@@ -172,7 +189,7 @@ class WebInterface(SmartPluginWebIf):
         if relay in ['1', '2', '3', '4', '5', '6', '7', '8']:
             return relay
 
-        if self.plugin.get_iattr_value(item.conf, 'tasmota_attr') == 'relay':
+        if str(self.plugin.get_iattr_value(item.conf, 'tasmota_attr')).lower() == 'relay':
             return '1'
 
         return '-'
