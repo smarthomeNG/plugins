@@ -222,6 +222,11 @@ class Gruenbeck(SmartPlugin):
             self._publish(device, REALTIME_VALUES)
 
     async def _refresh_parameters(self, client: PyGruenbeckCloud) -> None:
+        device = client.device
+        if device is None or not any(
+            self.get_items_for_mapping(name) and getattr(device, name) is None for name in PARAMETER_VALUES
+        ):
+            return
         try:
             device = await asyncio.wait_for(client.get_device_infos_parameters(), timeout=self._timeout)
         except CLIENT_ERRORS as error:

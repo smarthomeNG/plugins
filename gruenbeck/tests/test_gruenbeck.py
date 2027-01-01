@@ -150,8 +150,8 @@ class TestMonitoring(unittest.TestCase):
                 PyGruenbeckCloud,
                 '_http_request',
                 new_callable=AsyncMock,
-                side_effect=[[entry], {'id': 'device-1'}, {}, {'msaltrange': 12, 'mcountwater1': 125}],
-            ),
+                side_effect=[[entry], {'id': 'device-1'}, {'msaltrange': 12, 'mcountwater1': 125}],
+            ) as request,
             patch.object(PyGruenbeckCloud, 'connect', connect),
             patch.object(self.plugin, '_stream', side_effect=stream),
         ):
@@ -160,6 +160,7 @@ class TestMonitoring(unittest.TestCase):
         self.assertEqual(self.water(), 125)
         self.assertEqual(self.salt(), 12)
         self.assertIs(self.error(), False)
+        self.assertEqual(request.await_count, 3)
 
     def test_se_device_parameters_supply_missing_device_values(self):
         raw = MockItem('raw', {'gruenbeck_value': 'raw_water'})
