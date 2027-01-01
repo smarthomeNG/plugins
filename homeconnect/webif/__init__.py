@@ -62,30 +62,40 @@ class WebInterface(SmartPluginWebIf):
 
     def _get_program_data(self, appliance: HomeConnectAppliance, category: str) -> list[str] | dict | None:
         try:
-            if category == 'all':
-                response = appliance.get('/programs')
-                programs = response.get('programs') if isinstance(response, dict) else None
-                if not isinstance(programs, list) or not all(
-                    isinstance(program, dict) and isinstance(program.get('key'), str) for program in programs
-                ):
-                    raise ValueError('Invalid all-programs response')
-                return [program['key'] for program in programs]
-            if category == 'available':
-                return appliance.get_programs_available()
-            if category == 'selected':
-                return appliance.get_programs_selected()
-            if category == 'active':
-                return appliance.get_programs_active()
-            raise ValueError(f'Unknown program category: {category}')
+            return self._request_program_data(appliance, category)
         except (HomeConnectError, RequestException, ValueError, KeyError) as error:
-            details = error.args[0] if isinstance(error, HomeConnectError) and error.args else None
-            expected_absence = {'active': 'SDK.Error.NoProgramActive', 'selected': 'SDK.Error.NoProgramSelected'}.get(
-                category
-            )
-            if expected_absence is not None and isinstance(details, dict) and details.get('key') == expected_absence:
+            if self._is_missing_program(category, error):
                 return {}
             self.logger.warning('Could not retrieve %s programs for appliance %s: %s', category, appliance.haId, error)
             return None
+
+    def _request_program_data(self, appliance: HomeConnectAppliance, category: str) -> list[str] | dict:
+        if category == 'all':
+            return self._request_all_programs(appliance)
+        if category == 'available':
+            return appliance.get_programs_available()
+        if category == 'selected':
+            return appliance.get_programs_selected()
+        if category == 'active':
+            return appliance.get_programs_active()
+        raise ValueError(f'Unknown program category: {category}')
+
+    @staticmethod
+    def _request_all_programs(appliance: HomeConnectAppliance) -> list[str]:
+        response = appliance.get('/programs')
+        programs = response.get('programs') if isinstance(response, dict) else None
+        if not isinstance(programs, list) or not all(
+            isinstance(program, dict) and isinstance(program.get('key'), str) for program in programs
+        ):
+            raise ValueError('Invalid all-programs response')
+        return [program['key'] for program in programs]
+
+    @staticmethod
+    def _is_missing_program(category: str, error: Exception) -> bool:
+        """Check whether the error only says that no program is active or selected."""
+        expected = {'active': 'SDK.Error.NoProgramActive', 'selected': 'SDK.Error.NoProgramSelected'}.get(category)
+        details = error.args[0] if isinstance(error, HomeConnectError) and error.args else None
+        return expected is not None and isinstance(details, dict) and details.get('key') == expected
 
     @cherrypy.expose
     def index(self, reload=None, state=None, code=None, grant_type=None, error_description=None):
