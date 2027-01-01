@@ -28,7 +28,7 @@ import importlib.util
 import re
 import socket
 import threading
-from collections.abc import Callable, Coroutine
+from collections.abc import Coroutine
 from contextlib import aclosing
 from datetime import datetime
 from typing import Any, TypeVar
@@ -67,7 +67,7 @@ class Snmp(SmartPlugin):
     says. All OIDs of the device are queried with as few requests as possible.
     """
 
-    PLUGIN_VERSION = '2.0.0'
+    PLUGIN_VERSION = '3.0.0'
     ALLOW_MULTIINSTANCE = True
 
     _START_TIMEOUT = 10
@@ -84,7 +84,6 @@ class Snmp(SmartPlugin):
         self._retries: int = self.get_parameter_value('snmp_retries')
         self._max_oids: int = self.get_parameter_value('snmp_max_oids')
         self._version = str(self.get_parameter_value('snmp_version'))
-        self._pause_item_path = self.get_parameter_value('pause_item')
 
         self._client: Client | None = None
         self._loop_ready = threading.Event()
@@ -172,16 +171,12 @@ class Snmp(SmartPlugin):
         self._client = None
         self.alive = False
 
-    def parse_item(self, item: Item) -> Callable[..., None] | None:
+    def parse_item(self, item: Item) -> None:
         """
         Register an item having ``snmp_oid`` or ``snmp_status``.
 
         :param item: item to check
-        :return: :meth:`update_item` for the pause item, else None
         """
-        if item.property.path == self._pause_item_path:
-            return super().parse_item(item)
-
         if self.get_iattr_value(item.conf, 'snmp_status') == REACHABLE:
             self.add_item(item, config_data_dict={'status': REACHABLE}, mapping=REACHABLE)
             if self._reachable is not None:
@@ -212,13 +207,6 @@ class Snmp(SmartPlugin):
 
         self.add_item(item, config_data_dict={'oid': oid, 'prop': prop, 'code': code, 'error': ''}, mapping=oid)
         return None
-
-    def update_item(
-        self, item: Item, caller: str | None = None, source: str | None = None, dest: str | None = None
-    ) -> None:
-        """Handle changes of the pause item; the items of the plugin are read only."""
-        if self._handle_pause_item(item, caller) or not self.alive:
-            return
 
     def poll_device(self) -> None:
         """Query all OIDs of the items; called by the scheduler."""
