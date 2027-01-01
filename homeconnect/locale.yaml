@@ -10,6 +10,7 @@ plugin_translations:
     'Pfad':             {'de': '=', 'en': 'Path', 'fr': 'Chemin'}
     'Typ':              {'de': '=', 'en': 'Type', 'fr': 'Type'}
     'Wert':             {'de': '=', 'en': 'Value', 'fr': 'Valeur'}
+    'Einstellung':      {'de': '=', 'en': 'Setting', 'fr': 'Paramètre'}
     'Letztes Update':   {'de': '=', 'en': 'Last Update', 'fr': 'Dernière mise à jour'}
     'Letzter Change':   {'de': '=', 'en': 'Last Change', 'fr': 'Dernière modification'}
     'Token abgelaufen!':  {'de': '=', 'en': 'Token expired!', 'fr': 'Jeton expiré !'}
