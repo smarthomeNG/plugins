@@ -172,11 +172,9 @@ class WebServiceInterface:
 
         :param service: name of the service, 'rest' or 'ws'
         :param item: item to build the url for
-        :return: url on the port of the webservices
+        :return: url with the address under which the client has sent the current request
         """
-        ip = self.plugin.mod_http.get_local_ip_address()
-        port = self.plugin.mod_http.get_local_servicesport()
-        return f'http://{ip}:{port}/{service}/items/{item._path}'
+        return f'{cherrypy.request.base}/{service}/items/{item._path}'
 
     def write_item(self, item, value):
         """

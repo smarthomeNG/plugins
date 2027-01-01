@@ -56,7 +56,7 @@ def service(monkeypatch):
     plugin._readonly = False
     plugin._set_shortname('webservices')
     plugin.mod_http = SimpleNamespace(
-        get_local_ip_address=lambda: '127.0.0.1', get_local_port=lambda: 8383, get_local_servicesport=lambda: 8384
+        get_local_ip_address=lambda: '0.0.0.0', get_local_port=lambda: 8383, get_local_servicesport=lambda: 8384
     )
     interface = SimpleWebServiceInterface('', plugin)
     return sh, plugin, interface, cherrypy.Application(interface, script_name='')
@@ -77,6 +77,7 @@ def request(app, path='/items', method='GET', json_body=None, expected_status='2
         QUERY_STRING=urlencode(params),
         REQUEST_METHOD=method,
         REMOTE_ADDR=client,
+        HTTP_HOST='192.0.2.1:8384',
         CONTENT_LENGTH=str(len(body)),
         **{'wsgi.input': io.BytesIO(body)},
     )
@@ -165,7 +166,7 @@ def test_items_list_filtering_and_modes_through_cherrypy(service):
     data = request(app)
     assert list(data) == ['Alpha', 'zeta']
     assert data['Alpha']['value'] == 21
-    assert data['Alpha']['url'] == 'http://127.0.0.1:8384/ws/items/Alpha'
+    assert data['Alpha']['url'] == 'http://192.0.2.1:8384/ws/items/Alpha'
     assert data['zeta'] == {'path': 'zeta', 'value': 'hello'}
     assert request(app, mode='val') == {
         'Alpha': {'path': 'Alpha', 'value': 21},
@@ -233,7 +234,7 @@ def test_itemset_uses_scalar_and_list_membership_through_cherrypy(service):
     data = request(app, '/itemset/sensors')
     assert data['temperature'] == 21
     assert data['humidity']['value'] == 40
-    assert data['humidity']['url'] == 'http://127.0.0.1:8384/ws/items/humidity'
+    assert data['humidity']['url'] == 'http://192.0.2.1:8384/ws/items/humidity'
     assert 'light' not in data
     assert request(app, '/itemset/sensors', mode='val') == {'humidity': 40, 'temperature': 21}
     assert request(app, '/itemset/missing', mode='val') == {}
@@ -266,10 +267,10 @@ def any_app(service, request):
     return request.param, cherrypy.Application(classes[request.param]('', service[1]), script_name='')
 
 
-def test_urls_use_the_port_of_the_webservices(service, any_app):
+def test_urls_use_the_address_of_the_request(service, any_app):
     name, app = any_app
     add_item(service[0], 'room.light', 'bool', True, webservices_set='lights')
-    url = f'http://127.0.0.1:8384/{name}/items/room.light'
+    url = f'http://192.0.2.1:8384/{name}/items/room.light'
 
     assert request(app, '/items')['room.light']['url'] == url
     if name == 'rest':
