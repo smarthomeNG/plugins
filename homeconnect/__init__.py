@@ -97,130 +97,140 @@ class SHNGHomeConnect(SmartPlugin):
         if not self.alive or not self._token or not self._poll_lock.acquire(blocking=False):
             return
         try:
-            generation = self._run_generation
-            if not self.get_hc().ensure_token():
-                return
-            items = []
-            for item in self.get_item_list():
-                try:
-                    items.append((item, self.get_item_config(item)))
-                except KeyError:
-                    continue
-            if not items:
-                return
-            try:
-                appliances = self.get_hc().get_appliances()
-            except (HomeConnectError, RequestException, ValueError, KeyError) as error:
-                self.logger.warning('Could not retrieve Home Connect appliances: %s', error)
-                return
-            if not self.alive or generation != self._run_generation:
-                return
-            missing_ids = {config['ha_id'] for _, config in items} - {appliance.haId for appliance in appliances}
-            for ha_id in missing_ids:
-                self.logger.warning('No Home Connect appliance matches configured ha_id %s', ha_id)
-            for appliance in appliances:
-                if not self.alive or generation != self._run_generation:
-                    return
-                appliance_items = [(item, config) for item, config in items if config['ha_id'] == appliance.haId]
-                if not appliance_items:
-                    continue
-                values = {'status': appliance.connected}
-                if appliance.connected:
-                    types = {config['data_type'] for _, config in appliance_items}
-                    self._read_appliance_values(appliance, types, values, generation)
-                for item, config in appliance_items:
-                    if not self.alive or generation != self._run_generation:
-                        return
-                    data_type = config['data_type']
-                    if data_type in values and item in self.get_item_list():
-                        item(values[data_type], self.get_fullname())
+            self._poll(self._run_generation)
         finally:
             self._poll_lock.release()
 
+    def _is_current(self, generation: int) -> bool:
+        return self.alive and generation == self._run_generation
+
+    def _poll(self, generation: int) -> None:
+        if not self.get_hc().ensure_token():
+            return
+        items = self._get_configured_items()
+        if not items:
+            return
+        try:
+            appliances = self.get_hc().get_appliances()
+        except (HomeConnectError, RequestException, ValueError, KeyError) as error:
+            self.logger.warning('Could not retrieve Home Connect appliances: %s', error)
+            return
+        if not self._is_current(generation):
+            return
+        missing_ids = {config['ha_id'] for _, config in items} - {appliance.haId for appliance in appliances}
+        for ha_id in missing_ids:
+            self.logger.warning('No Home Connect appliance matches configured ha_id %s', ha_id)
+        for appliance in appliances:
+            if not self._is_current(generation):
+                return
+            self._update_appliance(appliance, items, generation)
+
+    def _get_configured_items(self) -> list:
+        items = []
+        for item in self.get_item_list():
+            try:
+                items.append((item, self.get_item_config(item)))
+            except KeyError:
+                continue
+        return items
+
+    def _update_appliance(self, appliance, items: list, generation: int) -> None:
+        appliance_items = [(item, config) for item, config in items if config['ha_id'] == appliance.haId]
+        if not appliance_items:
+            return
+        values = {'status': appliance.connected}
+        if appliance.connected:
+            types = {config['data_type'] for _, config in appliance_items}
+            self._read_appliance_values(appliance, types, values, generation)
+        for item, config in appliance_items:
+            if not self._is_current(generation):
+                return
+            data_type = config['data_type']
+            if data_type in values and item in self.get_item_list():
+                item(values[data_type], self.get_fullname())
+
     def _read_appliance_values(self, appliance, types: set[str], values: dict, generation: int) -> None:
-        status_types = {'statuses', 'operation_state', 'door_state'}
-        if types & status_types:
-            try:
-                statuses = appliance.get_status()
-            except (HomeConnectError, RequestException, ValueError, KeyError) as error:
-                self.logger.warning('Could not retrieve appliance status: %s', error)
-            else:
-                if not self.alive or generation != self._run_generation:
-                    return
-                if statuses:
-                    values['statuses'] = {
-                        key: entry['value']
-                        for key, entry in statuses.items()
-                        if isinstance(entry, dict) and 'value' in entry
-                    }
-                    for data_type, key in (
-                        ('operation_state', 'BSH.Common.Status.OperationState'),
-                        ('door_state', 'BSH.Common.Status.DoorState'),
-                    ):
-                        if key in values['statuses']:
-                            values[data_type] = values['statuses'][key]
-
-        if self.alive and generation == self._run_generation and 'available_programs' in types:
-            try:
-                response = appliance.get('/programs/available')
-                programs = response.get('programs')
-                if not isinstance(programs, list) or not all(
-                    isinstance(program, dict) and isinstance(program.get('key'), str) for program in programs
-                ):
-                    raise ValueError('Invalid available programs response')
-            except (HomeConnectError, RequestException, ValueError, KeyError) as error:
-                self.logger.warning('Could not retrieve available programs: %s', error)
-            else:
-                if self.alive and generation == self._run_generation:
-                    values['available_programs'] = [program['key'] for program in programs]
-
-        for prefix, getter in (
-            ('active', appliance.get_programs_active),
-            ('selected', appliance.get_programs_selected),
+        if types & {'statuses', 'operation_state', 'door_state'}:
+            self._read_status(appliance, values, generation)
+        if 'available_programs' in types and self._is_current(generation):
+            self._read_available_programs(appliance, values, generation)
+        for prefix, getter, extra_types in (
+            ('active', appliance.get_programs_active, {'remaining_program_time', 'program_progress'}),
+            ('selected', appliance.get_programs_selected, set()),
         ):
-            program_types = {f'{prefix}_program', f'{prefix}_options'}
-            if prefix == 'active':
-                program_types.update({'remaining_program_time', 'program_progress'})
-            if not self.alive or generation != self._run_generation:
+            if not self._is_current(generation):
                 return
-            if not types & program_types:
-                continue
-            try:
-                program = getter()
-            except HomeConnectError as error:
-                details = error.args[0] if error.args else None
-                if (
-                    prefix == 'active'
-                    and isinstance(details, dict)
-                    and details.get('key') == 'SDK.Error.NoProgramActive'
-                ):
-                    values['active_program'] = ''
-                else:
-                    self.logger.warning('Could not retrieve %s program: %s', prefix, error)
-                continue
-            except (RequestException, ValueError, KeyError) as error:
+            if types & ({f'{prefix}_program', f'{prefix}_options'} | extra_types):
+                self._read_program(prefix, getter, values, generation)
+
+    def _read_status(self, appliance, values: dict, generation: int) -> None:
+        try:
+            statuses = appliance.get_status()
+        except (HomeConnectError, RequestException, ValueError, KeyError) as error:
+            self.logger.warning('Could not retrieve appliance status: %s', error)
+            return
+        if not self._is_current(generation) or not statuses:
+            return
+        values['statuses'] = {
+            key: entry['value'] for key, entry in statuses.items() if isinstance(entry, dict) and 'value' in entry
+        }
+        for data_type, key in (
+            ('operation_state', 'BSH.Common.Status.OperationState'),
+            ('door_state', 'BSH.Common.Status.DoorState'),
+        ):
+            if key in values['statuses']:
+                values[data_type] = values['statuses'][key]
+
+    def _read_available_programs(self, appliance, values: dict, generation: int) -> None:
+        try:
+            programs = appliance.get('/programs/available').get('programs')
+            if not isinstance(programs, list) or not all(
+                isinstance(program, dict) and isinstance(program.get('key'), str) for program in programs
+            ):
+                raise ValueError('Invalid available programs response')
+        except (HomeConnectError, RequestException, ValueError, KeyError) as error:
+            self.logger.warning('Could not retrieve available programs: %s', error)
+            return
+        if self._is_current(generation):
+            values['available_programs'] = [program['key'] for program in programs]
+
+    def _read_program(self, prefix: str, getter, values: dict, generation: int) -> None:
+        try:
+            program = getter()
+        except HomeConnectError as error:
+            details = error.args[0] if error.args else None
+            if prefix == 'active' and isinstance(details, dict) and details.get('key') == 'SDK.Error.NoProgramActive':
+                values['active_program'] = ''
+            else:
                 self.logger.warning('Could not retrieve %s program: %s', prefix, error)
-                continue
-            if not self.alive or generation != self._run_generation:
-                return
-            if not isinstance(program, dict) or not isinstance(program.get('key'), str):
-                self.logger.warning('Invalid %s program response', prefix)
-                continue
-            values[f'{prefix}_program'] = program['key']
-            if isinstance(program.get('options'), list):
-                options = {
-                    option['key']: option['value']
-                    for option in program['options']
-                    if isinstance(option, dict) and 'key' in option and 'value' in option
-                }
-                values[f'{prefix}_options'] = options
-                if prefix == 'active':
-                    for data_type, key in (
-                        ('remaining_program_time', 'BSH.Common.Option.RemainingProgramTime'),
-                        ('program_progress', 'BSH.Common.Option.ProgramProgress'),
-                    ):
-                        if key in options:
-                            values[data_type] = options[key]
+            return
+        except (RequestException, ValueError, KeyError) as error:
+            self.logger.warning('Could not retrieve %s program: %s', prefix, error)
+            return
+        if not self._is_current(generation):
+            return
+        if not isinstance(program, dict) or not isinstance(program.get('key'), str):
+            self.logger.warning('Invalid %s program response', prefix)
+            return
+        values[f'{prefix}_program'] = program['key']
+        if isinstance(program.get('options'), list):
+            self._store_program_options(prefix, program['options'], values)
+
+    def _store_program_options(self, prefix: str, program_options: list, values: dict) -> None:
+        options = {
+            option['key']: option['value']
+            for option in program_options
+            if isinstance(option, dict) and 'key' in option and 'value' in option
+        }
+        values[f'{prefix}_options'] = options
+        if prefix != 'active':
+            return
+        for data_type, key in (
+            ('remaining_program_time', 'BSH.Common.Option.RemainingProgramTime'),
+            ('program_progress', 'BSH.Common.Option.ProgramProgress'),
+        ):
+            if key in options:
+                values[data_type] = options[key]
 
     def _update_listener(self):
         pass
