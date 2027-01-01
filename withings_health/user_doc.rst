@@ -145,6 +145,9 @@ Das Webinterface sollte zur erstmaligen Herstellung der Verbindung (Authentifizi
 
 Außerdem werden die Informationen zu den passenden Items angezeigt.
 
+Client ID, Consumer Secret, Access Token und Refresh Token sind verdeckt.
+Sie lassen sich über die Schaltflächen daneben anzeigen und kopieren.
+
 .. image:: assets/withings_webif.png
    :height: 1656px
    :width: 3328px
