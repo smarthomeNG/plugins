@@ -81,7 +81,7 @@ class DeviceSelectionError(Exception):
 class Gruenbeck(SmartPlugin):
     """Connect a Grünbeck cloud device to read-only items."""
 
-    PLUGIN_VERSION = '1.0.0'
+    PLUGIN_VERSION = '1.0.1'
     ALLOW_MULTIINSTANCE = True
 
     def __init__(self, sh=None, **kwargs):

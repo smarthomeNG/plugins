@@ -6,7 +6,8 @@ plugin:
         fr: "Lit les valeurs d'un adoucisseur d'eau Grünbeck via le cloud"
     maintainer: psilo909
     state: develop
-    version: 1.0.0
+    support: 'https://knx-user-forum.de/forum/supportforen/smarthome-py/2119366-gr%C3%BCnbeck-plugin-f%C3%BCr-cloud-only-ger%C3%A4te'
+    version: 1.0.1
     py_minversion: '3.12'
     sh_minversion: '1.11.0'
     multi_instance: true
