@@ -1,4 +1,5 @@
 import io
+import json
 import logging
 import tempfile
 import threading
@@ -6,6 +7,7 @@ import unittest
 import zipfile
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
+from html import unescape
 from html.parser import HTMLParser
 from importlib import import_module
 from pathlib import Path
@@ -1098,6 +1100,42 @@ class TestWebInterface(unittest.TestCase):
             page = self.webif.index()
         start = page.index('(present_weather)</small>')
         self.assertIn('Freezing fog', page[start : page.index('</dialog>', start)])
+
+    def test_category_detail_items_show_formatted_json(self):
+        self.get.return_value.content = archive(alert())
+        values = [
+            {
+                'description': '<script>danger</script>',
+                'onset': '2027-01-10T16:00:00Z',
+                'parameters': [{'name': 'nested', 'value': 'shown'}],
+            }
+        ]
+        active = self.rig.sh.items.create_item(
+            'weather.webif.active_details',
+            {'type': 'list', 'dwd_warning': 'sturm.details'},
+            persist=False,
+            create_missing_parents=True,
+        )
+        active(values, 'test')
+        self.rig.sh.items.create_item(
+            'weather.webif.upcoming_details', {'type': 'list', 'dwd_warning': 'sturm.upcoming_details'}, persist=False
+        )
+        with mock.patch.object(self.rig.plugin.shtime, 'tzinfo', return_value=tz.gettz('Europe/Berlin')):
+            page = self.webif.index()
+
+        for item, expected in (('active_details', values), ('upcoming_details', [])):
+            with self.subTest(item=item):
+                start = page.index(f'weather.webif.{item}')
+                row = page[start : page.index('</tr>', start)]
+                self.assertIn('<details class="dwd-json-tree" data-timestamps=', row)
+                raw = row.split('<pre style=', 1)[1].split('>', 1)[1].split('</pre>', 1)[0]
+                self.assertEqual(json.loads(unescape(raw)), expected)
+                self.assertNotIn('<script>danger</script>', row)
+                if expected:
+                    timestamps = row.split('data-timestamps="', 1)[1].split('"', 1)[0]
+                    self.assertEqual(
+                        json.loads(unescape(timestamps))['2027-01-10T16:00:00Z'], '10.01.2027 17:00 CET (UTC+01:00)'
+                    )
 
     def test_registered_items_are_shown_but_unrelated_items_are_not(self):
         self.get.return_value.content = archive(alert())

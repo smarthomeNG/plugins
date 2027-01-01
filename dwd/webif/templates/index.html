@@ -257,7 +257,7 @@
         <tr>
             <td>{{ item.id() }}</td><td>{{ item.type() }}</td>
             <td>{% if 'observation' in config %}{{ config.observation }}.{{ config.field }}{% elif 'forecast' in config %}{{ config.forecast ~ '.' if config.forecast else '' }}{{ config.field }}{% else %}{{ config.get('data') or (config.get('category', '') ~ '.' ~ ('upcoming_' if config.get('upcoming') else '') ~ config.get('field', '')) }}{% endif %}</td>
-            <td>{% if config.get('data') in ('warning_details', 'forecast', 'observations') %}
+            <td>{% if config.get('data') in ('warning_details', 'forecast', 'observations') or ('category' in config and config.get('field') == 'details') %}
                 <details class="dwd-json-tree" data-timestamps="{{ value|dwd_json_timestamps|tojson|forceescape }}"><summary>{{ value|length }} {{ _('Einträge') }}</summary><pre style="max-height: 30rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere">{{ value|tojson(indent=2) }}</pre></details>
                 {% elif ('forecast' in config and config.field == 'valid_at') or ('observation' in config and config.field == 'observed_at') %}{{ value|dwd_timestamp }}
                 {% elif value is mapping or (value is sequence and value is not string) %}{{ value|length }} {{ _('Einträge') }}{% elif config.get('field') == 'value' and (config.get('forecast') == 'ww' or config|dwd_item_unit == 'CODE_TABLE') %}{{ value|dwd_display_code }}{% else %}{{ value }}{% endif %}</td>

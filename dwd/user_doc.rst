@@ -514,8 +514,8 @@ Dict-, Zeitstempel- oder Verfügbarkeits-Item bewirkt keine Markierung.
 ``Beobachtungen`` zeigt die letzten verfügbaren Messwerte mit ihrem jeweiligen
 Zeitpunkt; ``Items`` gruppiert die dieser Plugin-Instanz zugeordneten Items
 nach Warnungen, Beobachtungen, Vorhersage und Bildlinks sowie in aufklappbaren
-Wetterkategorien und zeigt den Inhalt von
-``details``, ``forecast`` und ``observations`` an. Verschachtelte Objekte
+Wetterkategorien und zeigt den Inhalt der allgemeinen und kategorisierten
+Warnungslisten ``details`` sowie von ``forecast`` und ``observations`` an. Verschachtelte Objekte
 und Listen lassen sich einzeln aufklappen; zusätzlich stehen die Rohdaten
 als JSON bereit. Bildlinks werden als Itemwerte angezeigt; das Webinterface
 lädt keine Wetterbilder. Die verlinkten Bilder können unabhängig von der
