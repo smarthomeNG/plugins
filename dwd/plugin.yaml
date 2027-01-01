@@ -12,7 +12,7 @@ plugin:
     documentation: ''
     support: 'https://knx-user-forum.de/forum/supportforen/smarthome-py/2119296-support-thread-f%C3%BCr-das-dwd-plugin'
     keywords: weather, warnings, forecast, observations, dwd
-    version: 1.1.0                 # Plugin version
+    version: 1.2.0                 # Plugin version
     sh_minversion: '2.0.0'         # minimum shNG version to use this plugin
 #    sh_maxversion:                # maximum shNG version to use this plugin (leave empty if latest)
     multi_instance: True           # plugin supports multi instance
@@ -80,9 +80,9 @@ item_attributes:
     dwd_warning:
         type: str
         description:
-            de: 'Warnungstyp und Feld: level, text oder time_range; für bevorstehende Warnungen mit Präfix upcoming_, z. B. sturm.upcoming_time_range.'
-            en: 'Warning category and field: level, text or time_range; prefix upcoming_ for future warnings, e.g. sturm.upcoming_time_range.'
-            fr: "Catégorie d'alerte et champ : level, text ou time_range ; préfixe upcoming_ pour les alertes à venir, par exemple sturm.upcoming_time_range."
+            de: 'Warnungstyp und Feld: level, text, time_range oder details; für bevorstehende Warnungen mit Präfix upcoming_, z. B. sturm.upcoming_details.'
+            en: 'Warning category and field: level, text, time_range or details; prefix upcoming_ for future warnings, e.g. sturm.upcoming_details.'
+            fr: "Catégorie d'alerte et champ : level, text, time_range ou details ; préfixe upcoming_ pour les alertes à venir, par exemple sturm.upcoming_details."
 
     dwd_data:
         type: str
@@ -123,6 +123,9 @@ item_structs:
                 time_range:
                     type: str
                     dwd_warning@instance: gewitter.upcoming_time_range
+                details:
+                    type: list
+                    dwd_warning@instance: gewitter.upcoming_details
             glatteisregen:
                 type: num
                 dwd_warning@instance: glatteisregen.upcoming_level
@@ -132,6 +135,9 @@ item_structs:
                 time_range:
                     type: str
                     dwd_warning@instance: glatteisregen.upcoming_time_range
+                details:
+                    type: list
+                    dwd_warning@instance: glatteisregen.upcoming_details
             regen:
                 type: num
                 dwd_warning@instance: regen.upcoming_level
@@ -141,6 +147,9 @@ item_structs:
                 time_range:
                     type: str
                     dwd_warning@instance: regen.upcoming_time_range
+                details:
+                    type: list
+                    dwd_warning@instance: regen.upcoming_details
             schnee:
                 type: num
                 dwd_warning@instance: schnee.upcoming_level
@@ -150,6 +159,9 @@ item_structs:
                 time_range:
                     type: str
                     dwd_warning@instance: schnee.upcoming_time_range
+                details:
+                    type: list
+                    dwd_warning@instance: schnee.upcoming_details
             sturm:
                 type: num
                 dwd_warning@instance: sturm.upcoming_level
@@ -159,6 +171,9 @@ item_structs:
                 time_range:
                     type: str
                     dwd_warning@instance: sturm.upcoming_time_range
+                details:
+                    type: list
+                    dwd_warning@instance: sturm.upcoming_details
             temperatur:
                 type: num
                 dwd_warning@instance: temperatur.upcoming_level
@@ -168,6 +183,9 @@ item_structs:
                 time_range:
                     type: str
                     dwd_warning@instance: temperatur.upcoming_time_range
+                details:
+                    type: list
+                    dwd_warning@instance: temperatur.upcoming_details
             strassenglaette:
                 type: num
                 dwd_warning@instance: strassenglaette.upcoming_level
@@ -177,6 +195,9 @@ item_structs:
                 time_range:
                     type: str
                     dwd_warning@instance: strassenglaette.upcoming_time_range
+                details:
+                    type: list
+                    dwd_warning@instance: strassenglaette.upcoming_details
         gewitter:
             type: num
             dwd_warning@instance: gewitter.level
@@ -186,6 +207,9 @@ item_structs:
             time_range:
                 type: str
                 dwd_warning@instance: gewitter.time_range
+            details:
+                type: list
+                dwd_warning@instance: gewitter.details
         glatteisregen:
             type: num
             dwd_warning@instance: glatteisregen.level
@@ -195,6 +219,9 @@ item_structs:
             time_range:
                 type: str
                 dwd_warning@instance: glatteisregen.time_range
+            details:
+                type: list
+                dwd_warning@instance: glatteisregen.details
         regen:
             type: num
             dwd_warning@instance: regen.level
@@ -204,6 +231,9 @@ item_structs:
             time_range:
                 type: str
                 dwd_warning@instance: regen.time_range
+            details:
+                type: list
+                dwd_warning@instance: regen.details
         schnee:
             type: num
             dwd_warning@instance: schnee.level
@@ -213,6 +243,9 @@ item_structs:
             time_range:
                 type: str
                 dwd_warning@instance: schnee.time_range
+            details:
+                type: list
+                dwd_warning@instance: schnee.details
         sturm:
             type: num
             dwd_warning@instance: sturm.level
@@ -222,6 +255,9 @@ item_structs:
             time_range:
                 type: str
                 dwd_warning@instance: sturm.time_range
+            details:
+                type: list
+                dwd_warning@instance: sturm.details
         temperatur:
             type: num
             dwd_warning@instance: temperatur.level
@@ -231,6 +267,9 @@ item_structs:
             time_range:
                 type: str
                 dwd_warning@instance: temperatur.time_range
+            details:
+                type: list
+                dwd_warning@instance: temperatur.details
         strassenglaette:
             type: num
             dwd_warning@instance: strassenglaette.level
@@ -240,6 +279,9 @@ item_structs:
             time_range:
                 type: str
                 dwd_warning@instance: strassenglaette.time_range
+            details:
+                type: list
+                dwd_warning@instance: strassenglaette.details
 
     forecast:
         type: dict

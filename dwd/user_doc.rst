@@ -47,7 +47,7 @@ Items
 
 Die Struct ``warnings`` legt pro Warnungstyp numerische Items und
 untergeordnete Textitems ``str`` und ``time_range`` für aktive und bevorstehende Warnungen
-sowie das Listen-Item ``details`` an.
+sowie Listen-Items ``details`` an.
 Vorhersagen und Beobachtungen werden jeweils als Dict gespeichert; die
 Structs legen zusätzlich einzelne Vorhersage- und Messwert-Items an:
 
@@ -92,7 +92,15 @@ Beispielsweise enthalten ``weather.warnings.sturm`` und
 Beschreibung. Unter ``weather.warnings.upcoming.sturm`` und
 ``weather.warnings.upcoming.sturm.str`` stehen getrennt die höchste
 bevorstehende Sturmwarnstufe und deren Beschreibung. Dieselbe Struktur gilt
-für die anderen Kategorien. ``weather.warnings.sturm.time_range`` und
+für die anderen Kategorien. ``weather.warnings.sturm.details`` enthält alle
+aktiven Sturmwarnungen für den Standort, ``weather.warnings.upcoming.sturm.details``
+alle bevorstehenden. Diese Listen enthalten dieselben Datensätze wie das
+übergeordnete ``weather.warnings.details``, gefiltert nach Kategorie und Status.
+Ohne passende Warnung ist die jeweilige Liste leer; bei einem Abruffehler bleibt
+der bisherige Wert erhalten. Einzelne Listen-Items lassen sich mit
+``dwd_warning@dwd: sturm.details`` oder ``sturm.upcoming_details`` zuordnen.
+
+``weather.warnings.sturm.time_range`` und
 ``weather.warnings.upcoming.sturm.time_range`` enthalten jeweils den Zeitraum
 derselben Warnung wie Warnstufe und Beschreibung. Bei mehreren gleich starken
 Warnungen wird die zuerst gelesene Meldung verwendet, nicht der gemeinsame

@@ -274,11 +274,15 @@ def _warning_period(info: ElementTree.Element) -> tuple[datetime, datetime | Non
     return starts_at, ends_at
 
 
+def _detail_matches_category(detail: dict, category: str) -> bool:
+    return any(code['name'] == 'GROUP' and _GROUPS.get(code['value']) == category for code in detail['event_codes'])
+
+
 class DWD(SmartPlugin):
     """Provide DWD warnings for this instance's configured location."""
 
     ALLOW_MULTIINSTANCE = True
-    PLUGIN_VERSION = '1.1.0'
+    PLUGIN_VERSION = '1.2.0'
     _warning_groups = _GROUPS
     _observation_fields = _OBSERVATION_FIELDS
     _url = (
@@ -411,9 +415,11 @@ class DWD(SmartPlugin):
             'level',
             'text',
             'time_range',
+            'details',
             'upcoming_level',
             'upcoming_text',
             'upcoming_time_range',
+            'upcoming_details',
         ):
             self.logger.warning('Invalid dwd_warning attribute on %s: %r', item.property.path, value)
             return
@@ -454,6 +460,17 @@ class DWD(SmartPlugin):
         if config.get('data') == 'warning_details':
             item(details, self.get_fullname())
             return
+        if config['field'] == 'details':
+            status = 'upcoming' if config['upcoming'] else 'active'
+            item(
+                [
+                    detail
+                    for detail in details
+                    if detail['status'] == status and _detail_matches_category(detail, config['category'])
+                ],
+                self.get_fullname(),
+            )
+            return
         warning = (upcoming if config['upcoming'] else warnings).get(config['category'])
         if warning:
             value = (
@@ -474,10 +491,7 @@ class DWD(SmartPlugin):
                 if detail['status'] == status
                 and _LEVELS.get(detail['severity']) == warning['level']
                 and detail['description'] == warning['text']
-                and any(
-                    code['name'] == 'GROUP' and _GROUPS.get(code['value']) == config['category']
-                    for code in detail['event_codes']
-                )
+                and _detail_matches_category(detail, config['category'])
             ),
             None,
         )

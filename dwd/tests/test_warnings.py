@@ -393,6 +393,78 @@ class TestInstanceItems(unittest.TestCase):
         self.assertEqual(details[-1]['status'], 'upcoming')
         self.assertEqual(self.rig.item('weather.home.sturm')(), 1)
 
+    def test_category_detail_lists_filter_location_category_and_status(self):
+        now = datetime.now(timezone.utc)
+        self.get.return_value.content = archive(
+            alert(text='First wind'),
+            alert(groups=('WIND', 'TORNADO', 'THUNDERSTORM'), severity='Severe', text='Storm'),
+            alert(groups=('RAIN',), text='Rain'),
+            alert(text='Upcoming wind', onset=now + timedelta(hours=1)),
+            alert(polygon='47,8 47,10 49,10 49,8 47,8', text='Away wind'),
+        )
+        self.rig.job('update_warnings').fire()
+        self.away._update_items()
+
+        def descriptions(path):
+            return [detail['description'] for detail in self.rig.item(path)()]
+
+        self.assertEqual(descriptions('weather.home.sturm.details'), ['First wind', 'Storm'])
+        self.assertEqual(descriptions('weather.home.upcoming.sturm.details'), ['Upcoming wind'])
+        self.assertEqual(descriptions('weather.home.gewitter.details'), ['Storm'])
+        self.assertEqual(descriptions('weather.home.regen.details'), ['Rain'])
+        self.assertEqual(descriptions('weather.home.upcoming.regen.details'), [])
+        self.assertEqual(descriptions('weather.away.sturm.details'), ['Away wind'])
+        self.assertEqual(descriptions('weather.away.upcoming.sturm.details'), [])
+        self.assertEqual(
+            self.rig.item('weather.home.sturm.details')(),
+            [
+                detail
+                for detail in self.rig.item('weather.home.details')()
+                if detail['description'] in ('First wind', 'Storm')
+            ],
+        )
+
+        self.get.return_value.content = archive(alert(text='Upcoming wind'))
+        self.rig.job('update_warnings').fire()
+        self.assertEqual(descriptions('weather.home.sturm.details'), ['Upcoming wind'])
+        self.assertEqual(descriptions('weather.home.upcoming.sturm.details'), [])
+        self.assertEqual(descriptions('weather.home.gewitter.details'), [])
+        self.assertEqual(descriptions('weather.away.sturm.details'), ['Away wind'])
+
+        self.get.side_effect = requests.ConnectionError('unavailable')
+        with self.assertLogs(self.home.logger.logger, level='ERROR'):
+            self.rig.job('update_warnings').fire()
+        self.assertEqual(descriptions('weather.home.sturm.details'), ['Upcoming wind'])
+
+    def test_category_detail_list_can_be_registered_independently(self):
+        late = self.rig.sh.items.create_item(
+            'weather.home.late_details', {'type': 'list', 'dwd_warning@home': 'sturm.details'}, persist=False
+        )
+        self.rig.job('update_warnings').fire()
+        self.assertEqual([detail['description'] for detail in late()], ['Wind at home'])
+
+    def test_all_category_detail_lists_are_registered(self):
+        groups = {
+            'THUNDERSTORM': 'gewitter',
+            'GLAZE': 'glatteisregen',
+            'RAIN': 'regen',
+            'SNOWFALL': 'schnee',
+            'WIND': 'sturm',
+            'FROST': 'temperatur',
+            'ICE': 'strassenglaette',
+        }
+        future = datetime.now(timezone.utc) + timedelta(hours=1)
+        self.get.return_value.content = archive(
+            *(alert(groups=(group,), text=f'active {group}') for group in groups),
+            *(alert(groups=(group,), text=f'upcoming {group}', onset=future) for group in groups),
+        )
+        self.rig.job('update_warnings').fire()
+        for group, category in groups.items():
+            for status, prefix in (('active', ''), ('upcoming', 'upcoming.')):
+                with self.subTest(category=category, status=status):
+                    details = self.rig.item(f'weather.home.{prefix}{category}.details')()
+                    self.assertEqual([detail['description'] for detail in details], [f'{status} {group}'])
+
     def test_upcoming_categories_are_separate_and_transition_to_active(self):
         now = datetime.now(timezone.utc)
         future = now + timedelta(hours=1)
