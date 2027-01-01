@@ -56,6 +56,26 @@ Funktionen
 Bitte die Dokumentation lesen, die aus den Metadaten der plugin.yaml erzeugt wurde.
 
 
+Nur lesender Zugriff
+--------------------
+
+Freigegebene Items der Typen str, num und bool können über beide Interfaces auch geändert werden, beim
+einfachen Interface bereits durch den Aufruf einer URL. Sollen die Werte nur angezeigt werden, kann das
+in der ``etc/plugin.yaml`` mit dem Parameter ``readonly`` verhindert werden:
+
+.. code:: yaml
+
+   webservices:
+       plugin_name: webservices
+       mode: set
+       readonly: True
+
+Schreibende Zugriffe werden dann mit dem HTTP Status 403 und einer Fehlermeldung abgelehnt.
+
+Bei Änderungen über die Webservices steht in ``changed_by`` des Items der Name des Plugins und die
+IP Adresse des Clients.
+
+
 Beispiele und Nutzungshinweise
 ------------------------------
 

@@ -46,6 +46,7 @@ class WebServices(SmartPlugin):
 
         self._use_service_auth = self.get_parameter_value('use_service_auth')
         self._mode = self.get_parameter_value('mode')
+        self._readonly = self.get_parameter_value('readonly')
         items = Items.get_instance()
         if items is None:
             self.logger.error(
@@ -60,6 +61,10 @@ class WebServices(SmartPlugin):
 
     def get_mode(self):
         return self._mode
+
+    def is_readonly(self):
+        """Return whether the interfaces refuse to change item values."""
+        return self._readonly
 
     def _get_item_sets(self):
         """Return the items belonging to each configured webservice set."""
@@ -181,6 +186,16 @@ class WebServiceInterface:
         :param value: new value
         """
         item(value, self.plugin.get_fullname(), source=cherrypy.request.remote.ip)
+
+    def refuse_write(self, item_path):
+        """
+        Set the http status for a write access in readonly mode and return the error object
+
+        :param item_path: path of the item that should have been written
+        :return: error object for the client
+        """
+        cherrypy.response.status = 403
+        return {'Error': f'Item with item path {item_path} not changed, the Webservice plugin is configured readonly.'}
 
     def assemble_itemset(self, service, set_id, mode=None):
         """
@@ -351,7 +366,9 @@ class SimpleWebServiceInterface(WebServiceInterface):
                 if item.type() in ['str', 'bool', 'num'] or (
                     item.type() in ['foo'] and item._path in self.plugin.ALLOWED_FOO_PATHS
                 ):
-                    if value is not None and item.type() in ['str', 'bool', 'num']:
+                    if value is not None and self.plugin.is_readonly():
+                        return self.refuse_write(item_path)
+                    elif value is not None and item.type() in ['str', 'bool', 'num']:
                         self.write_item(item, value)
                         return {'Success': 'Item with item path %s set to %s.' % (item_path, value)}
                     else:
@@ -437,6 +454,8 @@ class RESTWebServicesInterface(WebServiceInterface):
 
             if self.plugin.get_mode() == 'all' or self.plugin.has_iattr(item.conf, 'webservices_set'):
                 if cherrypy.request.method == 'PUT' or cherrypy.request.method == 'POST':
+                    if self.plugin.is_readonly():
+                        return self.refuse_write(item_path)
                     data = cherrypy.request.json
                     self.logger.debug("Plugin '%s': %s", self.plugin.get_fullname(), data)
                     if 'num' in item.type():

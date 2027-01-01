@@ -29,6 +29,13 @@ parameters:
             de: '(optional) Modus des Plugins: "all", wenn die Webservice-Schnittstelle alle Items der SmartHomeNG Instanz verfügbar machen soll (default). Ansonsten werden nur Items ausgeliefert, die einem Set via webservices_set zugeordnet sind.'
             en: '(optional) Mode of the plugin: "all", if standard interface with all items shall be enabled (default if left empty). Otherwise only items are delivered via the interface that are added to a set via webservices_set attribute.'
 
+    readonly:
+        type: bool
+        default: False
+        description:
+            de: '(optional) Bei "True" können Items über die Webservices nur gelesen werden, schreibende Zugriffe werden mit dem HTTP Status 403 abgelehnt.'
+            en: '(optional) If "True", items can only be read via the webservices, write accesses are refused with HTTP status 403.'
+
     use_service_auth:
         type: bool
         default: True

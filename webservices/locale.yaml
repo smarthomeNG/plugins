@@ -5,11 +5,19 @@ plugin_translations:
     'Nur in Sets definierte Items':    {'de': '=', 'en': 'Only items defined in sets', 'fr': 'Uniquement les items des ensembles'}
     'Alle zugreifbaren Items':         {'de': '=', 'en': 'All accessible items', 'fr': 'Tous les items accessibles'}
 
+    'Zugriff':                         {'de': '=', 'en': 'Access', 'fr': 'Accès'}
+    'Nur lesen':                       {'de': '=', 'en': 'Read only', 'fr': 'Lecture seule'}
+    'Lesen und schreiben':             {'de': '=', 'en': 'Read and write', 'fr': 'Lecture et écriture'}
+
     # Alternative format for translations of longer texts:
     'Die folgenden Items und Sets können über die REST und die Simple WebService API gelesen und (bei str, num und bool Items) verändert werden':
         'de': '='
         'en': 'The following items and sets can be read through the REST and the Simple WebService API. Values of str, num, and bool items can also be changed.'
         'fr': "Les items et ensembles suivants peuvent être lus via les API REST et Simple WebService. Les valeurs des items str, num et bool peuvent aussi être modifiées."
+    'Die folgenden Items und Sets können über die REST und die Simple WebService API gelesen werden':
+        'de': '='
+        'en': 'The following items and sets can be read through the REST and the Simple WebService API'
+        'fr': "Les items et ensembles suivants peuvent être lus via les API REST et Simple WebService"
     'Bei Itemsets liefert "?mode=flat" nur die Werte, mit Unterstrichen statt Punkten in den Schlüsseln.':
         'de': '='
         'en': 'For item sets, "?mode=flat" returns only the values, with underscores instead of dots in the keys.'

@@ -91,6 +91,7 @@ def test_webif_renders_collapsible_tryout_for_rest_and_simple_endpoints(monkeypa
     plugin = SimpleNamespace(
         _mode='all',
         _use_service_auth=False,
+        is_readonly=lambda: False,
         _get_item_sets=lambda: {},
         items=SimpleNamespace(return_items=lambda: []),
         mod_http=SimpleNamespace(get_local_port=lambda: 8383, get_local_servicesport=lambda: 8384),
@@ -131,6 +132,22 @@ def test_webif_renders_collapsible_tryout_for_rest_and_simple_endpoints(monkeypa
     assert 'id="rest-service-password"' not in html
     plugin._use_service_auth = True
     assert 'id="rest-service-password"' in interface.index()
+
+    assert 'Lesen und schreiben' in html
+    plugin.is_readonly = lambda: True
+    html = interface.index()
+    parser = FormParser()
+    parser.feed(html)
+    assert 'Nur lesen' in html
+    assert {(attrs['data-method'], attrs['data-base-path'] + attrs['data-path']) for attrs, _ in parser.forms} == {
+        ('GET', '/rest/items'),
+        ('GET', '/rest/items/{item_path}'),
+        ('GET', '/rest/itemsets'),
+        ('GET', '/rest/itemset/{set_id}'),
+        ('GET', '/ws/items'),
+        ('GET', '/ws/items/{item_path}'),
+        ('GET', '/ws/itemset/{set_id}'),
+    }
 
 
 def test_itemsets_endpoint_lists_unique_configured_sets(monkeypatch):
@@ -174,6 +191,7 @@ def test_webif_populates_selector_options_and_escapes_names(monkeypatch):
     plugin = SimpleNamespace(
         _mode='all',
         _use_service_auth=False,
+        is_readonly=lambda: False,
         _get_item_sets=lambda: {'ground': [item]},
         get_mode=lambda: 'all',
         has_iattr=lambda conf, name: name in conf,

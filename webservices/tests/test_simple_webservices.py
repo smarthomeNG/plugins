@@ -53,6 +53,7 @@ def service(monkeypatch):
     plugin.items = sh.items
     plugin._sh = sh
     plugin._mode = 'all'
+    plugin._readonly = False
     plugin._set_shortname('webservices')
     plugin.mod_http = SimpleNamespace(
         get_local_ip_address=lambda: '127.0.0.1', get_local_port=lambda: 8383, get_local_servicesport=lambda: 8384
@@ -321,6 +322,24 @@ def test_writes_name_plugin_and_client_as_origin(service):
     request(rest_app, '/items/switch', method='POST', json_body='yes', client='192.0.2.7')
     assert item() is True
     assert item.changed_by() == origin
+
+
+def test_readonly_refuses_writes_and_still_delivers_values(service):
+    sh, plugin, _, simple_app = service
+    rest_app = cherrypy.Application(RESTWebServicesInterface('', plugin), script_name='')
+    item = add_item(sh, 'light', 'bool', False, webservices_set='lights')
+    plugin._readonly = True
+    error = {'Error': 'Item with item path light not changed, the Webservice plugin is configured readonly.'}
+
+    for method in ('PUT', 'POST'):
+        assert request(rest_app, '/items/light', method=method, json_body=1, expected_status='403') == error
+    assert request(simple_app, '/items/light/1', expected_status='403') == error
+    assert request(simple_app, '/items/light', value='1', expected_status='403') == error
+    assert item() is False
+
+    for app in (rest_app, simple_app):
+        assert request(app, '/items/light', mode='val') == {'path': 'light', 'value': False}
+        assert request(app, '/itemset/lights', mode='val') == {'light': False}
 
 
 def test_service_logs_include_plugin_name(service, caplog):

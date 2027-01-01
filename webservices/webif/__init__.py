@@ -35,6 +35,7 @@ REST_API_ENDPOINTS = (
         'request': 'JSON-Body mit dem neuen Wert (String, Zahl oder Boolean).',
         'response': 'Bei Erfolg JSON null; bei ungültigem Item oder Wert ein Fehlerobjekt.',
         'path_params': ('item_path',),
+        'mutating': True,
         'body_example': 'true',
     },
     {
@@ -44,6 +45,7 @@ REST_API_ENDPOINTS = (
         'request': 'JSON-Body mit dem neuen Wert (String, Zahl oder Boolean).',
         'response': 'Bei Erfolg JSON null; bei ungültigem Item oder Wert ein Fehlerobjekt.',
         'path_params': ('item_path',),
+        'mutating': True,
         'body_example': 'true',
     },
     {
@@ -142,6 +144,12 @@ class WebInterface(SmartPluginWebIf):
             'set_id': sorted(item_sets, key=str.casefold),
         }
 
+        rest_api_endpoints = REST_API_ENDPOINTS
+        simple_api_endpoints = SIMPLE_API_ENDPOINTS
+        if self.plugin.is_readonly():
+            rest_api_endpoints = [endpoint for endpoint in REST_API_ENDPOINTS if not endpoint.get('mutating')]
+            simple_api_endpoints = [endpoint for endpoint in SIMPLE_API_ENDPOINTS if not endpoint.get('mutating')]
+
         tmpl = self.tplenv.get_template('index.html')
         return tmpl.render(
             p=self.plugin,
@@ -156,6 +164,7 @@ class WebInterface(SmartPluginWebIf):
             item_sets=item_sets,
             select_options=select_options,
             use_service_auth=self.plugin._use_service_auth,
-            rest_api_endpoints=REST_API_ENDPOINTS,
-            simple_api_endpoints=SIMPLE_API_ENDPOINTS,
+            readonly=self.plugin.is_readonly(),
+            rest_api_endpoints=rest_api_endpoints,
+            simple_api_endpoints=simple_api_endpoints,
         )
