@@ -1,6 +1,7 @@
 """Tests for read-only Grünbeck cloud monitoring."""
 
 import asyncio
+import html
 import os
 import tempfile
 import threading
@@ -12,6 +13,7 @@ from pygruenbeck_cloud import PyGruenbeckCloud
 from pygruenbeck_cloud.exceptions import PyGruenbeckCloudConnectionError
 from pygruenbeck_cloud.models import Device
 
+import lib.translation as translation
 from plugins.gruenbeck import DEVICE_VALUES, DeviceSelectionError, Gruenbeck
 from plugins.gruenbeck.webif import WebInterface
 from tests.mock.core import MockSmartHome
@@ -118,8 +120,9 @@ class TestMonitoring(unittest.TestCase):
         client.close = AsyncMock()
         client._ws_session = None
         with patch('plugins.gruenbeck.PyGruenbeckCloud', return_value=client):
+            session = self.plugin._cloud_session()
             with self.assertRaises(DeviceSelectionError):
-                asyncio.run(self.plugin._cloud_session())
+                asyncio.run(session)
         client.close.assert_awaited_once()
         client.set_device.assert_not_called()
 
@@ -296,8 +299,9 @@ class TestMonitoring(unittest.TestCase):
         client.close = AsyncMock()
         client._ws_session.close = AsyncMock()
         with patch('plugins.gruenbeck.PyGruenbeckCloud', return_value=client):
+            session = self.plugin._cloud_session()
             with self.assertRaises(PyGruenbeckCloudConnectionError):
-                asyncio.run(self.plugin._cloud_session())
+                asyncio.run(session)
         client._ws_session.close.assert_awaited_once()
 
     def test_offline_worker_retries_and_recovers(self):
@@ -437,6 +441,76 @@ class TestWebInterface(unittest.TestCase):
         self.assertIn('water.&lt;script&gt;', page)
         self.assertIn('&lt;img src=x onerror=alert(1)&gt;', page)
         self.assertNotIn('<img src=x onerror=alert(1)>', page)
+
+    def test_displays_parameters_safely_without_exposing_password(self):
+        self.plugin._parameters.update(
+            {'username': '<user>', 'password': 'secret<&>', 'device_id': '<device>', 'cycle': 90, 'timeout': 12}
+        )
+
+        page = self.webif.index()
+
+        self.assertIn('&lt;user&gt;', page)
+        self.assertIn('&lt;device&gt;', page)
+        self.assertIn('>90<', page)
+        self.assertIn('>12<', page)
+        self.assertIn('>*****<', page)
+        self.assertNotIn('secret', page)
+        self.assertNotIn('<user>', page)
+        self.assertNotIn('<device>', page)
+
+    def test_translates_web_interface_labels(self):
+        root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
+        labels = {
+            'de': (
+                'Items',
+                'Item',
+                'Gerätewert',
+                'Wert',
+                'Benutzername',
+                'Passwort',
+                'Geräte-ID',
+                'Abfrageintervall (s)',
+                'Zeitlimit (s)',
+            ),
+            'en': (
+                'Items',
+                'Item',
+                'Device value',
+                'Value',
+                'Username',
+                'Password',
+                'Device ID',
+                'Polling interval (s)',
+                'Timeout (s)',
+            ),
+            'fr': (
+                'Éléments',
+                'Élément',
+                "Valeur de l'appareil",
+                'Valeur',
+                "Nom d'utilisateur",
+                'Mot de passe',
+                "ID de l'appareil",
+                'Intervalle de relevé (s)',
+                'Délai maximal (s)',
+            ),
+        }
+        removed_headings = {'de': 'Plugin-Parameter', 'en': 'Plugin parameters', 'fr': 'Paramètres du plugin'}
+        with (
+            patch.object(translation, '_base_dir', root),
+            patch.object(translation, '_default_language', ''),
+            patch.object(translation, '_fallback_language_order', []),
+            patch.object(translation, '_translations', {}),
+            patch.object(translation, '_translation_files', {}),
+        ):
+            translation.load_translations('plugin', os.path.join('plugins', 'gruenbeck'), 'plugin/gruenbeck')
+            for language, expected in labels.items():
+                with self.subTest(language=language):
+                    translation.set_default_language(language)
+                    page = html.unescape(self.webif.index())
+                    for label in expected:
+                        self.assertIn(f'>{label}<', page)
+                    self.assertNotIn(f'>{removed_headings[language]}<', page)
 
 
 if __name__ == '__main__':

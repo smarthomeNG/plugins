@@ -2,7 +2,34 @@
 
 {% set logo_frame = false %}
 {% set tabcount = 1 %}
-{% set tab1title = "<strong>Items</strong> (" ~ len(item_values) ~ ")" %}
+{% set tab1title = "<strong>" ~ _('Items') ~ "</strong> (" ~ len(item_values) ~ ")" %}
+
+{% block headtable %}
+<table class="table table-striped table-hover">
+    <tbody>
+        <tr>
+            <th scope="row" class="py-1">{{ _('Benutzername') }}</th>
+            <td class="py-1">{{ p.get_parameter_value_for_display('username') or '-' }}</td>
+        </tr>
+        <tr>
+            <th scope="row" class="py-1">{{ _('Passwort') }}</th>
+            <td class="py-1">*****</td>
+        </tr>
+        <tr>
+            <th scope="row" class="py-1">{{ _('Geräte-ID') }}</th>
+            <td class="py-1">{{ p.get_parameter_value_for_display('device_id') or '-' }}</td>
+        </tr>
+        <tr>
+            <th scope="row" class="py-1">{{ _('Abfrageintervall (s)') }}</th>
+            <td class="py-1">{{ p.get_parameter_value_for_display('cycle') }}</td>
+        </tr>
+        <tr>
+            <th scope="row" class="py-1">{{ _('Zeitlimit (s)') }}</th>
+            <td class="py-1">{{ p.get_parameter_value_for_display('timeout') }}</td>
+        </tr>
+    </tbody>
+</table>
+{% endblock %}
 
 {% block bodytab1 %}
 <table class="table table-striped table-hover m-2">

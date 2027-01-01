@@ -98,7 +98,9 @@ der Anlage beziehungsweise der verwendeten Cloud-Bibliothek.
 Webinterface
 ------------
 
-Das Webinterface zeigt die registrierten Items mit Gerätewert und aktuellem
-Itemwert. Zum Aktualisieren wird die Seite neu geladen. Es benötigt das
-HTTP-Modul; dessen Webinterface-Anmeldung schützt den Zugriff nur, wenn dort
-ein Passwort eingerichtet ist.
+Das Webinterface zeigt die Plugin-Parameter sowie die registrierten Items mit
+Gerätewert und aktuellem Itemwert. Das Passwort wird nur maskiert angezeigt.
+Die Oberfläche unterstützt Deutsch, Englisch und Französisch entsprechend der
+SmartHomeNG-Spracheinstellung. Zum Aktualisieren wird die Seite neu geladen.
+Sie benötigt das HTTP-Modul; dessen Webinterface-Anmeldung schützt den Zugriff
+nur, wenn dort ein Passwort eingerichtet ist.
