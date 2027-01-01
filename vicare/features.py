@@ -240,7 +240,7 @@ def _check_number(name: str, value: Any, constraints: dict[str, Any]) -> int | f
         raise CommandError(f'{name}: {value} is not between {low} and {high}')
     step = constraints.get('stepping')
     if step:
-        number = round(round(number / step) * step, 6)
+        number = float(round(round(number / step) * step, 6))
     return int(number) if number.is_integer() else number
 
 
