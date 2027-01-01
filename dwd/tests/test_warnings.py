@@ -86,6 +86,7 @@ class TestDwdWarnings(unittest.TestCase):
         self.plugin._coordinates = None
         self.plugin._boundary_lock = threading.Lock()
         self.plugin._boundary_cache = None
+        self.plugin._unreachable = set()
         self.plugin.logger = logging.getLogger('test.dwd')
         self.get = self.enterContext(mock.patch('plugins.dwd.requests.get'))
         self.response = self.get.return_value
@@ -104,7 +105,7 @@ class TestDwdWarnings(unittest.TestCase):
             self.plugin.get_warnings(),
             {'sturm': {'level': 2, 'text': 'Storm'}, 'gewitter': {'level': 2, 'text': 'Storm'}},
         )
-        self.get.assert_called_once_with(self.plugin._url, timeout=(5, 30))
+        self.get.assert_called_once_with(self.plugin._url, timeout=(10, 30))
         self.response.raise_for_status.assert_called_once()
 
     def test_filters_outside_holes_and_inactive_warnings(self):
@@ -199,7 +200,7 @@ class TestDwdWarnings(unittest.TestCase):
         ElementTree.SubElement(geocode, f'{CAP}value').text = '999'
         self.respond(ElementTree.tostring(root))
         self.assertEqual(self.plugin.get_warnings(), {'sturm': {'level': 1, 'text': 'Warning'}})
-        self.get.assert_called_once_with(self.plugin._url, timeout=(5, 30))
+        self.get.assert_called_once_with(self.plugin._url, timeout=(10, 30))
 
     def test_invalid_boundary_data_fails_without_replacing_cache(self):
         self.respond(cell_alert('123'))
@@ -242,6 +243,27 @@ class TestDwdWarnings(unittest.TestCase):
         self.response.content = b'invalid archive'
         with self.assertLogs('test.dwd', level='ERROR'), self.assertRaises(zipfile.BadZipFile):
             self.plugin.get_warnings()
+
+    def test_unreachable_server_is_logged_once_and_keeps_items(self):
+        item = mock.Mock()
+        self.plugin.alive = True
+        self.plugin.get_item_list = mock.Mock(return_value=[item])
+        self.plugin.get_item_config = mock.Mock(return_value={'data': 'warning_details'})
+        self.plugin.get_fullname = mock.Mock(return_value='plugins.dwd')
+        self.respond()
+        self.response.content = archive(alert())
+        self.get.side_effect = requests.ReadTimeout('handshake timed out')
+        with self.assertLogs('test.dwd', level='DEBUG') as logs:
+            self.plugin._update_items()
+            self.plugin._update_items()
+        self.assertEqual([record.levelname for record in logs.records], ['ERROR', 'DEBUG'])
+        self.assertTrue(all(record.exc_info is None for record in logs.records))
+        item.assert_not_called()
+        self.get.side_effect = None
+        with self.assertLogs('test.dwd', level='INFO') as logs:
+            self.plugin._update_items()
+        self.assertIn('reachable again', logs.output[0])
+        item.assert_called_once()
 
     def test_http_failure_and_unknown_severity_are_explicit(self):
         self.response.raise_for_status.side_effect = requests.HTTPError('HTTP error')
@@ -346,7 +368,7 @@ class TestInstanceItems(unittest.TestCase):
         home_level(2, 'test')
         self.get.side_effect = requests.ConnectionError('unavailable')
         job = self.rig.job('update_warnings')
-        with self.assertRaises(requests.ConnectionError):
+        with self.assertLogs(self.home.logger.logger, level='ERROR'):
             job.fire()
         self.assertEqual(home_level(), 2)
 
@@ -356,7 +378,7 @@ class TestInstanceItems(unittest.TestCase):
         self.get.return_value.content = archive(cell_alert('123'))
         self.get.side_effect = [self.get.return_value, requests.ConnectionError('boundary unavailable')]
         job = self.rig.job('update_warnings')
-        with self.assertLogs(self.home.logger.logger, level='ERROR'), self.assertRaises(requests.ConnectionError):
+        with self.assertLogs(self.home.logger.logger, level='ERROR'):
             job.fire()
         self.assertEqual(home_level(), 2)
 
@@ -420,7 +442,7 @@ class TestInstanceItems(unittest.TestCase):
 
         self.get.side_effect = requests.ConnectionError('unavailable')
         job = self.rig.job('update_warnings')
-        with self.assertRaises(requests.ConnectionError):
+        with self.assertLogs(self.home.logger.logger, level='ERROR'):
             job.fire()
         self.assertEqual(late(), 1)
         self.assertEqual(self.rig.item('weather.home.upcoming.sturm')(), 1)
@@ -548,7 +570,7 @@ class TestWebInterface(unittest.TestCase):
         header = page[page.index('id="webif-headtable"') : page.index('id="webif-allbuttons"')]
         self.assertIn('52.0, 13.0', header)
         self.assertEqual(header.count('Noch keine Daten verfügbar.'), 2)
-        self.get.assert_called_once_with(self.rig.plugin._url, timeout=(5, 30))
+        self.get.assert_called_once_with(self.rig.plugin._url, timeout=(10, 30))
 
         self.rig.plugin._latest_forecast = {
             'station': {'name': '<Forecast>', 'id': '123', 'latitude': 52.3, 'longitude': 13.1},

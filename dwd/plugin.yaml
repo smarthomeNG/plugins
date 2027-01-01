@@ -12,7 +12,7 @@ plugin:
     documentation: ''
     support: 'https://knx-user-forum.de/forum/supportforen/smarthome-py/2119296-support-thread-f%C3%BCr-das-dwd-plugin'
     keywords: weather, warnings, forecast, observations, dwd
-    version: 1.0.1                 # Plugin version
+    version: 1.0.2                 # Plugin version
     sh_minversion: '2.0.0'         # minimum shNG version to use this plugin
 #    sh_maxversion:                # maximum shNG version to use this plugin (leave empty if latest)
     multi_instance: True           # plugin supports multi instance

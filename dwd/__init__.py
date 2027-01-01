@@ -23,6 +23,7 @@
 #########################################################################
 
 import io
+import logging
 import math
 import zipfile
 import csv
@@ -54,6 +55,7 @@ _CAP = '{urn:oasis:names:tc:emergency:cap:1.2}'
 _LEVELS = {'Minor': 1, 'Moderate': 2, 'Severe': 3, 'Extreme': 4}
 _BOUNDARY_URL = 'https://maps.dwd.de/geoserver/dwd/wfs'
 _BOUNDARY_LAYERS = ('Warngebiete_Binnenseen', 'Warngebiete_Kueste')
+_UNREACHABLE = (requests.ConnectionError, requests.Timeout)
 _IMAGE_URLS = {
     'image_radar': 'https://www.wettergefahren.de/DWD/wetter/radar/Webradar_Deutschland.jpg',
     'image_radar_legend': 'https://www.wettergefahren.de/stat/wetter/legende_niederschlagsradar.png',
@@ -276,7 +278,7 @@ class DWD(SmartPlugin):
     """Provide DWD warnings for this instance's configured location."""
 
     ALLOW_MULTIINSTANCE = True
-    PLUGIN_VERSION = '1.0.1'
+    PLUGIN_VERSION = '1.0.2'
     _warning_groups = _GROUPS
     _observation_fields = _OBSERVATION_FIELDS
     _url = (
@@ -301,6 +303,7 @@ class DWD(SmartPlugin):
         self._latest_observations = None
         self._boundary_lock = threading.Lock()
         self._boundary_cache: tuple[float, _WarningCells] | None = None
+        self._unreachable: set[str] = set()
         latitude = self.get_parameter_value('latitude')
         longitude = self.get_parameter_value('longitude')
         latitude_missing = latitude is None or latitude == ''
@@ -424,7 +427,12 @@ class DWD(SmartPlugin):
         ]
         if not self.alive or not items:
             return
-        warnings, details, upcoming = self._get_warning_data()
+        try:
+            warnings, details, upcoming = self._get_warning_data()
+        except _UNREACHABLE as error:
+            self._report_unreachable('warnings', error)
+            return
+        self._report_reachable('warnings')
         if not self.alive:
             return
         for item in items:
@@ -489,7 +497,7 @@ class DWD(SmartPlugin):
                         'outputFormat': 'application/json',
                         'srsName': 'EPSG:4326',
                     },
-                    timeout=(5, 30),
+                    timeout=(10, 30),
                 )
                 response.raise_for_status()
                 _add_boundary_collection(response.json(), layer, cells)
@@ -501,7 +509,7 @@ class DWD(SmartPlugin):
             latitude, longitude = self._location()
             now = datetime.now(timezone.utc)
             language = getattr(self, '_warning_language', 'de') or 'de'
-            response = requests.get(self._url.replace('_DE.zip', f'_{language.upper()}.zip'), timeout=(5, 30))
+            response = requests.get(self._url.replace('_DE.zip', f'_{language.upper()}.zip'), timeout=(10, 30))
             response.raise_for_status()
             last_modified = response.headers.get('Last-Modified')
             if not last_modified:
@@ -510,6 +518,8 @@ class DWD(SmartPlugin):
             if updated.tzinfo is None or now - updated > self._max_age or updated - now > timedelta(minutes=5):
                 raise ValueError('DWD warning archive is stale or has an invalid timestamp')
             return self._parse_warning_archive(response.content, latitude, longitude, now)
+        except _UNREACHABLE:
+            raise
         except (requests.RequestException, ValueError, TypeError, zipfile.BadZipFile, ElementTree.ParseError):
             self.logger.exception('Could not retrieve DWD warnings; existing item values will not be cleared')
             raise
@@ -590,6 +600,16 @@ class DWD(SmartPlugin):
             'areas': [area.findtext(f'{_CAP}areaDesc') for area in areas],
         }
 
+    def _report_unreachable(self, product: str, error: Exception) -> None:
+        level = logging.DEBUG if product in self._unreachable else logging.ERROR
+        self._unreachable.add(product)
+        self.logger.log(level, 'DWD server not reachable, keeping existing %s item values: %s', product, error)
+
+    def _report_reachable(self, product: str) -> None:
+        if product in self._unreachable:
+            self._unreachable.discard(product)
+            self.logger.info('DWD server reachable again, %s retrieved', product)
+
     def _update_forecast(self) -> None:
         self._update_data('forecast')
 
@@ -621,9 +641,13 @@ class DWD(SmartPlugin):
             forecast_index = None
             if product == 'forecast' and any('forecast' in self.get_item_config(item) for item in items):
                 forecast_index = self._forecast_index(data)
+        except _UNREACHABLE as error:
+            self._report_unreachable(product, error)
+            return
         except (ValueError, TypeError, KeyError, OSError, zipfile.BadZipFile, ElementTree.ParseError, csv.Error):
             self.logger.exception('Could not retrieve DWD %s; existing item values will not be cleared', product)
             return
+        self._report_reachable(product)
         if not self.alive:
             return
         if product == 'forecast':

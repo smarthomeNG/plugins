@@ -51,7 +51,7 @@ class _Links(HTMLParser):
 
 
 def _download(url: str) -> bytes:
-    response = requests.get(url, timeout=(5, 30))
+    response = requests.get(url, timeout=(10, 30))
     response.raise_for_status()
     return response.content
 

@@ -501,6 +501,9 @@ erhalten und können veraltet sein. Ein mehr als eine Stunde altes Warnarchiv
 wird als Fehler behandelt. Das gilt auch, wenn benötigte Warngebietsgrenzen
 nicht geladen werden können. Fehlende Warnungen nach einem Fehler bedeuten
 keine Entwarnung; das Plugin ersetzt keine offiziellen Warnkanäle.
+Ist der DWD nicht erreichbar (Verbindungsfehler oder Zeitüberschreitung),
+protokollieren die regelmäßigen Abfragen dies einmal als Fehler ohne Traceback
+und versuchen es im nächsten Zyklus erneut.
 ``sh.plugins.dwd.get_warnings()`` beziehungsweise ``get_warning_details()``
 führen jeweils eine eigene Warnungsabfrage durch und melden Fehler an den
 Aufrufer.
