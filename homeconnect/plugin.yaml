@@ -12,7 +12,7 @@ plugin:
     keywords: smart devices
     documentation: 'https://smarthomeng.github.io/smarthome/plugins/homeconnect/user_doc.html'
     support: 'https://knx-user-forum.de/forum/supportforen/smarthome-py/1535511-interesse-an-homeconnect-plugin'
-    version: 2.0.0                 # Plugin version
+    version: 2.0.1                 # Plugin version
     sh_minversion: '1.9.4'             # minimum shNG version to use this plugin
     py_minversion: '3.10'
 #    sh_maxversion:                # maximum shNG version to use this plugin (leave empty if latest)
@@ -60,11 +60,11 @@ parameters:
 
     cycle:
         type: int
-        default: 300
+        default: 600
         description:
-            de: 'Dieser Parameter muss normalerweise nicht angegeben werden. Er erlaubt es die Update-Frquenz anzupassen (Standard: alle 600 Sekunden). Mit dem Standardwert werden die Daten von Nokia Health alle 5 Minuten aktualisiert.'
-            en: "This parameter usually doesn't have to be specified. It allows to change the update frequency (cycle every 300 seconds). As a standard, the plugin updates the Nokia Health data every 5 minutes."
-            fr: "Ce paramètre ne doit normalement pas être indiqué. Il permet de modifier l’intervalle d’interrogation (par défaut : toutes les 300 secondes)."
+            de: 'Abfrageintervall für Home Connect in Sekunden (Standard: 600). Das API-Limit und die Anzahl der Geräte bei der Einstellung berücksichtigen.'
+            en: 'Home Connect polling interval in seconds (default: 600). Consider the API limit and number of appliances when setting it.'
+            fr: 'Intervalle d’interrogation Home Connect en secondes (par défaut : 600). Tenir compte de la limite API et du nombre d’appareils.'
 
 item_attributes:
     # Definition of item attributes defined by this plugin

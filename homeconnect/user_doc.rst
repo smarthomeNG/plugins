@@ -106,3 +106,10 @@ Die haId wird am Struct-Item oder an jedem einzelnen Item angegeben:
 Die Daten werden im konfigurierten ``cycle`` abgefragt. Ist kein Programm aktiv, wird
 ``active_program`` geleert; die letzten numerischen Werte und Optionen bleiben erhalten.
 Bei fehlenden Daten oder Verbindungsfehlern bleiben die betreffenden Items unverändert.
+
+Der Standardwert für ``cycle`` beträgt 600 Sekunden. Mit dem vollständigen Geschirrspüler-Struct
+erzeugt ein verbundenes Gerät bis zu fünf API-Anfragen pro Zyklus, also 720 Anfragen pro Tag.
+Weitere Geräte, Plugin-Funktionen und das Webinterface können zusätzliche Anfragen erzeugen. Das
+Intervall muss daher gegebenenfalls erhöht werden, um das API-Limit einzuhalten. Ein ausdrücklich
+konfigurierter ``cycle`` überschreibt den Standardwert. Eine bereits erreichte API-Sperre endet
+erst nach der von Home Connect gemeldeten Wartezeit.
