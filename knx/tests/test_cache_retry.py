@@ -132,12 +132,12 @@ class FakeKnxd:
             elif msg_type == KNXD.OPEN_GROUPCON:
                 connection.group_open = True
                 self._send_frame(connection.sock, struct.pack('>H', KNXD.OPEN_GROUPCON))
-            elif msg_type == KNXD.CACHE_READ:
+            elif msg_type in (KNXD.CACHE_READ, KNXD.CACHE_READ_NOWAIT):
                 self.cache_reads += 1
                 if not self.answer_cache_reads:
                     continue
                 connection.group_broken = connection.group_broken or connection.group_open
-                reply = struct.pack('>H', KNXD.CACHE_READ) + SRC_PA + frame[2:4]
+                reply = struct.pack('>H', msg_type) + SRC_PA + frame[2:4]
                 if self.cache_reads > 1:
                     reply += RESPONSE_ON
                 self._send_frame(connection.sock, reply)
@@ -248,10 +248,21 @@ class TestKnxCacheRetry(unittest.TestCase):
 
         self.assertTrue(wait_for(lambda: len(self.knxd.connections) == 2 and self.knxd.connections[1].closed.is_set()))
         group_connection, cache_connection = self.knxd.connections
-        self.assertEqual(cache_connection.message_types(), [KNXD.CACHE_READ])
+        self.assertEqual(cache_connection.message_types(), [KNXD.CACHE_READ_NOWAIT])
         after_open = group_connection.message_types()
         after_open = after_open[after_open.index(KNXD.OPEN_GROUPCON) :]
-        self.assertNotIn(KNXD.CACHE_READ, after_open)
+        self.assertNotIn(KNXD.CACHE_READ_NOWAIT, after_open)
+
+    def test_retry_rounds_do_not_make_knxd_read_the_bus_again(self):
+        self.start_plugin()
+        self.assertTrue(wait_for(lambda: self.plugin.get_unsatisfied_cache_read_ga() == ['1/1/1']))
+
+        self.plugin._cacheread_retry()
+        self.assertTrue(wait_for(lambda: self.knxd.cache_reads == 2))
+
+        sent = [struct.unpack('>H', frame[:2])[0] for frame in self.knxd.frames]
+        self.assertEqual(sent.count(KNXD.CACHE_READ), 1)
+        self.assertEqual(sent.count(KNXD.CACHE_READ_NOWAIT), 1)
 
     def test_retry_round_knxd_does_not_answer_gives_up_after_the_timeout_and_says_so(self):
         self.start_plugin()

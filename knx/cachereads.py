@@ -31,7 +31,7 @@ class CacheReadTracker:
 
     knxd answers a cache miss with an empty entry after a short timeout while the
     bus read it triggered may still complete afterwards and fill the cache, so
-    unanswered group addresses are read again in rounds spaced by ``retry_delays``.
+    unanswered group addresses are looked up again in rounds spaced by ``retry_delays``.
 
     All methods are safe to call from different threads.
 
@@ -65,16 +65,25 @@ class CacheReadTracker:
 
     def start(self, gas: Iterable[str]) -> list[str]:
         """
-        Begin a new run, discarding the state of any previous one.
+        Begin a new run of retry rounds for group addresses which are about to be read.
+
+        Group addresses still unanswered from an earlier run stay pending.
 
         :param gas: group addresses to read, duplicates allowed
-        :return: the distinct group addresses in their original order
+        :return: the distinct group addresses of ``gas`` in their original order
         """
         with self._lock:
-            self._pending = list(dict.fromkeys(gas))
+            new_gas = list(dict.fromkeys(gas))
+            self._pending = list(dict.fromkeys(self._pending + new_gas))
             self._rounds_done = 0
             self._replied = False
-            return list(self._pending)
+            return new_gas
+
+    def keep(self, gas: Iterable[str]) -> None:
+        """Stop waiting for all group addresses which are not in ``gas``"""
+        wanted = set(gas)
+        with self._lock:
+            self._pending = [ga for ga in self._pending if ga in wanted]
 
     def answered(self, ga: str) -> bool:
         """
