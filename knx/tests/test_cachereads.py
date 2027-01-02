@@ -64,12 +64,17 @@ class TestCacheReadTracker(unittest.TestCase):
         self.assertIsNone(self.tracker.next_retry_delay())
         self.assertEqual(self.tracker.pending, ['1/1/1'])
 
-    def test_start_resets_previous_run(self):
+    def test_start_restarts_rounds_and_keeps_unanswered_gas(self):
         self.tracker.start(['1/1/1'])
         self.tracker.take_retry()
-        self.tracker.start(['2/2/2'])
-        self.assertEqual(self.tracker.pending, ['2/2/2'])
+        self.assertEqual(self.tracker.start(['2/2/2']), ['2/2/2'])
+        self.assertEqual(self.tracker.pending, ['1/1/1', '2/2/2'])
         self.assertEqual(self.tracker.next_retry_delay(), 2.0)
+
+    def test_keep_stops_waiting_for_other_gas(self):
+        self.tracker.start(['1/1/1', '1/1/2'])
+        self.tracker.keep({'1/1/2', '9/9/9'})
+        self.assertEqual(self.tracker.pending, ['1/1/2'])
 
     def test_no_delays_means_no_retries(self):
         tracker = CacheReadTracker(retry_delays=())
