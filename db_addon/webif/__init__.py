@@ -58,7 +58,7 @@ class WebInterface(SmartPluginWebIf):
         self.tplenv = self.init_template_environment()
 
     @cherrypy.expose
-    def index(self, reload=None, action=None, item_path=None, active=None, option=None):
+    def index(self, reload=None, action=None, item_path=None, option=None):
         """
         Build index.html for cherrypy
 
@@ -81,10 +81,6 @@ class WebInterface(SmartPluginWebIf):
                 )
                 self.plugin._clean_item_cache(item=item_path)
 
-            elif action == '_activate_item_calculation' and item_path is not None and active is not None:
-                self.logger.info(f'Item calculation of item={item_path} will be set to {bool(int(active))} via WebIF.')
-                self.plugin._activate_item_calculation(item=item_path, active=bool(int(active)))
-
         return tmpl.render(
             p=self.plugin,
             webif_pagelength=pagelength,
@@ -93,9 +89,17 @@ class WebInterface(SmartPluginWebIf):
             plugin_shortname=self.plugin.get_shortname(),
             plugin_version=self.plugin.get_version(),
             plugin_info=self.plugin.get_info(),
-            maintenance=True if self.plugin.log_level < 20 else False,
-            paused=not (self.plugin.alive),
         )
+
+    @staticmethod
+    def _display_value(value) -> str:
+        """*value* as the item table shows it: numbers with up to two decimals, a long text cut off"""
+        if isinstance(value, float):
+            value = round(value, 2)
+            if value.is_integer():
+                value = int(value)
+        text = json.dumps(value, default=str) if isinstance(value, (list, dict)) else str(value)
+        return text if len(text) <= 40 else f'{text[:37]} ...'
 
     @cherrypy.expose
     def get_data_html(self, dataSet=None):
@@ -114,7 +118,7 @@ class WebInterface(SmartPluginWebIf):
             data['items'] = {}
             for item in self.plugin.get_item_list('db_addon', 'function'):
                 data['items'][item.property.path] = {}
-                data['items'][item.property.path]['value'] = item.property.value
+                data['items'][item.property.path]['value'] = self._display_value(item.property.value)
                 data['items'][item.property.path]['last_update'] = item.property.last_update.strftime(
                     '%d.%m.%Y %H:%M:%S'
                 )
@@ -123,6 +127,7 @@ class WebInterface(SmartPluginWebIf):
                 )
 
             data['maintenance'] = True if self.plugin.log_level == 10 else False
+            data['plugin_suspended'] = self.plugin.suspended
             data['queue_length'] = self.plugin.queue_backlog()
             data['active_queue_item'] = self.plugin.active_queue_item
 
@@ -159,12 +164,8 @@ class WebInterface(SmartPluginWebIf):
             elif cmd.startswith('pause_plugin'):
                 self.logger.debug(f'pause_plugin {cmd=}')
                 cmd, value = cmd.split(',')
-                if value == 'True':
-                    self.plugin.stop()
-                else:
-                    self.plugin.run()
-                self.logger.warning(f'Plugin will be set to paused: {value} via WebIF.')
-                result = not (self.plugin.alive)
+                self.logger.warning(f'Plugin will be set to suspended: {value} via WebIF.')
+                result = self.plugin.suspend(value == 'True')
                 self.logger.debug(f'Result for web interface: {result}')
                 return json.dumps(result).encode('utf-8')
 

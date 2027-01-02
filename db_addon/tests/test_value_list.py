@@ -12,25 +12,30 @@ class TestPrepareValueList(TestDatabaseBase):
     def setUp(self):
         self.addon = addon_for(self, self.plugin())
         self.item = get_item(self, 'main.num')
-        self.day = datetime.datetime(2026, 1, 5)
+        yesterday = self.addon.shtime.now() - datetime.timedelta(days=1)
+        self.day = yesterday.replace(hour=0, minute=0, second=0, microsecond=0, tzinfo=None)
 
     def ts(self, hour=0, minute=0):
         """Timestamp in seconds of *hour*:*minute* on the test day."""
         return self.addon._datetime_to_timestamp(self.day.replace(hour=hour, minute=minute))
 
-    def value_list(self, raw, data_con_func):
-        with mock.patch.object(self.addon, '_query_item', return_value=raw):
+    def entry(self, value, minutes, hour=0, minute=0):
+        """Log entry of *value*, held for *minutes* from *hour*:*minute* on."""
+        return (self.ts(hour, minute) * 1000, minutes * 60_000, value)
+
+    def value_list(self, entries, data_con_func):
+        with mock.patch.object(self.addon, '_query_item', return_value=entries):
             return self.addon._prepare_value_list(
-                database_item=self.item, timeframe='day', start=1, end=0, data_con_func=data_con_func
+                database_item=self.item, timeframe='day', start=1, end=1, data_con_func=data_con_func
             )
 
     def test_concentration_without_block_works_per_hour(self):
-        raw = [[self.ts(0, 0) * 1000, 2], [self.ts(0, 30) * 1000, 7], [self.ts(1, 0) * 1000, 4]]
+        entries = [self.entry(2, 30), self.entry(7, 30, 0, 30), self.entry(4, 60, 1)]
 
-        self.assertEqual([[self.ts(0), 7], [self.ts(1), 4]], self.value_list(raw, 'max'))
+        self.assertEqual([[self.ts(0), 7], [self.ts(1), 4]], self.value_list(entries, 'max'))
 
     def test_two_step_concentration_works_on_the_result_of_the_first_step(self):
-        raw = [[self.ts(0, 0) * 1000, 0], [self.ts(0, 30) * 1000, 30], [self.ts(1, 0) * 1000, 6]]
+        entries = [self.entry(0, 30), self.entry(30, 30, 0, 30), self.entry(6, 60, 1)]
 
         # first value per hour: 0 and 6, their average 3 (not 12, the average of all values)
-        self.assertEqual([[self.ts(), 3.0]], self.value_list(raw, 'first_hour_avg_day'))
+        self.assertEqual([[self.ts(), 3.0]], self.value_list(entries, 'first_hour_avg_day'))

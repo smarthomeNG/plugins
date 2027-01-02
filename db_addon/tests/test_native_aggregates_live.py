@@ -9,7 +9,7 @@ retention, the db_addon instance uses that database plugin.
 """
 
 from plugins.database.tests.test_timescale_native_live import TimescaleLiveTestBase
-from plugins.db_addon.tests.base import addon_for
+from plugins.db_addon.tests.base import addon_for, get_item
 
 
 class TestConsumptionAfterRawDataDropped(TimescaleLiveTestBase):
@@ -35,4 +35,22 @@ class TestConsumptionAfterRawDataDropped(TimescaleLiveTestBase):
         result = self.addon._query_item(
             func='last', database_item=item, timeframe='day', start=50, end=50, ignore_value_list=['!= 0']
         )
-        self.assertEqual([[0, 0]], result)
+        self.assertEqual([[None, None]], result)
+
+    def test_filtered_meter_values_of_dropped_periods_are_missing(self):
+        params = {'database_item': get_item(self, 'main.maxage'), 'timeframe': 'day', 'ignore_value_list': ['!= 0']}
+        self.assertIsNone(self.addon._handle_zaehlerstand({**params, 'start': 50, 'end': 50}))
+        self.assertIsNone(self.addon._handle_verbrauch({**params, 'start': 51, 'end': 50}))
+        # the start reading of this period is gone, the end reading is not
+        self.assertIsNone(self.addon._handle_verbrauch({**params, 'start': 55, 'end': 0}))
+        series = self.addon._handle_zaehlerstand_serie({**params, 'start': 55})
+        self.assertIsNone(series[0][1])
+        self.assertIsNotNone(series[-1][1])
+
+    def test_periods_reaching_into_dropped_data_are_computed_with_a_warning(self):
+        item = get_item(self, 'main.maxage')
+        with self.assertLogs(self.addon.logger, 'WARNING') as logs:
+            result = self.addon._query_item(func='min', database_item=item, timeframe='day', start=55, end=0)
+        # the meter read about 12 when the period began, the raw data left starts later
+        self.assertGreater(result[0][1], 30)
+        self.assertIn('main.maxage', logs.output[0])

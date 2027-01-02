@@ -1123,7 +1123,7 @@ ITEM_ATTRIBUTES = {
             'item_type': 'list',
             'cycle': 'monthly',
             'params': None,
-            'description': 'monatliche Wärmesumme der letzten 24 Monate (noch nicht umgesetzt, das Item erhält keinen Wert)',
+            'description': 'monatliche Wärmesumme der letzten 24 Monate',
         },
         'serie_kaeltesumme_monat_24m': {
             'cat': 'serie',
@@ -1131,7 +1131,7 @@ ITEM_ATTRIBUTES = {
             'item_type': 'list',
             'cycle': 'monthly',
             'params': None,
-            'description': 'monatliche Kältesumme der letzten 24 Monate (noch nicht umgesetzt, das Item erhält keinen Wert)',
+            'description': 'monatliche Kältesumme der letzten 24 Monate',
         },
         'serie_tagesmittelwert_0d': {
             'cat': 'serie',
@@ -1169,7 +1169,7 @@ ITEM_ATTRIBUTES = {
             'cat': 'gen',
             'sub_cat': None,
             'item_type': 'num',
-            'cycle': None,
+            'cycle': 'daily',
             'params': None,
             'description': 'Ausgabe des ältesten Wertes des entsprechenden "Parent-Items" mit database Attribut',
         },
@@ -1177,7 +1177,7 @@ ITEM_ATTRIBUTES = {
             'cat': 'gen',
             'sub_cat': None,
             'item_type': 'list',
-            'cycle': None,
+            'cycle': 'daily',
             'params': None,
             'description': 'Ausgabe des Timestamp des ältesten Eintrages des entsprechenden "Parent-Items" mit database Attribut',
         },
@@ -1283,7 +1283,15 @@ ITEM_ATTRIBUTES = {
             'item_type': 'list',
             'cycle': 'daily',
             'params': (['timeframe', 'start', 'end'], [], {'data_con_func': 'avg_hour'}),
-            'description': 'Berechnet die Tagesmittelwert auf Basis der stündlichen Durchschnittswerte eines Tages für die angegebene Anzahl von Tagen (timeframe=day, count=integer)',
+            'description': 'Berechnet den Tagesmittelwert auf Basis der stündlichen Durchschnittswerte eines Tages für die angegebene Anzahl von Tagen (timeframe=day, count=integer)',
+        },
+        'tagesmitteltemperatur': {
+            'cat': 'tagesmittel',
+            'sub_cat': 'complex',
+            'item_type': 'list',
+            'cycle': 'daily',
+            'params': (['timeframe', 'start', 'end'], [], {'data_con_func': 'avg_hour'}),
+            'description': 'Anderer Name für tagesmittelwert',
         },
         'db_request': {
             'cat': 'complex',
@@ -1304,6 +1312,14 @@ ITEM_ATTRIBUTES = {
             'cycle': 'timeframe',
             'params': (['func', 'timeframe', 'start'], ['end'], {}),
             'description': 'Ermittelt einen min/max/avg Wert für einen bestimmen Zeitraum:  db_addon_params: (func=mandatory, timeframe=mandatory, start=mandatory, end=optional)',
+        },
+        'minmax_last': {
+            'cat': 'wertehistorie',
+            'sub_cat': 'complex',
+            'item_type': 'num',
+            'cycle': 'timeframe',
+            'params': (['func', 'timeframe', 'start'], ['end'], {}),
+            'description': 'Anderer Name für minmax',
         },
         'verbrauch': {
             'cat': 'verbrauch',
@@ -1333,6 +1349,14 @@ ITEM_ATTRIBUTES = {
         }
     },
     'db_addon_admin': {
+        'suspend': {
+            'cat': 'admin',
+            'sub_cat': None,
+            'item_type': 'bool',
+            'cycle': None,
+            'params': None,
+            'description': 'Unterbricht die Aktivitäten des Plugin',
+        },
         'recalc_all': {
             'cat': 'admin',
             'sub_cat': None,
@@ -1568,51 +1592,45 @@ def check_plugin_yaml_structs():
     print('   Check complete.')
 
 
-def update_user_doc():
-    # Update user_doc.rst
+def update_user_doc(doc_file: str = DOC_FILE_NAME):
+    """Replace the chapter of *doc_file* which lists the item attributes"""
     print()
-    print(f'## Start updating DB-Addon-Attributes and descriptions in {DOC_FILE_NAME}!"')
-    attribute_list = [
-        "Dieses Kapitel wurde automatisch durch Ausführen des Skripts in der Datei 'item_attributes_master.py' erstellt.\n",
+    print(f'## Start updating DB-Addon-Attributes and descriptions in {doc_file}!')
+    chapter = [
+        "Die folgenden Kapitel wurde automatisch durch Ausführen des Skripts in der Datei 'item_attributes_master.py' erstellt.\n",
         '\n',
         'Nachfolgend eine Auflistung der möglichen Attribute für das Plugin im Format: Attribute: Beschreibung | Berechnungszyklus | Item-Type\n',
         '\n',
     ]
 
-    for attribute in ITEM_ATTRIBUTES:
-        attribute_list.append('\n')
-        attribute_list.append(f'{attribute}\n')
-        attribute_list.append('-' * len(attribute))
-        attribute_list.append('\n')
-        attribute_list.append('\n')
-
-        for db_addon_fct in ITEM_ATTRIBUTES[attribute]:
-            attribute_list.append(
-                f'- {db_addon_fct}: {ITEM_ATTRIBUTES[attribute][db_addon_fct]["description"]} '
-                f'| Berechnung: {ITEM_ATTRIBUTES[attribute][db_addon_fct]["cycle"]} '
-                f'| Item-Type: {ITEM_ATTRIBUTES[attribute][db_addon_fct]["item_type"]}\n'
+    for attribute, values in ITEM_ATTRIBUTES.items():
+        chapter.append(f'{attribute}\n{"-" * len(attribute)}\n\n')
+        for name, value in values.items():
+            calculation = value['cycle'] or ('onchange' if value['sub_cat'] == 'onchange' else 'no')
+            chapter.append(
+                f'- {name}: {value["description"]} | Berechnung: {calculation} | Item-Type: {value["item_type"]}\n\n'
             )
-            attribute_list.append('\n')
+        chapter.append('\n')
+    chapter.append('\n')
 
-    with open(DOC_FILE_NAME, 'r', encoding='utf-8') as file:
+    with open(doc_file, 'r', encoding='utf-8') as file:
         lines = file.readlines()
 
+    # the chapter begins with the line above and ends before the chapter 'Beispiele'
     start = end = None
     for i, line in enumerate(lines):
-        if 'Verfügbare Item-Attribute' in line:
-            start = i + 3
-        if 'Beispiele für vordefinierte Auswertungen' in line:
-            end = i - 1
+        if line.startswith('Die folgenden Kapitel wurde'):
+            start = i
+        if start is not None and line.rstrip() == 'Beispiele':
+            end = i
+            break
+    if end is None:
+        raise ValueError(f'Chapter with the item attributes not found in {doc_file}, nothing changed')
 
-    part1 = lines[0:start]
-    part3 = lines[end : len(lines)]
-    new_lines = part1 + attribute_list + part3
+    with open(doc_file, 'w', encoding='utf-8') as file:
+        file.writelines(lines[:start] + chapter + lines[end:])
 
-    with open(DOC_FILE_NAME, 'w', encoding='utf-8') as file:
-        for line in new_lines:
-            file.write(line)
-
-    print(f'   Successfully updated DB-Addon-Attributes in {DOC_FILE_NAME}!')
+    print(f'   Successfully updated DB-Addon-Attributes in {doc_file}!')
 
 
 if __name__ == '__main__':
