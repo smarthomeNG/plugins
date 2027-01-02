@@ -1,122 +1,2051 @@
 # Metadata for the plugin
 plugin:
     # Global plugin attributes
-    type: gateway                  # plugin type (gateway, interface, protocol, system, web)
+    type: gateway                   # plugin type (gateway, interface, protocol, system, web)
     description:
-        de: 'Plugin zur Anbindung an das Viessmann Backend an SmartHomeNG'
-        en: 'Plugin to connect the Viessmann backend with SmartHomeNG'
-    maintainer: aschwith 
-    tester: 'n/a'
-    state: develop
-    keywords: Viessmann, ViCare, Vitocontrol
-    #documentation: 
+        de: 'Anbindung von Viessmann Geräten über das ViCare Backend'
+        en: 'Connects Viessmann devices through the ViCare backend'
+    maintainer: aschwith
+    state: develop                  # Initial 'develop'. change to 'ready' when done with development
+    keywords: Viessmann ViCare Vitocal Vitodens
     support: https://knx-user-forum.de/forum/supportforen/smarthome-py/1916122-support-thread-f%C3%BCr-das-viessmann-plugin
 
-    version: 1.9.11                 # Plugin version
-    sh_minversion: '1.9.0'          # minimum shNG version to use this plugin
-    #sh_maxversion:                 # maximum shNG version to use this plugin (leave empty if latest)
-    multi_instance: False           # plugin supports multi instance
-    restartable: True
+    version: 2.0.0                  # Plugin version (must match the version specified in __init__.py)
+    sh_minversion: '2.1.0-dev.3'    # minimum shNG version to use this plugin
+    multi_instance: false           # plugin supports multi instance
+    restartable: true
     classname: Vicare               # class containing the plugin
 
 parameters:
+    pause_item:
+        type: str
+        default: ''
+        description:
+            de: 'Item, um die Ausführung des Plugins zu steuern'
+            en: 'item for controlling plugin execution'
 
     clientID:
         type: str
-        mandatory: True
+        mandatory: true
         description:
-            de: "Client ID (via Viessmann Developper API Portal generiert)"
-            en: "Client id (generated via Viessmann developper api portal)"
+            de: 'Client ID aus dem Viessmann Developer Portal'
+            en: 'client id from the Viessmann developer portal'
 
     redirectUrl:
         type: str
-        mandatory: True
+        mandatory: true
         description:
-            de: "Redirect Url (via Viessmann Developper API Portal angelegt)"
-            en: "Redirect uri (defined via Viessmann Developper API Portal)"
+            de: 'Redirect URL, genau wie im Viessmann Developer Portal eingetragen'
+            en: 'redirect url, exactly as entered in the Viessmann developer portal'
+
+    cycle:
+        type: int
+        default: 120
+        valid_min: 60
+        description:
+            de: 'Abfrage alle x Sekunden. Jede Abfrage braucht eine Anfrage je Gateway, Viessmann erlaubt etwa 1450 am Tag.'
+            en: 'Polling every x seconds. Each polling needs one request per gateway, Viessmann allows about 1450 per day.'
 
     accessToken:
         type: str
-        gui_type: readonly 
+        hide: true
+        gui_type: readonly
         description:
-            de: "Token (beim Oauth2 Verfahren generiert)"
-            en: "Token (generated during the Oauth2 procedure)"
+            de: 'Nicht mehr verwendet, wird nur aus alten Konfigurationen akzeptiert'
+            en: 'No longer used, only accepted from old configurations'
 
     refreshToken:
         type: str
-        gui_type: readonly 
+        hide: true
+        gui_type: readonly
         description:
-            de: "Refresh token (beim Oauth2 Verfahren generiert)"
-            en: "Refresh token (generated during the Oauth2 procedure)"
-
-    
+            de: 'Wird nur beim Umstieg von Version 1 einmalig übernommen. Die Token liegen in var/plugin_data/<Name des Plugins>/tokens.json.'
+            en: 'Only used once when upgrading from version 1. The tokens are stored in var/plugin_data/<name of the plugin>/tokens.json.'
 
 item_attributes:
-    # Definition of item attributes defined by this plugin (enter 'item_attributes: NONE', if section should be empty)
-    vicare_tx_key:
+    vicare_feature:
         type: str
         description:
-            de: 'Key für das Senden von Kommandos an das Viessmann Backend'
-            en: 'Key for sending commands to the Viessmann backend'
-        valid_list:
-        - 'heating.circuits.1.operating.programs.normal'
-        - 'heating.circuits.1.operating.programs.reduced'
-        - 'heating.dhw.temperature.main'
-        - 'heating.dhw.operating.modes.active'
-        - 'heating.circuits.1.operating.modes.active'
-        - 'heating.dhw.oneTimeCharge'
+            de: 'Name des Merkmals zum Lesen und Senden (Groß-/Kleinschreibung egal), z. B. heating.dhw.temperature.main. Außerdem onlineStatus (Backend erreichbar) und boilerSerial (Seriennummer). Das Webinterface zeigt alle Merkmale.'
+            en: 'name of the feature for reading and sending (in any case), e.g. heating.dhw.temperature.main. Also onlineStatus (backend reachable) and boilerSerial (serial number). The web interface shows all features.'
 
-    vicare_tx_path:
-        type: list
+    vicare_property:
+        type: str
         description:
-            de: 'Array mit Einträgen zum Pfad des Sendekommandos im Feature command'
-            en: 'Array of entries to find command in json response'
+            de: 'Eigenschaft des Merkmals, z. B. starts, oder ein Teil davon, z. B. day.0 für den ersten Eintrag einer Liste. Ohne Angabe gilt value oder die einzige Eigenschaft. Mit none sendet das Item nur.'
+            en: 'property of the feature, e.g. starts, or a part of it, e.g. day.0 for the first entry of a list. The default is value or the only property. With none the item only sends.'
 
+    vicare_command:
+        type: str
+        description:
+            de: 'Befehl des Merkmals, z. B. setTargetTemperature. Hat er mehrere Parameter, folgt der Name des Parameters, z. B. setCurve.slope. Ein Befehl ohne Parameter, z. B. activate, wird bei True gesendet.'
+            en: 'command of the feature, e.g. setTargetTemperature. If it has several parameters, the name of the parameter follows, e.g. setCurve.slope. A command without parameters, e.g. activate, is sent with True.'
+
+    vicare_number:
+        type: str
+        description:
+            de: 'Nummer, die in vicare_feature für {n} eingesetzt wird, z. B. der Heizkreis in heating.circuits.{n}.heating.curve. Damit gilt ein Struct für alle Heizkreise.'
+            en: 'number which replaces {n} in vicare_feature, e.g. the circuit in heating.circuits.{n}.heating.curve. So one struct fits all circuits.'
+
+    vicare_read_after_write:
+        type: num
+        valid_min: 0
+        description:
+            de: 'Zeit in Sekunden, nach der ein gesendeter Befehl durch eine zusätzliche Abfrage geprüft wird, mindestens 2. Ohne Angabe oder mit 0 folgt erst die nächste normale Abfrage.'
+            en: 'time in seconds after which a sent command is checked by an additional request, at least 2. Without it or with 0 the next regular request follows.'
+
+    # notation of version 1
     vicare_rx_key:
         type: str
         description:
-            de: 'Key für den Empfang von Statusinformationen aus dem Viessmann Backend'
-            en: 'Key for receiving status informations from the Viessmann backend'
-        valid_list:
-        - 'boilerSerial'
-        - 'onlineStatus'
-        - 'heating.circuits.1.sensors.temperature.supply'
-        - 'heating.circuits.1.operating.programs.active'
-        - 'heating.circuits.1.operating.modes.heating'
-        - 'heating.circuits.1.operating.modes.active'
-        - 'heating.gas.consumption.total'
-        - 'heating.gas.consumption.summary.dhw'
-        - 'heating.gas.consumption.summary.heating'
-        - 'heating.circuits.1.operating.programs.comfort'
-        - 'heating.circuits.1.operating.programs.normal'
-        - 'heating.circuits.1.operating.programs.reduced'
-        - 'heating.circuits.1.circulation.pump'
-        - 'heating.operating.programs.holiday'
-        - 'heating.dhw'
-        - 'heating.dhw.temperature.main'
-        - 'heating.dhw.oneTimeCharge'
-        - 'heating.dhw.operating.modes.active'
-        - 'heating.dhw.sensors.temperature.dhwCylinder'
-        - 'heating.dhw.sensors.temperature.hotWaterStorage'
-        - 'heating.boiler.sensors.temperature.commonSupply'
-        - 'heating.boiler.temperature'
-        - 'heating.sensors.temperature.outside'
-        - 'heating.power.consumption.summary.heating'
-        - 'heating.power.consumption.total'
-        - 'device.messages.errors.raw'
+            de: 'Schreibweise von Version 1, einfacher ist vicare_feature. Name des Merkmals, z. B. heating.sensors.temperature.outside. Außerdem onlineStatus (Backend erreichbar) und boilerSerial (Seriennummer), beide ohne vicare_path. Das Webinterface zeigt alle Merkmale.'
+            en: 'notation of version 1, vicare_feature is easier. Name of the feature, e.g. heating.sensors.temperature.outside. Also onlineStatus (backend reachable) and boilerSerial (serial number), both without vicare_path. The web interface shows all features.'
 
     vicare_path:
         type: list
         description:
-            de: 'Array mit Pfad zur Eigenschaft in Feature property'
-            en: 'Array of entries with path to find respective property in json response'
+            de: "Schreibweise von Version 1, einfacher ist vicare_property. Pfad zum Wert im Merkmal, z. B. ['value', 'value']. Eine Zahl wählt den Eintrag einer Liste."
+            en: "notation of version 1, vicare_property is easier. Path to the value in the feature, e.g. ['value', 'value']. A number selects the entry of a list."
 
+    vicare_tx_key:
+        type: str
+        description:
+            de: 'Schreibweise von Version 1, einfacher ist vicare_feature. Name des Merkmals, dessen Befehl das Item sendet'
+            en: 'notation of version 1, vicare_feature is easier. Name of the feature whose command is sent by the item'
 
-plugin_functions: NONE 
+    vicare_tx_path:
+        type: list
+        description:
+            de: "Schreibweise von Version 1, einfacher ist vicare_command. Befehl und Parameter, z. B. ['setMode', 'params', 'mode']. Ein Befehl ohne Parameter, z. B. ['activate'], wird bei True gesendet."
+            en: "notation of version 1, vicare_command is easier. Command and parameter, e.g. ['setMode', 'params', 'mode']. A command without parameters, e.g. ['activate'], is sent with True."
 
-logic_parameters: NONE
+    vicare_device_id:
+        type: str
+        description:
+            de: 'ID des Geräts, falls mehrere Geräte das Merkmal haben, bei mehreren Gateways <Seriennummer>/<ID>. Ohne Angabe gilt das Heizgerät.'
+            en: 'id of the device if several devices have the feature, with several gateways <serial number>/<id>. The heating device is used by default.'
+
+    vicare_device_data:
+        type: str
+        description:
+            de: 'Schlüssel der Geräteinformation, z. B. modelId oder online, braucht vicare_device_id'
+            en: 'key of the device information, e.g. modelId or online, needs vicare_device_id'
 
 item_structs:
+    device:
+        device_id:
+            type: str
+            vicare_device_id: ..:_device_id
+            vicare_device_data: id
+            visu_acl: ro
+        fingerprint:
+            type: str
+            vicare_device_id: ..:_device_id
+            vicare_device_data: fingerprint
+            visu_acl: ro
+        model_id:
+            type: str
+            vicare_device_id: ..:_device_id
+            vicare_device_data: modelId
+            visu_acl: ro
+        model_version:
+            type: str
+            vicare_device_id: ..:_device_id
+            vicare_device_data: modelVersion
+            visu_acl: ro
+        device_name:
+            type: str
+            vicare_device_id: ..:_device_id
+            vicare_device_data: name
+            visu_acl: ro
+        device_type:
+            type: str
+            vicare_device_id: ..:_device_id
+            vicare_device_data: type
+            visu_acl: ro
+        roles:
+            type: list
+            vicare_device_id: ..:_device_id
+            vicare_device_data: roles
+            visu_acl: ro
+        status:
+            type: str
+            vicare_device_id: ..:_device_id
+            vicare_device_data: status
+            visu_acl: ro
+        online:
+            type: bool
+            vicare_device_id: ..:_device_id
+            vicare_device_data: online
+            visu_acl: ro
+
+    energy_statistics:
+        tag:
+            type: list
+            vicare_feature: ..:_rx_key
+            vicare_property: day
+            visu_acl: ro
+        woche:
+            type: list
+            vicare_feature: ..:_rx_key
+            vicare_property: week
+            visu_acl: ro
+        monat:
+            type: list
+            vicare_feature: ..:_rx_key
+            vicare_property: month
+            visu_acl: ro
+        jahr:
+            type: list
+            vicare_feature: ..:_rx_key
+            vicare_property: year
+            visu_acl: ro
+
+    energy_total:
+        aktueller_tag:
+            type: num
+            vicare_feature: ..:_rx_key
+            vicare_property: currentDay
+            visu_acl: ro
+        sieben_tage:
+            type: num
+            vicare_feature: ..:_rx_key
+            vicare_property: lastSevenDays
+        aktueller_monat:
+            type: num
+            vicare_feature: ..:_rx_key
+            vicare_property: currentMonth
+        letzter_monat:
+            type: num
+            vicare_feature: ..:_rx_key
+            vicare_property: lastMonth
+        aktuelles_jahr:
+            type: num
+            vicare_feature: ..:_rx_key
+            vicare_property: currentYear
+        letztes_jahr:
+            type: num
+            vicare_feature: ..:_rx_key
+            vicare_property: lastYear
+
+# Anlage allgemein
+    anlage:
+        online:
+            type: bool
+            visu_acl: ro
+            vicare_feature: onlineStatus
+        aussentemperatur:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.sensors.temperature.outside
+        aussentemperatur_gedaempft:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.calculated.temperature.outside
+        anlagendruck:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.sensors.pressure.supply
+        kesseltyp:
+            type: str
+            visu_acl: ro
+            vicare_feature: heating.device.variant
+        geraetetyp:
+            type: str
+            visu_acl: ro
+            vicare_feature: device.variant
+        externe_sperre:
+            type: bool
+            visu_acl: ro
+            vicare_feature: heating.external.lock
+        externe_sperre_geraet:
+            type: bool
+            visu_acl: ro
+            vicare_feature: device.lock.external
+        stoerungssperre:
+            type: bool
+            visu_acl: ro
+            vicare_feature: device.lock.malfunction
+        netzbetreiber_steuerung:
+            type: str
+            visu_acl: ro
+            vicare_feature: device.power.consumption.limitation
+        netzbetreiber_status:
+            type: str
+            visu_acl: ro
+            vicare_feature: device.power.statusReport.consumption
+            vicare_property: status
+        netzbetreiber_grenze:
+            type: num
+            visu_acl: ro
+            vicare_feature: device.power.statusReport.consumption
+            vicare_property: limit
+        meldungen_fehler:
+            type: list
+            visu_acl: ro
+            vicare_feature: device.messages.errors.raw
+        meldungen_info:
+            type: list
+            visu_acl: ro
+            vicare_feature: device.messages.info.raw
+        meldungen_service:
+            type: list
+            visu_acl: ro
+            vicare_feature: device.messages.service.raw
+        meldungen_status:
+            type: list
+            visu_acl: ro
+            vicare_feature: device.messages.status.raw
+        urlaub:
+            type: bool
+            visu_acl: ro
+            vicare_feature: heating.operating.programs.holiday
+            vicare_property: active
+        urlaub_beginn:
+            type: str
+            visu_acl: ro
+            vicare_feature: heating.operating.programs.holiday
+            vicare_property: start
+        urlaub_ende:
+            type: str
+            visu_acl: ro
+            vicare_feature: heating.operating.programs.holiday
+            vicare_property: end
+        urlaub_zuhause:
+            type: bool
+            visu_acl: ro
+            vicare_feature: heating.operating.programs.holidayAtHome
+            vicare_property: active
+        urlaub_zuhause_beginn:
+            type: str
+            visu_acl: ro
+            vicare_feature: heating.operating.programs.holidayAtHome
+            vicare_property: start
+        urlaub_zuhause_ende:
+            type: str
+            visu_acl: ro
+            vicare_feature: heating.operating.programs.holidayAtHome
+            vicare_property: end
+        wlan_signal:
+            type: num
+            visu_acl: ro
+            vicare_feature: tcu.wifi
+
+    # Heizkreis, _nummer ist die Nummer des Heizkreises
+    heizkreis:
+        _nummer: 0
+        name:
+            type: str
+            visu_acl: ro
+            vicare_feature: heating.circuits.{n}.name
+            vicare_number: ..:_nummer
+        aktiv:
+            type: bool
+            visu_acl: ro
+            vicare_feature: heating.circuits.{n}
+            vicare_number: ..:_nummer
+            vicare_property: active
+        betriebsart:
+            type: str
+            visu_acl: rw
+            vicare_feature: heating.circuits.{n}.operating.modes.active
+            vicare_number: ..:_nummer
+            vicare_command: setMode
+            vicare_read_after_write: 5
+        programm:
+            type: str
+            visu_acl: ro
+            vicare_feature: heating.circuits.{n}.operating.programs.active
+            vicare_number: ..:_nummer
+        pumpe:
+            type: str
+            visu_acl: ro
+            vicare_feature: heating.circuits.{n}.circulation.pump
+            vicare_number: ..:_nummer
+        vorlauftemperatur:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.circuits.{n}.sensors.temperature.supply
+            vicare_number: ..:_nummer
+        vorlauftemperatur_soll:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.circuits.{n}.temperature
+            vicare_number: ..:_nummer
+        vorlauftemperatur_min:
+            type: num
+            visu_acl: rw
+            vicare_feature: heating.circuits.{n}.temperature.levels
+            vicare_number: ..:_nummer
+            vicare_property: min
+            vicare_command: setMin
+            vicare_read_after_write: 5
+        vorlauftemperatur_max:
+            type: num
+            visu_acl: rw
+            vicare_feature: heating.circuits.{n}.temperature.levels
+            vicare_number: ..:_nummer
+            vicare_property: max
+            vicare_command: setMax
+            vicare_read_after_write: 5
+        raumtemperatur:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.circuits.{n}.sensors.temperature.room
+            vicare_number: ..:_nummer
+        taupunkt:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.circuits.{n}.sensors.humidity.dewpoint
+            vicare_number: ..:_nummer
+        heizkurve_neigung:
+            type: num
+            visu_acl: rw
+            vicare_feature: heating.circuits.{n}.heating.curve
+            vicare_number: ..:_nummer
+            vicare_property: slope
+            vicare_command: setCurve.slope
+            vicare_read_after_write: 5
+        heizkurve_niveau:
+            type: num
+            visu_acl: rw
+            vicare_feature: heating.circuits.{n}.heating.curve
+            vicare_number: ..:_nummer
+            vicare_property: shift
+            vicare_command: setCurve.shift
+            vicare_read_after_write: 5
+        soll_normal_heizen:
+            type: num
+            visu_acl: rw
+            vicare_feature: heating.circuits.{n}.operating.programs.normalHeating
+            vicare_number: ..:_nummer
+            vicare_property: temperature
+            vicare_command: setTemperature
+            vicare_read_after_write: 5
+        soll_komfort_heizen:
+            type: num
+            visu_acl: rw
+            vicare_feature: heating.circuits.{n}.operating.programs.comfortHeating
+            vicare_number: ..:_nummer
+            vicare_property: temperature
+            vicare_command: setTemperature
+            vicare_read_after_write: 5
+        soll_reduziert_heizen:
+            type: num
+            visu_acl: rw
+            vicare_feature: heating.circuits.{n}.operating.programs.reducedHeating
+            vicare_number: ..:_nummer
+            vicare_property: temperature
+            vicare_command: setTemperature
+            vicare_read_after_write: 5
+        soll_normal_kuehlen:
+            type: num
+            visu_acl: rw
+            vicare_feature: heating.circuits.{n}.operating.programs.normalCooling
+            vicare_number: ..:_nummer
+            vicare_property: temperature
+            vicare_command: setTemperature
+            vicare_read_after_write: 5
+        soll_komfort_kuehlen:
+            type: num
+            visu_acl: rw
+            vicare_feature: heating.circuits.{n}.operating.programs.comfortCooling
+            vicare_number: ..:_nummer
+            vicare_property: temperature
+            vicare_command: setTemperature
+            vicare_read_after_write: 5
+        soll_reduziert_kuehlen:
+            type: num
+            visu_acl: rw
+            vicare_feature: heating.circuits.{n}.operating.programs.reducedCooling
+            vicare_number: ..:_nummer
+            vicare_property: temperature
+            vicare_command: setTemperature
+            vicare_read_after_write: 5
+        soll_normal:
+            type: num
+            visu_acl: rw
+            vicare_feature: heating.circuits.{n}.operating.programs.normal
+            vicare_number: ..:_nummer
+            vicare_property: temperature
+            vicare_command: setTemperature
+            vicare_read_after_write: 5
+        soll_komfort:
+            type: num
+            visu_acl: rw
+            vicare_feature: heating.circuits.{n}.operating.programs.comfort
+            vicare_number: ..:_nummer
+            vicare_property: temperature
+            vicare_command: setTemperature
+            vicare_read_after_write: 5
+        soll_reduziert:
+            type: num
+            visu_acl: rw
+            vicare_feature: heating.circuits.{n}.operating.programs.reduced
+            vicare_number: ..:_nummer
+            vicare_property: temperature
+            vicare_command: setTemperature
+            vicare_read_after_write: 5
+        sommersparen:
+            type: bool
+            visu_acl: ro
+            vicare_feature: heating.circuits.{n}.operating.programs.summerEco
+            vicare_number: ..:_nummer
+        sommersparen_aktiviert:
+            type: bool
+            visu_acl: ro
+            vicare_feature: heating.circuits.{n}.configuration.summerEco.absolute
+            vicare_number: ..:_nummer
+            vicare_property: active
+        sommersparen_schwelle:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.circuits.{n}.configuration.summerEco.absolute
+            vicare_number: ..:_nummer
+            vicare_property: threshold
+        frostschutz:
+            type: str
+            visu_acl: ro
+            vicare_feature: heating.circuits.{n}.frostprotection
+            vicare_number: ..:_nummer
+        zeitprogramm:
+            type: dict
+            visu_acl: rw
+            vicare_feature: heating.circuits.{n}.heating.schedule
+            vicare_number: ..:_nummer
+            vicare_property: entries
+            vicare_command: setSchedule
+            vicare_read_after_write: 5
+
+    # Warmwasser
+    warmwasser:
+        aktiv:
+            type: bool
+            visu_acl: ro
+            vicare_feature: heating.dhw
+            vicare_property: active
+        status:
+            type: str
+            visu_acl: ro
+            vicare_feature: heating.dhw
+            vicare_property: status
+        ladung:
+            type: bool
+            visu_acl: ro
+            vicare_feature: heating.dhw.charging
+        betriebsart:
+            type: str
+            visu_acl: rw
+            vicare_feature: heating.dhw.operating.modes.active
+            vicare_command: setMode
+            vicare_read_after_write: 5
+        temperatur:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.dhw.sensors.temperature.dhwCylinder
+        temperatur_mitte:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.dhw.sensors.temperature.dhwCylinder.middle
+        speicher_temperatur:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.dhw.sensors.temperature.hotWaterStorage
+        speicher_temperatur_oben:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.dhw.sensors.temperature.hotWaterStorage.top
+        speicher_temperatur_mitte:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.dhw.sensors.temperature.hotWaterStorage.middle
+        soll:
+            type: num
+            visu_acl: rw
+            vicare_feature: heating.dhw.temperature.main
+            vicare_command: setTargetTemperature
+            vicare_read_after_write: 5
+        soll_2:
+            type: num
+            visu_acl: rw
+            vicare_feature: heating.dhw.temperature.temp2
+            vicare_command: setTargetTemperature
+            vicare_read_after_write: 5
+        hysterese_ein:
+            type: num
+            visu_acl: rw
+            vicare_feature: heating.dhw.temperature.hysteresis
+            vicare_property: switchOnValue
+            vicare_command: setHysteresisSwitchOnValue
+            vicare_read_after_write: 5
+        hysterese_aus:
+            type: num
+            visu_acl: rw
+            vicare_feature: heating.dhw.temperature.hysteresis
+            vicare_property: switchOffValue
+            vicare_command: setHysteresisSwitchOffValue
+            vicare_read_after_write: 5
+        einmalladung:
+            type: bool
+            visu_acl: rw
+            vicare_feature: heating.dhw.oneTimeCharge
+            vicare_command: setActive
+            vicare_read_after_write: 5
+        hygiene:
+            type: bool
+            visu_acl: rw
+            vicare_feature: heating.dhw.hygiene
+            vicare_property: enabled
+            vicare_command: setEnabled
+            vicare_read_after_write: 5
+        zirkulationspumpe:
+            type: str
+            visu_acl: ro
+            vicare_feature: heating.dhw.pumps.circulation
+        zeitprogramm:
+            type: dict
+            visu_acl: rw
+            vicare_feature: heating.dhw.schedule
+            vicare_property: entries
+            vicare_command: setSchedule
+            vicare_read_after_write: 5
+        zeitprogramm_zirkulation:
+            type: dict
+            visu_acl: rw
+            vicare_feature: heating.dhw.pumps.circulation.schedule
+            vicare_property: entries
+            vicare_command: setSchedule
+            vicare_read_after_write: 5
+
+    # Wärmepumpe mit Kältekreis, Wasserkreisen und Puffer
+    waermepumpe:
+        verdichter:
+            aktiv:
+                type: bool
+                visu_acl: ro
+                vicare_feature: heating.compressors.0
+                vicare_property: active
+            phase:
+                type: str
+                visu_acl: ro
+                vicare_feature: heating.compressors.0
+                vicare_property: phase
+            drehzahl:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.compressors.0.speed.current
+            drehzahl_soll:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.compressors.0.speed.setpoint
+            leistung:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.compressors.0.sensors.power
+            nennleistung:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.compressors.0.power
+            waermeleistung:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.compressors.0.heat.production.current
+            stromverbrauch:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.compressors.0.power.consumption.current
+            starts:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.compressors.0.statistics
+                vicare_property: starts
+            stunden:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.compressors.0.statistics
+                vicare_property: hours
+            stunden_lastklasse_1:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.compressors.0.statistics.load
+                vicare_property: hoursLoadClassOne
+            stunden_lastklasse_2:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.compressors.0.statistics.load
+                vicare_property: hoursLoadClassTwo
+            stunden_lastklasse_3:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.compressors.0.statistics.load
+                vicare_property: hoursLoadClassThree
+            stunden_lastklasse_4:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.compressors.0.statistics.load
+                vicare_property: hoursLoadClassFour
+            stunden_lastklasse_5:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.compressors.0.statistics.load
+                vicare_property: hoursLoadClassFive
+            temperatur_eintritt:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.compressors.0.sensors.temperature.inlet
+            temperatur_austritt:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.compressors.0.sensors.temperature.outlet
+            temperatur_oel:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.compressors.0.sensors.temperature.oil
+            temperatur_motorraum:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.compressors.0.sensors.temperature.motorChamber
+            druck_eintritt:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.compressors.0.sensors.pressure.inlet
+            kurbelwannenheizung:
+                type: bool
+                visu_acl: ro
+                vicare_feature: heating.compressors.0.heater.crankcase
+        verdichter_2:
+            starts:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.compressors.1.statistics
+                vicare_property: starts
+            stunden:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.compressors.1.statistics
+                vicare_property: hours
+        inverter:
+            strom:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.inverters.0.sensors.power.current
+            leistung:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.inverters.0.sensors.power.output
+            temperatur:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.inverters.0.sensors.temperature.powerModule
+        kaeltekreis:
+            verfluessiger_temperatur:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.condensors.0.sensors.temperature.liquid
+            economizer_temperatur:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.economizers.0.sensors.temperature.liquid
+            verdampfer_temperatur:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.evaporators.0.sensors.temperature.liquid
+            verdampfer_ueberhitzung:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.evaporators.0.sensors.temperature.overheat
+            verdampfer_heizung:
+                type: bool
+                visu_acl: ro
+                vicare_feature: heating.evaporators.0.heater.base
+            heissgas_druck:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.sensors.pressure.hotGas
+            heissgas_temperatur:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.sensors.temperature.hotGas
+            sauggas_druck:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.sensors.pressure.suctionGas
+            sauggas_temperatur:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.sensors.temperature.suctionGas
+            fluessiggas_temperatur:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.sensors.temperature.liquidGas
+            expansionsventil_1:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.sensors.valve.0.expansion.target
+            expansionsventil_2:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.sensors.valve.1.expansion.target
+            vierwegeventil:
+                type: bool
+                visu_acl: ro
+                vicare_feature: heating.primaryCircuit.valves.fourThreeWay
+        aussengeraet:
+            abtauung:
+                type: bool
+                visu_acl: ro
+                vicare_feature: heating.outdoor.defrosting
+            luefter_1:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.primaryCircuit.fans.0.current
+            luefter_2:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.primaryCircuit.fans.1.current
+            luefterring_heizung:
+                type: bool
+                visu_acl: ro
+                vicare_feature: heating.heater.fanRing
+            kondensatwanne_heizung:
+                type: bool
+                visu_acl: ro
+                vicare_feature: heating.heater.condensatePan
+            geraeuschreduzierung:
+                type: str
+                visu_acl: ro
+                vicare_feature: heating.noise.reduction.operating.programs.active
+        primaerkreis:
+            vorlauftemperatur:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.primaryCircuit.sensors.temperature.supply
+            ruecklauftemperatur:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.primaryCircuit.sensors.temperature.return
+            drehzahl:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.primaryCircuit.sensors.rotation
+        sekundaerkreis:
+            zustand:
+                type: str
+                visu_acl: ro
+                vicare_feature: heating.secondaryCircuit.operation.state
+                vicare_property: currentValue
+            vorlauftemperatur:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.secondaryCircuit.sensors.temperature.supply
+            ruecklauftemperatur:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.sensors.temperature.return
+            volumenstrom:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.sensors.volumetricFlow.allengra
+            temperatur_volumenstromsensor:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.sensors.temperature.allengra
+            ventil:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.secondaryCircuit.valves.fourThreeWay
+                vicare_property: current
+            ventil_soll:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.secondaryCircuit.valves.fourThreeWay
+                vicare_property: target
+            ventil_stellung:
+                type: str
+                visu_acl: ro
+                vicare_feature: heating.valves.fourThreeWay.position
+            pumpe:
+                type: str
+                visu_acl: ro
+                vicare_feature: heating.boiler.pumps.internal
+            pumpe_drehzahl:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.boiler.pumps.internal.current
+            pumpe_drehzahl_soll:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.boiler.pumps.internal.target
+            vorlauftemperatur_gemeinsam:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.boiler.sensors.temperature.commonSupply
+            vorlauftemperatur_soll:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.boiler.temperature.current
+        puffer:
+            temperatur:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.bufferCylinder.sensors.temperature.main
+            temperatur_oben:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.bufferCylinder.sensors.temperature.top
+            groesse:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.configuration.bufferCylinderSize
+
+    # Heizstab
+    heizstab:
+        aktiv:
+            type: bool
+            visu_acl: ro
+            vicare_feature: heating.heatingRod
+        status:
+            type: bool
+            visu_acl: ro
+            vicare_feature: heating.heatingRod.status
+            vicare_property: overall
+        stufe_1:
+            type: bool
+            visu_acl: ro
+            vicare_feature: heating.heatingRod.status
+            vicare_property: level1
+        stufe_2:
+            type: bool
+            visu_acl: ro
+            vicare_feature: heating.heatingRod.status
+            vicare_property: level2
+        stufe_3:
+            type: bool
+            visu_acl: ro
+            vicare_feature: heating.heatingRod.status
+            vicare_property: level3
+        starts:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.heatingRod.statistics
+            vicare_property: starts
+        stunden:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.heatingRod.statistics
+            vicare_property: hours
+        freigabe_heizen:
+            type: bool
+            visu_acl: ro
+            vicare_feature: heating.configuration.heatingRod.heating
+            vicare_property: useApproved
+        freigabe_warmwasser:
+            type: bool
+            visu_acl: ro
+            vicare_feature: heating.configuration.heatingRod.dhw
+            vicare_property: useApproved
+        max_aussentemperatur:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.heatingRod.maximumOutsideTemperature
+        stromverbrauch:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.heatingRod.power.consumption.current
+        waermeleistung:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.heatingRod.heat.production.current
+        strom_heizen:
+            heute:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heatingRod.power.consumption.summary.heating
+                vicare_property: currentDay
+            sieben_tage:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heatingRod.power.consumption.summary.heating
+                vicare_property: lastSevenDays
+            monat:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heatingRod.power.consumption.summary.heating
+                vicare_property: currentMonth
+            letzter_monat:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heatingRod.power.consumption.summary.heating
+                vicare_property: lastMonth
+            jahr:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heatingRod.power.consumption.summary.heating
+                vicare_property: currentYear
+            letztes_jahr:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heatingRod.power.consumption.summary.heating
+                vicare_property: lastYear
+        strom_warmwasser:
+            heute:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heatingRod.power.consumption.summary.dhw
+                vicare_property: currentDay
+            sieben_tage:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heatingRod.power.consumption.summary.dhw
+                vicare_property: lastSevenDays
+            monat:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heatingRod.power.consumption.summary.dhw
+                vicare_property: currentMonth
+            letzter_monat:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heatingRod.power.consumption.summary.dhw
+                vicare_property: lastMonth
+            jahr:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heatingRod.power.consumption.summary.dhw
+                vicare_property: currentYear
+            letztes_jahr:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heatingRod.power.consumption.summary.dhw
+                vicare_property: lastYear
+
+    # Strom, Wärme und Effizienz der Wärmepumpe, die Energien in kWh
+    energie:
+        stromverbrauch:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.power.consumption.current
+        waermeleistung:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.heat.production.current
+        strom_gesamt:
+            heute:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.power.consumption.total
+                vicare_property: day.0
+            woche:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.power.consumption.total
+                vicare_property: week.0
+            monat:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.power.consumption.total
+                vicare_property: month.0
+            jahr:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.power.consumption.total
+                vicare_property: year.0
+        strom_heizen:
+            heute:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.power.consumption.summary.heating
+                vicare_property: currentDay
+            sieben_tage:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.power.consumption.summary.heating
+                vicare_property: lastSevenDays
+            monat:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.power.consumption.summary.heating
+                vicare_property: currentMonth
+            letzter_monat:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.power.consumption.summary.heating
+                vicare_property: lastMonth
+            jahr:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.power.consumption.summary.heating
+                vicare_property: currentYear
+            letztes_jahr:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.power.consumption.summary.heating
+                vicare_property: lastYear
+        strom_warmwasser:
+            heute:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.power.consumption.summary.dhw
+                vicare_property: currentDay
+            sieben_tage:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.power.consumption.summary.dhw
+                vicare_property: lastSevenDays
+            monat:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.power.consumption.summary.dhw
+                vicare_property: currentMonth
+            letzter_monat:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.power.consumption.summary.dhw
+                vicare_property: lastMonth
+            jahr:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.power.consumption.summary.dhw
+                vicare_property: currentYear
+            letztes_jahr:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.power.consumption.summary.dhw
+                vicare_property: lastYear
+        strom_kuehlen:
+            heute:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.power.consumption.summary.cooling
+                vicare_property: currentDay
+            sieben_tage:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.power.consumption.summary.cooling
+                vicare_property: lastSevenDays
+            monat:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.power.consumption.summary.cooling
+                vicare_property: currentMonth
+            letzter_monat:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.power.consumption.summary.cooling
+                vicare_property: lastMonth
+            jahr:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.power.consumption.summary.cooling
+                vicare_property: currentYear
+            letztes_jahr:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.power.consumption.summary.cooling
+                vicare_property: lastYear
+        waerme_heizen:
+            heute:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heat.production.summary.heating
+                vicare_property: currentDay
+            sieben_tage:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heat.production.summary.heating
+                vicare_property: lastSevenDays
+            monat:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heat.production.summary.heating
+                vicare_property: currentMonth
+            letzter_monat:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heat.production.summary.heating
+                vicare_property: lastMonth
+            jahr:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heat.production.summary.heating
+                vicare_property: currentYear
+            letztes_jahr:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heat.production.summary.heating
+                vicare_property: lastYear
+        waerme_warmwasser:
+            heute:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heat.production.summary.dhw
+                vicare_property: currentDay
+            sieben_tage:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heat.production.summary.dhw
+                vicare_property: lastSevenDays
+            monat:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heat.production.summary.dhw
+                vicare_property: currentMonth
+            letzter_monat:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heat.production.summary.dhw
+                vicare_property: lastMonth
+            jahr:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heat.production.summary.dhw
+                vicare_property: currentYear
+            letztes_jahr:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heat.production.summary.dhw
+                vicare_property: lastYear
+        waerme_kuehlen:
+            heute:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heat.production.summary.cooling
+                vicare_property: currentDay
+            sieben_tage:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heat.production.summary.cooling
+                vicare_property: lastSevenDays
+            monat:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heat.production.summary.cooling
+                vicare_property: currentMonth
+            letzter_monat:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heat.production.summary.cooling
+                vicare_property: lastMonth
+            jahr:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heat.production.summary.cooling
+                vicare_property: currentYear
+            letztes_jahr:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.heat.production.summary.cooling
+                vicare_property: lastYear
+        cop:
+            gesamt:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.cop.total
+            heizen:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.cop.heating
+            warmwasser:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.cop.dhw
+            kuehlen:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.cop.cooling
+        scop:
+            gesamt:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.scop.total
+            heizen:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.scop.heating
+            warmwasser:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.scop.dhw
+        spf:
+            gesamt:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.spf.total
+            heizen:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.spf.heating
+            warmwasser:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.spf.dhw
+        seer:
+            kuehlen:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.seer.cooling
+
+    # Gasheizung
+    gasheizung:
+        brenner:
+            aktiv:
+                type: bool
+                visu_acl: ro
+                vicare_feature: heating.burners.0
+                vicare_property: active
+            modulation:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.burners.0.modulation
+            starts:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.burners.0.statistics
+                vicare_property: starts
+            stunden:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.burners.0.statistics
+                vicare_property: hours
+            solltemperatur:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.burners.0.demand.temperature
+        kesseltemperatur:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.boiler.temperature
+        kesseltemperatur_soll:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.boiler.temperature.current
+        vorlauftemperatur:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.boiler.sensors.temperature.commonSupply
+        ruecklauftemperatur:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.sensors.temperature.return
+        hydraulische_weiche:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.sensors.temperature.hydraulicSeparator
+        pumpe:
+            type: str
+            visu_acl: ro
+            vicare_feature: heating.boiler.pumps.internal
+        pumpe_drehzahl:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.boiler.pumps.internal.current
+        pumpe_drehzahl_soll:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.boiler.pumps.internal.target
+        gas_gesamt:
+            heute:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.gas.consumption.total
+                vicare_property: day.0
+            woche:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.gas.consumption.total
+                vicare_property: week.0
+            monat:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.gas.consumption.total
+                vicare_property: month.0
+            jahr:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.gas.consumption.total
+                vicare_property: year.0
+        gas_heizen:
+            heute:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.gas.consumption.summary.heating
+                vicare_property: currentDay
+            sieben_tage:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.gas.consumption.summary.heating
+                vicare_property: lastSevenDays
+            monat:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.gas.consumption.summary.heating
+                vicare_property: currentMonth
+            letzter_monat:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.gas.consumption.summary.heating
+                vicare_property: lastMonth
+            jahr:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.gas.consumption.summary.heating
+                vicare_property: currentYear
+            letztes_jahr:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.gas.consumption.summary.heating
+                vicare_property: lastYear
+        gas_warmwasser:
+            heute:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.gas.consumption.summary.dhw
+                vicare_property: currentDay
+            sieben_tage:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.gas.consumption.summary.dhw
+                vicare_property: lastSevenDays
+            monat:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.gas.consumption.summary.dhw
+                vicare_property: currentMonth
+            letzter_monat:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.gas.consumption.summary.dhw
+                vicare_property: lastMonth
+            jahr:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.gas.consumption.summary.dhw
+                vicare_property: currentYear
+            letztes_jahr:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.gas.consumption.summary.dhw
+                vicare_property: lastYear
+        strom_gesamt:
+            heute:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.power.consumption.total
+                vicare_property: day.0
+            woche:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.power.consumption.total
+                vicare_property: week.0
+            monat:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.power.consumption.total
+                vicare_property: month.0
+            jahr:
+                type: num
+                visu_acl: ro
+                vicare_feature: heating.power.consumption.total
+                vicare_property: year.0
+
+    # Zweiter Wärmeerzeuger einer Hybridanlage
+    zweiter_waermeerzeuger:
+        zustand:
+            type: str
+            visu_acl: ro
+            vicare_feature: heating.secondaryHeatGenerator.state
+        status:
+            type: str
+            visu_acl: ro
+            vicare_feature: heating.secondaryHeatGenerator.status
+        temperatur:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.secondaryHeatGenerator.temperature.current
+        mischer:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.secondaryHeatGenerator.valves.threeWay
+            vicare_property: current
+        mischer_soll:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.secondaryHeatGenerator.valves.threeWay
+            vicare_property: target
+        strategie:
+            type: str
+            visu_acl: ro
+            vicare_feature: heating.secondaryHeatGenerator.control.strategy
+        strompreis:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.secondaryHeatGenerator.electricity.price.normal
+        strompreis_niedrig:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.secondaryHeatGenerator.electricity.price.low
+        strom_energiefaktor:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.secondaryHeatGenerator.electricity.energyFactor
+        brennstoffpreis:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.secondaryHeatGenerator.fossil.price.normal
+        brennstoffpreis_niedrig:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.secondaryHeatGenerator.fossil.price.low
+        brennstoff_energiefaktor:
+            type: num
+            visu_acl: ro
+            vicare_feature: heating.secondaryHeatGenerator.fossil.energyFactor
+
+    # Stromspeicher mit Photovoltaik und Netzanschluss
+    stromspeicher:
+        photovoltaik:
+            status:
+                type: str
+                visu_acl: ro
+                vicare_feature: photovoltaic.status
+                vicare_property: status
+            leistung:
+                type: num
+                visu_acl: ro
+                vicare_feature: photovoltaic.production.current
+            ertrag_heute:
+                type: num
+                visu_acl: ro
+                vicare_feature: photovoltaic.production.cumulated
+                vicare_property: currentDay
+            ertrag_gesamt:
+                type: num
+                visu_acl: ro
+                vicare_feature: photovoltaic.production.cumulated
+                vicare_property: lifeCycle
+            spitzenleistung:
+                type: num
+                visu_acl: ro
+                vicare_feature: photovoltaic.installedPeakPower
+            string_1_spannung:
+                type: num
+                visu_acl: ro
+                vicare_feature: photovoltaic.string.voltage
+                vicare_property: stringOne
+            string_2_spannung:
+                type: num
+                visu_acl: ro
+                vicare_feature: photovoltaic.string.voltage
+                vicare_property: stringTwo
+            string_3_spannung:
+                type: num
+                visu_acl: ro
+                vicare_feature: photovoltaic.string.voltage
+                vicare_property: stringThree
+            string_1_strom:
+                type: num
+                visu_acl: ro
+                vicare_feature: photovoltaic.string.current
+                vicare_property: stringOne
+            string_2_strom:
+                type: num
+                visu_acl: ro
+                vicare_feature: photovoltaic.string.current
+                vicare_property: stringTwo
+            string_3_strom:
+                type: num
+                visu_acl: ro
+                vicare_feature: photovoltaic.string.current
+                vicare_property: stringThree
+        batterie:
+            ladestand:
+                type: num
+                visu_acl: ro
+                vicare_feature: ess.stateOfCharge
+            leistung:
+                type: num
+                visu_acl: ro
+                vicare_feature: ess.power
+            kapazitaet:
+                type: num
+                visu_acl: ro
+                vicare_feature: ess.battery.usedAverage
+                vicare_property: averageUsableSystemEnergy
+            geladen_gesamt:
+                type: num
+                visu_acl: ro
+                vicare_feature: ess.transfer.charge.cumulated
+                vicare_property: lifeCycle
+            entladen_gesamt:
+                type: num
+                visu_acl: ro
+                vicare_feature: ess.transfer.discharge.cumulated
+                vicare_property: lifeCycle
+            notstromreserve:
+                type: num
+                visu_acl: ro
+                vicare_feature: ess.configuration.backupBox
+            temperatur:
+                type: num
+                visu_acl: ro
+                vicare_feature: ess.sensors.temperature.ambient
+        wechselrichter_leistung:
+            type: num
+            visu_acl: ro
+            vicare_feature: ess.inverter.ac.power
+            vicare_property: activePower
+        systemtyp:
+            type: str
+            visu_acl: ro
+            vicare_feature: ess.configuration.systemType
+        netz:
+            leistung:
+                type: num
+                visu_acl: ro
+                vicare_feature: pcc.transfer.power.exchange
+            bezug_gesamt:
+                type: num
+                visu_acl: ro
+                vicare_feature: pcc.transfer.consumption.total
+            einspeisung_gesamt:
+                type: num
+                visu_acl: ro
+                vicare_feature: pcc.transfer.feedIn.total
+            wirkleistung_l1:
+                type: num
+                visu_acl: ro
+                vicare_feature: pcc.ac.active.power
+                vicare_property: phaseOne
+            wirkleistung_l2:
+                type: num
+                visu_acl: ro
+                vicare_feature: pcc.ac.active.power
+                vicare_property: phaseTwo
+            wirkleistung_l3:
+                type: num
+                visu_acl: ro
+                vicare_feature: pcc.ac.active.power
+                vicare_property: phaseThree
+            blindleistung_l1:
+                type: num
+                visu_acl: ro
+                vicare_feature: pcc.ac.reactive.power
+                vicare_property: phaseOne
+            blindleistung_l2:
+                type: num
+                visu_acl: ro
+                vicare_feature: pcc.ac.reactive.power
+                vicare_property: phaseTwo
+            blindleistung_l3:
+                type: num
+                visu_acl: ro
+                vicare_feature: pcc.ac.reactive.power
+                vicare_property: phaseThree
+
+    # Wallbox
+    wallbox:
+        status:
+            type: str
+            visu_acl: ro
+            vicare_feature: vcs.session
+            vicare_property: status
+        energie:
+            type: num
+            visu_acl: ro
+            vicare_feature: vcs.session.charging
+            vicare_property: energy
+        dauer:
+            type: num
+            visu_acl: ro
+            vicare_feature: vcs.session.charging
+            vicare_property: time
+
+    # Lüftungsgerät
+    lueftung:
+        aktiv:
+            type: bool
+            visu_acl: ro
+            vicare_feature: ventilation
+            vicare_property: active
+        betriebsart:
+            type: str
+            visu_acl: rw
+            vicare_feature: ventilation.operating.modes.active
+            vicare_command: setMode
+            vicare_read_after_write: 5
+        stufe:
+            type: str
+            visu_acl: ro
+            vicare_feature: ventilation.operating.programs.active
+        anforderung:
+            type: str
+            visu_acl: ro
+            vicare_feature: ventilation.operating.state
+            vicare_property: demand
+        anforderung_stufe:
+            type: str
+            visu_acl: ro
+            vicare_feature: ventilation.operating.state
+            vicare_property: level
+        anforderung_grund:
+            type: str
+            visu_acl: ro
+            vicare_feature: ventilation.operating.state
+            vicare_property: reason
+        zeitprogramm:
+            type: dict
+            visu_acl: ro
+            vicare_feature: ventilation.schedule
+            vicare_property: entries
+        externe_sperre:
+            type: bool
+            visu_acl: ro
+            vicare_feature: ventilation.external.lock
+        waermerueckgewinnung:
+            type: num
+            visu_acl: ro
+            vicare_feature: ventilation.heating.recovery
+        frostschutz:
+            type: str
+            visu_acl: ro
+            vicare_feature: ventilation.heatExchanger.frostprotection
+            vicare_property: status
+        bypass:
+            vorhanden:
+                type: bool
+                visu_acl: ro
+                vicare_feature: ventilation.bypass
+                vicare_property: active
+            stellung:
+                type: num
+                visu_acl: ro
+                vicare_feature: ventilation.bypass.position
+            zustand:
+                type: str
+                visu_acl: ro
+                vicare_feature: ventilation.bypass.operating.modes.active
+                vicare_property: state
+            stufe:
+                type: str
+                visu_acl: ro
+                vicare_feature: ventilation.bypass.operating.modes.active
+                vicare_property: level
+            solltemperatur:
+                type: num
+                visu_acl: ro
+                vicare_feature: ventilation.bypass.configuration.temperature.perceived
+        filter:
+            verschmutzung:
+                type: num
+                visu_acl: ro
+                vicare_feature: ventilation.filter.pollution.blocked
+                vicare_property: value
+            betriebsstunden:
+                type: num
+                visu_acl: ro
+                vicare_feature: ventilation.filter.runtime
+                vicare_property: operatingHours
+            reststunden:
+                type: num
+                visu_acl: ro
+                vicare_feature: ventilation.filter.runtime
+                vicare_property: remainingHours
+            ueberfaellig:
+                type: num
+                visu_acl: ro
+                vicare_feature: ventilation.filter.runtime
+                vicare_property: overdueHours
+            wechselmodus:
+                type: bool
+                visu_acl: ro
+                vicare_feature: ventilation.control.filterChange
+                vicare_property: active
+        volumenstrom:
+            zuluft:
+                type: num
+                visu_acl: ro
+                vicare_feature: ventilation.volumeFlow.current.input
+            abluft:
+                type: num
+                visu_acl: ro
+                vicare_feature: ventilation.volumeFlow.current.output
+            stufe_1:
+                type: num
+                visu_acl: ro
+                vicare_feature: ventilation.levels.levelOne
+                vicare_property: volumeFlow
+            stufe_2:
+                type: num
+                visu_acl: ro
+                vicare_feature: ventilation.levels.levelTwo
+                vicare_property: volumeFlow
+            stufe_3:
+                type: num
+                visu_acl: ro
+                vicare_feature: ventilation.levels.levelThree
+                vicare_property: volumeFlow
+            stufe_4:
+                type: num
+                visu_acl: ro
+                vicare_feature: ventilation.levels.levelFour
+                vicare_property: volumeFlow
+        zuluft:
+            temperatur:
+                type: num
+                visu_acl: ro
+                vicare_feature: ventilation.sensors.temperature.supply
+            feuchte:
+                type: num
+                visu_acl: ro
+                vicare_feature: ventilation.sensors.humidity.supply
+            luefter:
+                type: num
+                visu_acl: ro
+                vicare_feature: ventilation.fan.supply
+                vicare_property: current
+            luefter_soll:
+                type: num
+                visu_acl: ro
+                vicare_feature: ventilation.fan.supply
+                vicare_property: target
+            luefter_status:
+                type: str
+                visu_acl: ro
+                vicare_feature: ventilation.fan.supply
+                vicare_property: status
+            luefter_stunden:
+                type: num
+                visu_acl: ro
+                vicare_feature: ventilation.fan.supply.runtime
+        abluft:
+            temperatur:
+                type: num
+                visu_acl: ro
+                vicare_feature: ventilation.sensors.temperature.extract
+            feuchte:
+                type: num
+                visu_acl: ro
+                vicare_feature: ventilation.sensors.humidity.extract
+        fortluft:
+            temperatur:
+                type: num
+                visu_acl: ro
+                vicare_feature: ventilation.sensors.temperature.exhaust
+            feuchte:
+                type: num
+                visu_acl: ro
+                vicare_feature: ventilation.sensors.humidity.exhaust
+            luefter:
+                type: num
+                visu_acl: ro
+                vicare_feature: ventilation.fan.exhaust
+                vicare_property: current
+            luefter_soll:
+                type: num
+                visu_acl: ro
+                vicare_feature: ventilation.fan.exhaust
+                vicare_property: target
+            luefter_status:
+                type: str
+                visu_acl: ro
+                vicare_feature: ventilation.fan.exhaust
+                vicare_property: status
+            luefter_stunden:
+                type: num
+                visu_acl: ro
+                vicare_feature: ventilation.fan.exhaust.runtime
+        aussenluft:
+            temperatur:
+                type: num
+                visu_acl: ro
+                vicare_feature: ventilation.sensors.temperature.outside
+            feuchte:
+                type: num
+                visu_acl: ro
+                vicare_feature: ventilation.sensors.humidity.outdoor
+        schnellwahl:
+            komfort:
+                type: bool
+                visu_acl: ro
+                vicare_feature: ventilation.quickmodes.comfort
+                vicare_property: active
+            eco:
+                type: bool
+                visu_acl: ro
+                vicare_feature: ventilation.quickmodes.eco
+                vicare_property: active
+            leise:
+                type: bool
+                visu_acl: ro
+                vicare_feature: ventilation.quickmodes.silent
+                vicare_property: active
+            intensiv:
+                type: bool
+                visu_acl: ro
+                vicare_feature: ventilation.quickmodes.forcedLevelFour
+                vicare_property: active
+            urlaub:
+                type: bool
+                visu_acl: ro
+                vicare_feature: ventilation.quickmodes.holiday
+                vicare_property: active
+            abschaltung:
+                type: bool
+                visu_acl: ro
+                vicare_feature: ventilation.quickmodes.temporaryShutdown
+                vicare_property: active
+
+    # Raum der Einzelraumregelung, _nummer ist die Nummer des Raums
+    raum:
+        _nummer: 0
+        name:
+            type: str
+            visu_acl: ro
+            vicare_feature: rooms.{n}
+            vicare_number: ..:_nummer
+            vicare_property: name
+        art:
+            type: str
+            visu_acl: ro
+            vicare_feature: rooms.{n}
+            vicare_number: ..:_nummer
+            vicare_property: type
+        temperatur:
+            type: num
+            visu_acl: ro
+            vicare_feature: rooms.{n}.sensors.temperature
+            vicare_number: ..:_nummer
+        feuchte:
+            type: num
+            visu_acl: ro
+            vicare_feature: rooms.{n}.sensors.humidity
+            vicare_number: ..:_nummer
+        co2:
+            type: num
+            visu_acl: ro
+            vicare_feature: rooms.{n}.co2
+            vicare_number: ..:_nummer
+        fenster_offen:
+            type: bool
+            visu_acl: ro
+            vicare_feature: rooms.{n}.sensors.window.openState
+            vicare_number: ..:_nummer
+        kondensationsgefahr:
+            type: bool
+            visu_acl: ro
+            vicare_feature: rooms.{n}.condensationRisk
+            vicare_number: ..:_nummer
+        anforderung:
+            type: str
+            visu_acl: ro
+            vicare_feature: rooms.{n}.operating.state
+            vicare_number: ..:_nummer
+            vicare_property: demand
+        soll_heizen:
+            type: num
+            visu_acl: ro
+            vicare_feature: rooms.{n}.temperature.levels.heating
+            vicare_number: ..:_nummer
+            vicare_property: temperature
+        soll_kuehlen:
+            type: num
+            visu_acl: ro
+            vicare_feature: rooms.{n}.temperature.levels.cooling
+            vicare_number: ..:_nummer
+            vicare_property: temperature
+        soll_normal:
+            type: num
+            visu_acl: rw
+            vicare_feature: rooms.{n}.temperature.levels.normal.perceived
+            vicare_number: ..:_nummer
+            vicare_property: temperature
+            vicare_command: setTemperature
+            vicare_read_after_write: 5
+        soll_komfort:
+            type: num
+            visu_acl: ro
+            vicare_feature: rooms.{n}.temperature.levels.comfort.perceived
+            vicare_number: ..:_nummer
+            vicare_property: temperature
+        soll_reduziert:
+            type: num
+            visu_acl: ro
+            vicare_feature: rooms.{n}.temperature.levels.reduced.perceived
+            vicare_number: ..:_nummer
+            vicare_property: temperature
+
+    # Heizkörperthermostat, Fußbodenregler oder Klimasensor, _device_id ist die ID des Geräts
+    funkgeraet:
+        _device_id: ''
+        name:
+            type: str
+            visu_acl: ro
+            vicare_feature: device.name
+            vicare_device_id: ..:_device_id
+        batterie:
+            type: num
+            visu_acl: ro
+            vicare_feature: device.power.battery
+            vicare_property: level
+            vicare_device_id: ..:_device_id
+        signal:
+            type: num
+            visu_acl: ro
+            vicare_feature: device.zigbee.lqi
+            vicare_device_id: ..:_device_id
+        temperatur:
+            type: num
+            visu_acl: ro
+            vicare_feature: device.sensors.temperature
+            vicare_device_id: ..:_device_id
+        feuchte:
+            type: num
+            visu_acl: ro
+            vicare_feature: device.sensors.humidity
+            vicare_device_id: ..:_device_id
+        thermostat:
+            soll:
+                type: num
+                visu_acl: rw
+                vicare_feature: trv.temperature
+                vicare_command: setTargetTemperature
+                vicare_read_after_write: 5
+                vicare_device_id: ...:_device_id
+            ventil:
+                type: num
+                visu_acl: ro
+                vicare_feature: trv.valve.position
+                vicare_property: position
+                vicare_device_id: ...:_device_id
+            kindersicherung:
+                type: str
+                visu_acl: ro
+                vicare_feature: trv.childLock
+                vicare_property: status
+                vicare_device_id: ...:_device_id
+        fussboden:
+            betriebsart:
+                type: str
+                visu_acl: ro
+                vicare_feature: fht.operating.modes.active
+                vicare_device_id: ...:_device_id
+            vorlauftemperatur:
+                type: num
+                visu_acl: ro
+                vicare_feature: fht.sensors.temperature.supply
+                vicare_device_id: ...:_device_id
+            schutzschwelle:
+                type: num
+                visu_acl: ro
+                vicare_feature: fht.configuration.floorHeatingDamageProtectionThreshold
+                vicare_device_id: ...:_device_id
+            kondensationsschwelle:
+                type: num
+                visu_acl: ro
+                vicare_feature: fht.configuration.floorCoolingCondensationThreshold
+                vicare_device_id: ...:_device_id
+
+    # keeps the notation of version 1, because items may overwrite single attributes
     heizung_Vitodens_200:
         serial:
             name: serial number
@@ -162,7 +2091,7 @@ item_structs:
             vicare_rx_key: heating.circuits.1.sensors.temperature.supply
             vicare_path: ['value','value']
             visu_acl: ro
-      
+
         heating_mode:
             name: Heizmodus
             type: bool
@@ -240,7 +2169,7 @@ item_structs:
                 vicare_tx_path: ['activate']
                 eval: "True if ( (sh....online_status() == True) and ( sh...() == True) and not('vicare' in sh...self.property.last_update_by) and (sh.shng_status['code'] == 20) ) else None"
                 eval_trigger: ..
-                
+
             deactivate:
                 # Helper item for sending off command only
                 type: bool
@@ -249,7 +2178,7 @@ item_structs:
                 vicare_tx_path: ['deactivate']
                 eval: "True if ( (sh....online_status() == True) and ( sh...() == False) and not('vicare' in sh...self.property.last_update_by) and (sh.shng_status['code'] == 20) ) else None"
                 eval_trigger: ..
-                
+
         sensor_hw_cylinder:
             name: Sensor Warmwasser Zylinder, Celsius
             type: num
@@ -313,3 +2242,6 @@ item_structs:
             vicare_path: ['entries','value']
             visu_acl: ro
 
+plugin_functions: NONE
+
+logic_parameters: NONE
