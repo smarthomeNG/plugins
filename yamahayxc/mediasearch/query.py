@@ -44,12 +44,13 @@ class SearchQuery(NamedTuple):
 
 
 class Candidate(NamedTuple):
-    """One raw search result; ref is opaque to this module (the media server's object id)"""
+    """One raw search result; ref and parent are opaque to this module (the media server's object ids)"""
 
     kind: HitKind
     title: str
     album: str
     ref: str
+    parent: str = ''
 
 
 _TARGET_PREFIXES = {'album:': SearchTarget.ALBUM, 'title:': SearchTarget.TRACK}

@@ -36,6 +36,7 @@ SSDP_GROUP = ('239.255.255.250', 1900)
 SSDP_SEARCH_TARGET = 'urn:schemas-upnp-org:device:MediaServer:1'
 logger = logging.getLogger(__name__)
 _PAGE_SIZE = 500
+_MAX_FALLBACK_CHILDREN = 2000
 # references to, and raw occurrences of, characters XML 1.0 forbids; some servers emit them in titles
 _FORBIDDEN_XML = re.compile(r'&#(?:[xX]([0-9a-fA-F]+)|([0-9]+));|[\x00-\x08\x0b\x0c\x0e-\x1f]')
 _MAX_RESULTS = 1000
@@ -240,19 +241,25 @@ class CdsSearchFinder:
             page = self.client.search(criteria, start=len(found))
             if not page.objects:
                 break
-            found += [Candidate(kind, obj.title, obj.album or obj.title, obj.id) for obj in page.objects]
+            found += [
+                Candidate(kind, obj.title, obj.title if kind is HitKind.ALBUM else obj.album, obj.id, obj.parent_id)
+                for obj in page.objects
+            ]
             if len(found) >= page.total:
                 break
         return found
 
     def resolve(self, candidate: Candidate) -> Hit | None:
         """
-        return the replayable hit for candidate, or None if its album container cannot be found
+        return the replayable hit for candidate, or None if no container to replay it through can be found
 
         A track is replayed through its album container: tracks found by Search
-        sit in the flat all-tracks view, which is far too long to scan on the
-        device. The path steps carry the position the server lists each entry at,
-        which the device lists identically.
+        may sit in a flat all-tracks view, which is far too long to scan on the
+        device. Without an album container (no album tag, or a server that
+        does not organize by album) the folder the track is listed in is used,
+        unless that holds more than _MAX_FALLBACK_CHILDREN entries. The path
+        steps carry the position the server lists each entry at, which the
+        device lists identically.
         """
         track_title = None
         if candidate.kind is HitKind.ALBUM:
@@ -260,7 +267,8 @@ class CdsSearchFinder:
             if container is None:
                 logger.info(f'media search: server does not know album {candidate.title!r} ({candidate.ref})')
         else:
-            container = self._album_container(candidate)
+            container = self._album_container(candidate) if candidate.album else None
+            container = container or self._parent_container(candidate)
             track_title = candidate.title
         if container is None:
             return None
@@ -290,6 +298,20 @@ class CdsSearchFinder:
                 return album
         logger.info(f'media search: no album container {track.album!r} lists track {track.title!r}')
         return None
+
+    def _parent_container(self, track: Candidate) -> CdsObject | None:
+        """return the container track is listed in, if it is small enough to locate the track in"""
+        parent = self.client.metadata(track.parent) if track.parent else None
+        if parent is None:
+            logger.info(f'media search: server does not know the folder of track {track.title!r}')
+            return None
+        if self.client.children(parent.id, count=1).total > _MAX_FALLBACK_CHILDREN:
+            logger.info(f'media search: folder {parent.title!r} of track {track.title!r} is too large to replay')
+            return None
+        if self._position(parent.id, lambda child: child.title.casefold() == track.title.casefold()) is None:
+            logger.info(f'media search: folder {parent.title!r} does not list track {track.title!r}')
+            return None
+        return parent
 
     def _position(self, parent_id: str, wanted: Callable[[CdsObject], bool]) -> int | None:
         """return the position of the first child of parent_id satisfying wanted, or None"""

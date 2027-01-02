@@ -5,6 +5,7 @@ import threading
 
 import pytest
 
+from plugins.yamahayxc.mediasearch import cds
 from plugins.yamahayxc.mediasearch.cds import (
     CdsClient,
     CdsSearchFinder,
@@ -14,7 +15,7 @@ from plugins.yamahayxc.mediasearch.cds import (
     ssdp_locations,
 )
 from plugins.yamahayxc.mediasearch.query import HitKind, parse_query
-from plugins.yamahayxc.tests.cds_fake import make_library
+from plugins.yamahayxc.tests.cds_fake import FOLDER_CLASS, TRACK_CLASS, make_library
 
 SERVER = MediaServerRef('NaryaMedia', 'http://media.test:9000/ctl')
 
@@ -92,9 +93,43 @@ def test_track_picks_the_duplicate_titled_album_that_contains_it():
     assert hit.path[-2:] == (('Greatest Hits', 2), ('Eye of the Tiger', 0))
 
 
-def test_track_without_a_matching_album_container_is_unresolvable():
+def add_folder_tracks(library):
+    """a folder-based library: Folders -> Kinder -> two tracks without any album tag"""
+    library.add('0$2', '0', 'Folders', FOLDER_CLASS)
+    library.add('0$2$1', '0$2', 'Kinder', FOLDER_CLASS)
+    library.add('0$2$1$0', '0$2$1', 'Lukas aufstehen', TRACK_CLASS)
+    library.add('0$2$1$1', '0$2$1', 'Lukas essen', TRACK_CLASS)
+
+
+def test_track_without_album_tag_resolves_through_its_folder():
     library = make_library()
-    library.add('0$1$8$orphan', '0$1$8', 'Lonely Song', 'object.item.audioItem.musicTrack', 'No Such Album')
+    add_folder_tracks(library)
+
+    with library.active():
+        finder = make_finder()
+        found = finder.find(parse_query('lukas essen'))
+        hit = finder.resolve(found[0])
+
+    assert (hit.kind, hit.title, hit.album) == (HitKind.TRACK, 'Lukas essen', '')
+    assert hit.path == (('NaryaMedia', None), ('Folders', 1), ('Kinder', 0), ('Lukas essen', 1))
+
+
+def test_track_with_unknown_album_resolves_through_its_folder():
+    library = make_library()
+    library.add('0$3', '0', 'Loose', FOLDER_CLASS)
+    library.add('0$3$0', '0$3', 'Lonely Song', TRACK_CLASS, 'No Such Album')
+
+    with library.active():
+        finder = make_finder()
+        hit = finder.resolve(finder.find(parse_query('lonely'))[0])
+
+    assert hit.path[-2:] == (('Loose', 1), ('Lonely Song', 0))
+
+
+def test_track_in_a_too_large_folder_without_album_container_is_unresolvable(monkeypatch):
+    monkeypatch.setattr(cds, '_MAX_FALLBACK_CHILDREN', 3)
+    library = make_library()
+    library.add('0$1$8$orphan', '0$1$8', 'Lonely Song', TRACK_CLASS, 'No Such Album')
 
     with library.active():
         finder = make_finder()

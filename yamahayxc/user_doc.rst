@@ -483,8 +483,8 @@ ohne in der MusicCast-App durch Menüs zu navigieren. Beispiel (CLI-Plugin):
 
 Das Plugin fragt den Medienserver nach dem Suchtext und wählt den besten Treffer. Dann schaltet es die Zone ``main``
 des Geräts ein, wählt die Tonquelle ``server`` und navigiert im Menü des Geräts bis zum Treffer, so wie man es in der
-MusicCast-App von Hand tun würde. Ein Album wird komplett abgespielt, ein Titel innerhalb seines Albums (das Album
-läuft danach weiter). Die Suche läuft im Hintergrund. Eine neue Suche für dasselbe Gerät ersetzt eine noch laufende.
+MusicCast-App von Hand tun würde. Ein Album wird komplett abgespielt, ein Titel innerhalb seines Albums oder, wenn er
+keinem Album zugeordnet ist, innerhalb seines Ordners (der Rest des Albums bzw. Ordners läuft danach weiter). Die Suche läuft im Hintergrund. Eine neue Suche für dasselbe Gerät ersetzt eine noch laufende.
 
 Getestet ist die Suche bisher nur mit Twonky 8.5.1 und einem Yamaha RX-V483. Andere Medienserver können sich anders
 verhalten, siehe den Reiter *Fehlersuche*.
@@ -642,10 +642,11 @@ verhalten, siehe den Reiter *Fehlersuche*.
         gefunden (Name falsch geschrieben, oder SmartHomeNG und Server liegen nicht im selben Netz - dann die Adresse
         der Gerätebeschreibung eintragen), oder er antwortet nicht.
       - ``path_failed``: Der Server hat etwas gefunden, aber das Plugin konnte den Treffer im Menü des Geräts nicht
-        erreichen. Das Plugin erwartet, dass ein Titel in einem Album liegt, das der Server unter dem Albumnamen
-        auflistet, und dass das Gerät dieselben Einträge in seinem Menü zeigt. Medienserver, die ihre Bibliothek
-        anders aufbauen, können daran scheitern. In diesem Fall bitte die Log-Zeilen zur Suche (Log-Level INFO) und den
-        Namen des Medienservers im Support-Forum melden.
+        erreichen. Das Plugin spielt einen Titel über sein Album ab (so heißt der Eintrag im Menü des Geräts). Fehlt
+        die Album-Angabe oder findet der Server kein passendes Album, nimmt das Plugin stattdessen den Ordner, in dem der
+        Titel liegt, sofern er nicht mehr als 2000 Einträge hat. Das Gerät muss dieselben Einträge in seinem Menü
+        zeigen wie der Server. Medienserver, die ihre Bibliothek anders aufbauen, können daran scheitern. In diesem Fall
+        bitte die Log-Zeilen zur Suche (Log-Level INFO) und den Namen des Medienservers im Support-Forum melden.
       - ``ok``, aber es wird nichts abgespielt: Das Gerät hat den Befehl angenommen, kann die Dateien aber nicht
         wiedergeben. Das lässt sich in der MusicCast-App gegenprüfen.
 

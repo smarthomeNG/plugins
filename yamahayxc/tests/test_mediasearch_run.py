@@ -6,6 +6,7 @@ from contextlib import contextmanager, nullcontext
 import pytest
 
 from plugins.yamahayxc.mediasearch import SearchStatus, YxcListCursor, run_search
+from plugins.yamahayxc.mediasearch import cds
 from plugins.yamahayxc.mediasearch.cds import CdsClient, CdsSearchFinder, MediaServerError, MediaServerRef
 from plugins.yamahayxc.tests.cds_fake import make_library
 from plugins.yamahayxc.tests.harness import Entry, FakeBrowse, FakeDevice, FakeNetwork, make_plugin
@@ -148,7 +149,8 @@ def test_nothing_found_is_logged_with_the_query():
     assert any("nothing found for 'zzzz'" in message for message in logs)
 
 
-def test_track_without_album_container_is_logged_with_title_and_album():
+def test_track_without_album_container_is_logged_with_title_and_album(monkeypatch):
+    monkeypatch.setattr(cds, '_MAX_FALLBACK_CHILDREN', 3)
     library = make_library()
     library.add('0$1$8$orphan', '0$1$8', 'Lonely Song', 'object.item.audioItem.musicTrack', 'No Such Album')
     library, device, network, plugin, finder = setup(library)
@@ -169,3 +171,17 @@ def test_missing_menu_entry_is_logged_with_its_text_and_layer():
         search('album: abbey', library, network, plugin, finder)
 
     assert any("no entry 'Album' in layer 2" in message for message in logs)
+
+
+def test_track_without_album_tag_plays_through_its_folder():
+    library = make_library()
+    library.add('0$2', '0', 'Folders', 'object.container.storageFolder')
+    library.add('0$2$1', '0$2', 'Kinder', 'object.container.storageFolder')
+    library.add('0$2$1$0', '0$2$1', 'Lukas aufstehen', 'object.item.audioItem.musicTrack')
+    library.add('0$2$1$1', '0$2$1', 'Lukas essen', 'object.item.audioItem.musicTrack')
+    library, device, network, plugin, finder = setup(library)
+
+    report = search('luka', library, network, plugin, finder)
+
+    assert report.status is SearchStatus.OK
+    assert device.browse.played == [('play', ('NaryaMedia', 'Folders', 'Kinder', 'Lukas aufstehen'))]
